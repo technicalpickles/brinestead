@@ -1,0 +1,55 @@
+name: josh-ok shared
+
+# Posts the `josh-ok` commit status, which a repository's default branch can require. Other
+# repositories call this from .github/josh-ok/caller/josh-ok.yml, pinned to a full commit SHA, and
+# the script is fetched from that same commit of this repository. No pull request code is checked
+# out or run here, and the commit is the only thing taken from the event.
+#
+# docs/runbooks/mill-runner.md, "Moving to `josh-ok`", says how a repository takes it on.
+
+on:
+  workflow_call:
+
+# The caller has to grant these three. This can only narrow what the caller's token has.
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  # Never name this job, or a caller's, `josh-ok`: its check run would count towards the required status.
+  decide:
+    if: github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One at a time for each commit, so an older answer can't land on top of a newer one. It's here
+    # rather than in the callers, so none of them can leave it out.
+    concurrency:
+      group: josh-ok-${{ github.event.workflow_run.head_sha }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Decide
+        timeout-minutes: 4
+        # `job.workflow_*` name this file's repository and commit. `github.*` names the caller's.
+        env:
+          SCRIPT_REPO: ${{ job.workflow_repository }}
+          SCRIPT_SHA: ${{ job.workflow_sha }}
+          SCRIPT_REF: ${{ job.workflow_ref }}
+        run: |
+          # An empty ref would fetch this repository's main, and a branch or a tag can be moved.
+          if ! [[ $SCRIPT_SHA =~ ^[0-9a-f]{40}$ && $SCRIPT_REF == *"@$SCRIPT_SHA" ]]; then
+            echo "The caller has to pin a full commit SHA, not $SCRIPT_REF" >&2
+            exit 1
+          fi
+          gh api "repos/$SCRIPT_REPO/contents/.github/josh-ok/josh-ok.mjs?ref=$SCRIPT_SHA" \
+            -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/josh-ok.mjs"
+          node "$RUNNER_TEMP/josh-ok.mjs"
+      # The script does this for its own errors. This covers the rest, such as a failed fetch.
+      - name: Take back any earlier success
+        if: failure() || cancelled()
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f context=josh-ok -f state=pending \
+            -f description='The check failed. Rerun its latest workflow run'
