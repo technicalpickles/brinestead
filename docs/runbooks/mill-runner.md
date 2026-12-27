@@ -156,7 +156,7 @@ What the lines ask for, when one says `missing`:
 
 1. **A lock on the default branch,** one of these:
    - **Admins only.** A branch ruleset: restrict updates, bypass Repository admin.
-   - **`josh-ok`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `josh-ok`](#moving-to-josh-ok) says how to get there, and `sb` is the first.
+   - **`josh-ok`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `josh-ok`](#moving-to-josh-ok) says how to get there. `sb` uses it, as the ruleset `main-josh-ok`.
 2. **If a release or a tag publishes or deploys:** a tag ruleset on `v*` that restricts creations, updates and deletions, bypass Repository admin, and the publishing environment limited to `v*` tags.
 3. **A `SECURITY.md`** that says who can merge, tag and publish, and what's left open.
 
