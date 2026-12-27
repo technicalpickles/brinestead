@@ -136,16 +136,29 @@ Don't install the App on a repository until it passes [Giving mill a repository]
 
 mill is meant to merge its own pull requests, and upstream leaves it to the repository to say no ([mill ADR 9](https://github.com/steading-ai/mill/blob/main/docs/adrs/009-auto-merge-always.md)). Our workflows stop at a gate instead, and the box keeps the token from the model. But mill holds a token that can merge, so the repository still has to refuse it.
 
-Before the App goes on a repository:
+Before the App goes on a repository, run this on the Mac, from an up-to-date checkout of `main`:
 
-1. A lock on the default branch, one of these:
-   - **Admins only.** A branch ruleset: restrict updates, bypass Repository admin. This is what `sb` has now (`main-merge`).
-   - **`josh-ok`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `josh-ok`](#moving-to-josh-ok) says how to get there, and `sb` is the first.
-2. If it publishes or deploys from a release or a tag:
-   - a tag ruleset on `v*`: restrict creations, updates and deletions, bypass Repository admin
-   - the publishing environment limited to `v*` tags
-   - the registry's trusted publisher pinned to that environment, if it has that setting
-3. Its `SECURITY.md` says who can merge, tag and publish, and what's left open. [sb's](https://github.com/technicalpickles/sb/blob/main/SECURITY.md) is the one to copy.
+```bash
+scripts/mill-repo check <repo>...
+```
+
+It prints each requirement as `ok`, `missing` or `unknown`, who does each missing one, the lockfiles, and what a push, merge, tag and release set off as far as the workflows show. It only reads. Exit 1 means something is missing, and 3 means something is `unknown` and nothing is known to be missing. A repository that's fully set up exits 3, because these can't be read from here:
+
+| `unknown` | How to check it |
+|---|---|
+| mill's GitHub App | After the install: `scripts/mill-vm-bootstrap --try-app <repo>`, which mints a token and removes it. |
+| VM checkout | After the `tiers.toml` change merges: run `scripts/mill-vm-bootstrap`, then the `grep` the line prints. |
+| trusted publisher, for a repository that publishes to a registry | On the registry: the trusted publisher names the publishing environment, if it has that setting. |
+
+The `ok` lines have limits. `SECURITY.md` is a word check, so read it against [sb's](https://github.com/technicalpickles/sb/blob/main/SECURITY.md). `test command` says mill knows how to run the tests, not that they pass in [the box](#the-box). Deploys that don't start in a workflow, such as a machine that pulls, don't show.
+
+What the lines ask for, when one says `missing`:
+
+1. **A lock on the default branch,** one of these:
+   - **Admins only.** A branch ruleset: restrict updates, bypass Repository admin.
+   - **`josh-ok`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `josh-ok`](#moving-to-josh-ok) says how to get there. `sb` uses it, as the ruleset `main-josh-ok`.
+2. **If a release or a tag publishes or deploys:** a tag ruleset on `v*` that restricts creations, updates and deletions, bypass Repository admin, and the publishing environment limited to `v*` tags.
+3. **A `SECURITY.md`** that says who can merge, tag and publish, and what's left open.
 
 What it costs: with the admins-only lock, every merge into the default branch needs the admin bypass (the box on the web, or `gh pr merge --admin`), and nothing can auto-merge there. With `josh-ok`, my own pull requests auto-merge, and mill's and Renovate's wait for my approval.
 

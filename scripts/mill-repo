@@ -1,0 +1,638 @@
+#!/usr/bin/env python3
+"""Say what a repository still needs before mill can work on it.
+
+  scripts/mill-repo check <repo>...   <repo> is owner/repo, or just repo for one of mine
+
+Run on the Mac. For each repository it prints one line per requirement, ok, missing or unknown, then
+the lockfiles it has and what a push, a merge, a tag and a release set off. Each missing line says who
+does it. docs/runbooks/mill-runner.md#giving-mill-a-repository has the reasons.
+
+It only reads: GitHub through `gh api` (GET only), skift's project list, this Mac's LaunchAgent, and
+tiers.toml in this checkout. It changes no setting, mints no token and never touches the VM.
+
+unknown means it could not tell: a read that failed, was refused or came back partial, or something
+only mill's App or the VM knows. It is never counted as ok, and never as missing.
+
+Exit status: 0 everything is ok; 1 something is missing; 3 nothing is known to be missing, but
+something is unknown; 2 usage error. With mill's App and the VM out of reach, 3 is the best a fully
+set up repository gets.
+
+Needs gh, skift and yq (mikefarah), and Python 3.11.
+"""
+
+import argparse
+import fnmatch
+import importlib.machinery
+import importlib.util
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import tomllib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_mill_tick():
+    """mill-tick's own reading of tiers.toml, skift and repository names, so the two can't disagree."""
+    sys.dont_write_bytecode = True
+    loader = importlib.machinery.SourceFileLoader("mill_tick", str(ROOT / "scripts" / "mill-tick"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+tick = load_mill_tick()
+
+OK, MISSING, UNKNOWN = "ok", "missing", "unknown"
+# GitHub's fixed ids: the Actions app, which a required status is pinned to, and the admin role.
+ACTIONS_APP = 15368
+ADMIN_ROLE = 5
+STARTER_LABEL = "com.technicalpickles.brined-almanac.mill-start"
+# The lockfiles dependency-alerts audits, then the ones it knows it can't
+# (mill/workflows/dependency-alerts/scripts/audit-lockfiles.cjs). The test compares them.
+NPM_LOCKS = {"package-lock.json", "npm-shrinkwrap.json"}
+CARGO_LOCKS = {"Cargo.lock"}
+OTHER_LOCKS = {
+    "bun.lock", "bun.lockb", "composer.lock", "deno.lock", "Gemfile.lock", "go.sum", "gradle.lockfile",
+    "mix.lock", "packages.lock.json", "Package.resolved", "pdm.lock", "Pipfile.lock", "pnpm-lock.yaml",
+    "poetry.lock", "pom.xml", "pubspec.lock", "requirements.txt", "uv.lock", "yarn.lock",
+}
+MANIFESTS = {"package.json", "Cargo.toml", "pyproject.toml", "Gemfile", "go.mod"}
+REGISTRY_PUBLISH = re.compile(
+    r"\b(npm|pnpm|yarn|cargo|uv|poetry) publish\b|\bgem push\b|\btwine upload\b"
+    r"|pypa/gh-action-pypi-publish|rubygems/release-gem")
+REPO_ARG = re.compile(r"(?:([A-Za-z0-9-]+)/)?([A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*)")
+
+
+class Unread(Exception):
+    """A read that didn't give a whole answer. Whatever rests on it is unknown."""
+
+
+class Verdict:
+    def __init__(self, status, detail, who=None):
+        self.status, self.detail, self.who = status, detail, who
+
+
+def ok(detail):
+    return Verdict(OK, detail)
+
+
+def missing(who, detail):
+    return Verdict(MISSING, detail, who)
+
+
+def unknown(detail):
+    return Verdict(UNKNOWN, detail)
+
+
+# --- reads ----------------------------------------------------------------------------------------
+
+
+def run(name, command, stdin=None):
+    """(status, stdout, stderr) of a command that only reads."""
+    try:
+        p = subprocess.run(command, input=stdin, stdin=subprocess.DEVNULL if stdin is None else None,
+                           capture_output=True, text=True, errors="replace", timeout=20)
+    except subprocess.TimeoutExpired:
+        raise Unread(f"{name} gave no answer in 20 seconds") from None
+    except OSError as e:
+        raise Unread(f"{name} did not run: {e.strerror}") from None
+    return p.returncode, p.stdout, p.stderr.strip()
+
+
+def last_line(text):
+    return (text.splitlines() or ["no message"])[-1][:200]
+
+
+def gh(path, *flags):
+    """One GET. gh makes a GET unless it is given a method or a field, and this gives neither."""
+    for attempt in (1, 2):
+        rc, out, err = run("gh", ["gh", "api", path, *flags])
+        # gh sometimes can't get at its own token. Once more is enough.
+        if rc == 0 or attempt == 2 or "failed to resolve auth" not in err:
+            break
+    if rc != 0:
+        raise Unread(f"GET {path.split('?')[0]} failed: {last_line(err)}")
+    return out
+
+
+def gh_json(path, *flags):
+    try:
+        return json.loads(gh(path, *flags))
+    except ValueError:
+        raise Unread(f"GET {path.split('?')[0]} gave something that is not JSON") from None
+
+
+def gh_pages(path, key=None):
+    """Every item of a list, across pages. `key` names the list in an answer that wraps it."""
+    pages = gh_json(f"{path}{'&' if '?' in path else '?'}per_page=100", "--paginate", "--slurp")
+    try:
+        items = [item for page in pages for item in (page[key] if key else page)]
+    except (KeyError, TypeError):
+        raise Unread(f"GET {path} gave something that is not a list") from None
+    if key and pages and pages[0].get("total_count", len(items)) != len(items):
+        raise Unread(f"GET {path} gave {len(items)} of {pages[0]['total_count']}")
+    return items
+
+
+def yaml(text, what):
+    rc, out, err = run("yq", ["yq", "-o=json", ".", "-"], stdin=text)
+    if rc != 0:
+        raise Unread(f"yq could not read {what}: {last_line(err)}")
+    try:
+        document = json.loads(out)
+    except ValueError:
+        raise Unread(f"{what} is not one YAML document") from None
+    if not isinstance(document, dict):
+        raise Unread(f"{what} is not a YAML map")
+    return document
+
+
+class Once:
+    """A read made at most once, whose failure is remembered too."""
+
+    def __init__(self, read):
+        self.read, self.lock, self.done = read, threading.Lock(), None
+
+    def __call__(self):
+        with self.lock:
+            if self.done is None:
+                try:
+                    self.done = (self.read(), None)
+                except Unread as e:
+                    self.done = (None, e)
+        value, error = self.done
+        if error:
+            raise error
+        return value
+
+
+def read_projects():
+    try:
+        return {p.get("slug"): str(p.get("vcs_url", ""))
+                for p in tick.skift_list("projects", "project", "list")}
+    except tick.Stop as e:
+        raise Unread(last_line(str(e))) from None
+
+
+def read_tiers():
+    """(what mill-tick makes of tiers.toml, the names the committed file declares)."""
+    try:
+        parsed = tick.load_tiers()
+        committed = tomllib.loads((ROOT / "tiers.toml").read_text())
+    except (tick.Stop, OSError, ValueError) as e:
+        raise Unread(str(e)) from None
+    return parsed, {r["name"] for r in committed.get("repo", [])}
+
+
+# --- a repository ---------------------------------------------------------------------------------
+
+
+def events(on):
+    """A workflow's `on:`, as event -> its filters."""
+    if isinstance(on, str):
+        return {on: {}}
+    if isinstance(on, list):
+        return {e: {} for e in on}
+    if isinstance(on, dict):
+        return {e: v if isinstance(v, dict) else {} for e, v in on.items()}
+    raise Unread("a workflow has no `on:` this can read")
+
+
+class Repo:
+    def __init__(self, full_name):
+        self.path = f"repos/{full_name}"
+        self.info = Once(lambda: gh_json(self.path))
+        self.files = Once(self._files)
+        self.workflows = Once(self._workflows)
+        self.pipelines = Once(self._pipelines)
+        self.rulesets = Once(lambda: gh_pages(f"{self.path}/rulesets?includes_parents=true"))
+        self.branch_rules = Once(lambda: gh_pages(f"{self.path}/rules/branches/{quote(self.branch(), safe='')}"))
+        self._rulesets = {}
+
+    def branch(self):
+        return self.info()["default_branch"]
+
+    def ruleset(self, number):
+        if number not in self._rulesets:
+            self._rulesets[number] = Once(lambda: gh_json(f"{self.path}/rulesets/{number}"))
+        return self._rulesets[number]()
+
+    def _files(self):
+        tree = gh_json(f"{self.path}/git/trees/{quote(self.branch(), safe='')}?recursive=1")
+        if tree.get("truncated") is not False:
+            raise Unread("GitHub cut the file list short")
+        return [e["path"] for e in tree["tree"]
+                if e["type"] == "blob" and "node_modules" not in e["path"].split("/")]
+
+    def text(self, path):
+        return gh(f"{self.path}/contents/{quote(path)}?ref={quote(self.branch(), safe='')}",
+                  "-H", "Accept: application/vnd.github.raw")
+
+    def _workflows(self):
+        found = []
+        for path in self.files():
+            if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path):
+                text = self.text(path)
+                document = yaml(text, path)
+                found.append({"file": path.rpartition("/")[2], "name": document.get("name"),
+                              "on": events(document.get("on")), "jobs": document.get("jobs") or {},
+                              "permissions": document.get("permissions"), "text": text})
+        return found
+
+    def _pipelines(self):
+        """Woodpecker's, as file -> the events its `when:`s name. None named means any."""
+        found = {}
+        for path in self.files():
+            if re.fullmatch(r"\.woodpecker(\.ya?ml|/[^/]+\.ya?ml)", path):
+                document = yaml(self.text(path), path)
+                steps = document.get("steps") or []
+                steps = steps.values() if isinstance(steps, dict) else steps
+                named = set()
+                for part in (document, *steps):
+                    when = part.get("when") or []
+                    for rule in when if isinstance(when, list) else [when]:
+                        event = rule.get("event") or []
+                        named.update(event if isinstance(event, list) else [event])
+                found[path] = named
+        return found
+
+    def lockfiles(self):
+        return sorted(f for f in self.files() if f.rpartition("/")[2] in NPM_LOCKS | CARGO_LOCKS | OTHER_LOCKS)
+
+
+# --- what sets off what ---------------------------------------------------------------------------
+
+
+def matches(name, patterns):
+    return any(fnmatch.fnmatchcase(name, p) for p in patterns or [])
+
+
+def push_runs_on(cfg, default):
+    """(a push to another branch, a push to the default branch, a tag push)."""
+    branch_filter = "branches" in cfg or "branches-ignore" in cfg
+    tag_filter = "tags" in cfg or "tags-ignore" in cfg
+    branches = branch_filter or not tag_filter
+    if "branches" in cfg:
+        other, to_default = any(p != default for p in cfg["branches"]), matches(default, cfg["branches"])
+    else:
+        other, to_default = branches, branches and not matches(default, cfg.get("branches-ignore"))
+    return other, to_default, tag_filter or not branch_filter
+
+
+def sets_off(repo):
+    default = repo.branch()
+    out = {"push to a branch": [], f"merge into {default}": [], "tag": [], "release": [], "another workflow": []}
+    push, merge, tag, release, after = out.values()
+    for w in repo.workflows():
+        on, name = w["on"], w["file"]
+        if "push" in on:
+            other, to_default, on_tag = push_runs_on(on["push"], default)
+            some = " (some paths)" if {"paths", "paths-ignore"} & on["push"].keys() else ""
+            for wanted, line in ((other, push), (to_default, merge), (on_tag, tag)):
+                if wanted:
+                    line.append(name + some)
+        for event in ("pull_request", "pull_request_target"):
+            if event in on:
+                push.append(f"{name} (pull request)")
+                if "closed" in (on[event].get("types") or []):
+                    merge.append(f"{name} (pull request closed)")
+        if "create" in on:
+            tag.append(name)
+        if "release" in on:
+            release.append(name)
+        if "workflow_run" in on:
+            after.append(f"{name} after {', '.join(on['workflow_run'].get('workflows') or ['?'])}")
+    for path, named in repo.pipelines().items():
+        for line, wanted in ((push, {"push", "pull_request"}), (merge, {"push"}), (tag, {"tag"}),
+                             (release, {"release"})):
+            if not named or named & wanted:
+                line.append(path)
+    return out
+
+
+def publishers(repo):
+    """The workflows and pipelines that run on a release or on a tag they name."""
+    found = [w for w in repo.workflows()
+             if "release" in w["on"] or {"tags", "tags-ignore"} & w["on"].get("push", {}).keys()]
+    return found, [path for path, named in repo.pipelines().items() if named & {"tag", "release"}]
+
+
+# --- the requirements -----------------------------------------------------------------------------
+
+
+def repository(repo):
+    info = repo.info()
+    owner, _, name = info["full_name"].partition("/")
+    if owner != tick.OWNER:
+        return missing("Josh", f"mill's App is installed for {tick.OWNER} only")
+    if info.get("archived"):
+        return missing("Josh", "it is archived")
+    if not tick.PROJECT.fullmatch(name):
+        return missing("Josh", "the name can't be a skift project: mill takes lowercase letters, digits, . _ -")
+    return ok(f"{'private' if info.get('private') else 'public'}, default branch {repo.branch()}")
+
+
+def admins_only(ruleset):
+    """Whether nobody but the Repository admin role gets past a ruleset."""
+    actors = ruleset.get("bypass_actors")
+    if actors is None:
+        raise Unread(f"GitHub did not say who bypasses ruleset {ruleset.get('name')}: that takes admin")
+    return all(a.get("actor_type") == "RepositoryRole" and a.get("actor_id") == ADMIN_ROLE for a in actors)
+
+
+def josh_ok_trigger_problem(repo):
+    """Why nothing would post josh-ok on a pull request, or None."""
+    workflows = repo.workflows()
+    deciders = [w for w in workflows if "josh-ok" in w["text"] and re.search(r"statuses:\s*write", w["text"])]
+    for decider in deciders:
+        on, sources = decider["on"], []
+        if "workflow_run" in on:
+            names = on["workflow_run"].get("workflows") or []
+            sources = [w["on"] for w in workflows if w["name"] in names]
+        if "pull_request_target" in on:
+            sources.append(on)
+        heard = {}
+        for source in sources:
+            for event, cfg in source.items():
+                heard.setdefault(event.removesuffix("_target"), set()).update(cfg.get("types") or [])
+        if "auto_merge_enabled" in heard.get("pull_request", ()) and "pull_request_review" in heard:
+            return None
+    if not deciders:
+        return "no workflow on the default branch posts josh-ok"
+    return "the josh-ok workflow is not set off by both auto-merge and a review"
+
+
+def lock(repo):
+    rules = repo.branch_rules()
+    problems = []
+    for rule in rules:
+        if rule.get("type") == "update":
+            ruleset = repo.ruleset(rule["ruleset_id"])
+            if admins_only(ruleset):
+                return ok(f"admins only, by ruleset {ruleset['name']}")
+            problems.append(f"ruleset {ruleset['name']} lets more than admins bypass it")
+        if rule.get("type") == "required_status_checks":
+            for check in rule["parameters"]["required_status_checks"]:
+                if check.get("context") != "josh-ok":
+                    continue
+                ruleset = repo.ruleset(rule["ruleset_id"])
+                if check.get("integration_id") != ACTIONS_APP:
+                    problems.append(f"ruleset {ruleset['name']} takes josh-ok from any source, not GitHub Actions")
+                elif not admins_only(ruleset):
+                    problems.append(f"ruleset {ruleset['name']} lets more than admins bypass it")
+                elif problem := josh_ok_trigger_problem(repo):
+                    problems.append(f"ruleset {ruleset['name']} requires josh-ok, but {problem}")
+                else:
+                    return ok(f"josh-ok, required by ruleset {ruleset['name']}")
+    if not problems:
+        problems.append(f"no active ruleset locks {repo.branch()}")
+        try:
+            off = [r["name"] for r in repo.rulesets() if r.get("target") == "branch" and r.get("enforcement") != "active"]
+            if off:
+                problems.append(f"not switched on: {', '.join(off)}")
+        except Unread:
+            pass  # only the names are lost: the rules in force were read whole
+    return missing("Josh", "; ".join(problems) + " (an agent can open the pull request with the josh-ok files)")
+
+
+def tag_lock(repo):
+    workflows, pipelines = publishers(repo)
+    if not workflows and not pipelines:
+        return ok("not needed: nothing in its workflows runs on a release or a tag")
+    covered = set()
+    for summary in repo.rulesets():
+        if summary.get("target") != "tag" or summary.get("enforcement") != "active":
+            continue
+        ruleset = repo.ruleset(summary["id"])
+        names = ruleset["conditions"]["ref_name"]
+        if not names.get("exclude") and {"refs/tags/v*", "refs/tags/*", "~ALL"} & set(names.get("include", [])) \
+                and admins_only(ruleset):
+            covered.update(r["type"] for r in ruleset["rules"])
+    lacking = [r for r in ("creation", "update", "deletion") if r not in covered]
+    if lacking:
+        return missing("Josh", f"no active admin-only ruleset on v* tags restricts {', '.join(lacking)}")
+    return ok("v* tags: only admins create, move or delete them")
+
+
+def publish_environment(repo):
+    workflows, pipelines = publishers(repo)
+    if pipelines:
+        return unknown(f"{', '.join(pipelines)} publishes through Woodpecker: check by hand what guards its secrets")
+    if not workflows:
+        return ok("not needed: nothing in its workflows runs on a release or a tag")
+    named, bare = set(), []
+    for w in workflows:
+        jobs = list(w["jobs"].values())
+        here = {e.get("name") if isinstance(e, dict) else e for e in (job.get("environment") for job in jobs) if e}
+        if any("uses" in job for job in jobs) or any("${{" in str(e) for e in here):
+            return unknown(f"{w['file']} calls another workflow or computes its environment: read it by hand")
+        named |= here
+        # A job that publishes to a registry needs its own. Which other jobs publish can't be told, so one will do.
+        if not here or any(REGISTRY_PUBLISH.search(json.dumps(j)) and not j.get("environment") for j in jobs):
+            bare.append(w["file"])
+    if bare:
+        return missing("an agent adds it in a pull request, then Josh limits it to v* tags",
+                       f"{', '.join(bare)} publishes on a release or tag from a job with no environment")
+    existing = {e["name"]: e for e in gh_pages(f"{repo.path}/environments", "environments")}
+    for name in sorted(named):
+        environment = existing.get(name)
+        if not environment:
+            return missing("Josh", f"environment {name} does not exist yet")
+        if not (environment.get("deployment_branch_policy") or {}).get("custom_branch_policies"):
+            return missing("Josh", f"environment {name} is not limited to v* tags")
+        allowed = gh_pages(f"{repo.path}/environments/{quote(name, safe='')}/deployment-branch-policies",
+                           "branch_policies")
+        if not allowed or not all(p.get("type") == "tag" and p["name"].startswith("v") for p in allowed):
+            return missing("Josh", f"environment {name} allows more than v* tags")
+    return ok(f"environment {', '.join(sorted(named))} takes v* tags only")
+
+
+def trusted_publisher(repo):
+    texts = [w["text"] for w in repo.workflows()] + [repo.text(p) for p in repo.pipelines()]
+    if not any(REGISTRY_PUBLISH.search(t) for t in texts):
+        return ok("not needed: no workflow runs a registry publish command")
+    return unknown("it publishes to a registry, whose settings GitHub can't show. Check on the registry that the "
+                   "trusted publisher names the publishing environment, if it has that setting")
+
+
+def security_md(repo):
+    path = next((p for p in ("SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md") if p in repo.files()), None)
+    if not path:
+        return missing("an agent", "no SECURITY.md")
+    text = repo.text(path).lower()
+    wanted = ["merge"] + (["tag", "publish"] if any(publishers(repo)) else [])
+    silent = [w for w in wanted if w not in text]
+    if silent:
+        return missing("an agent", f"{path} never says who can {' or '.join(silent)}")
+    return ok(f"{path} mentions {', '.join(wanted)} (a word check, so read it)")
+
+
+def test_command(repo):
+    """What mill/workflows/gated-quick-fix/scripts/test runs: npm ci, then npm test, at the root."""
+    files = repo.files()
+    if "package.json" not in files:
+        return missing("an agent", "no package.json at the root, and gated-quick-fix's test step only knows npm")
+    if not NPM_LOCKS & set(files):
+        return missing("an agent", "no package-lock.json at the root, which npm ci needs")
+    try:
+        script = (json.loads(repo.text("package.json")).get("scripts") or {}).get("test")
+    except (ValueError, AttributeError):
+        return missing("an agent", "package.json is not a JSON object")
+    if not script or "no test specified" in script:
+        return missing("an agent", "package.json has no test script")
+    return ok("mill runs npm ci and npm test (not run here)")
+
+
+def findings_lockfiles(repo):
+    """ADR 0006: a repository takes findings only if the audit reads its lockfiles and new versions wait."""
+    names = {f.rpartition("/")[2] for f in repo.lockfiles()}
+    problems = []
+    if not names and MANIFESTS & {f.rpartition("/")[2] for f in repo.files()}:
+        problems.append("it has a manifest and no lockfile, so the audit has nothing to check")
+    if names & OTHER_LOCKS:
+        problems.append(f"the audit can't check {', '.join(sorted(names & OTHER_LOCKS))}")
+    if names & CARGO_LOCKS:
+        problems.append("Cargo has no wait for new versions yet, which ADR 0006 asks for")
+    if problems:
+        return missing("an agent", "; ".join(problems))
+    return ok("the audit checks them" if names else "no lockfile to check")
+
+
+def starter(name):
+    """Whether this Mac starts ticks for a repository. One LaunchAgent serves all it names."""
+    plist = Path.home() / "Library" / "LaunchAgents" / f"{STARTER_LABEL}.plist"
+    if not shutil.which("launchctl"):
+        return unknown("no launchctl here: run this on the Mac")
+
+    def install(*repos):
+        return f"scripts/install-mill-start {' '.join(repos)}, from the main checkout"
+
+    try:
+        serves = plistlib.loads(plist.read_bytes())["ProgramArguments"][1:]
+    except FileNotFoundError:
+        return missing("an agent", f"no starter is installed: {install(name)}")
+    except Exception as e:  # plistlib raises several kinds
+        raise Unread(f"can't read {plist.name}: {type(e).__name__}") from None
+    if name not in serves:
+        return missing("an agent", f"the starter serves {', '.join(serves)}. Name them all: {install(*serves, name)}")
+    rc, _, err = run("launchctl", ["launchctl", "print", f"gui/{os.getuid()}/{STARTER_LABEL}"])
+    if rc == 113:  # launchd: no such service
+        return missing("an agent", f"the starter is installed but not loaded: {install(*serves)}")
+    if rc != 0:
+        raise Unread(f"launchctl print failed: {last_line(err)}")
+    return ok("this Mac starts a tick for it every 30 minutes")
+
+
+def tiers_entry(full_name, key, tiers):
+    parsed, committed = tiers()
+    who = "Josh decides, an agent opens the pull request"
+    if full_name not in committed:
+        extra = " (local/tiers.toml doesn't reach the VM)" if full_name in parsed else ""
+        return missing(who, f"not declared in tiers.toml{extra}")
+    if not parsed[full_name][key]:
+        what = {"fair": 'fair_game = ["mill"]', "untrusted": 'untrusted_input = ["mill"]'}[key]
+        return missing(who, f"tiers.toml lacks {what}")
+    return ok({"fair": "fair game in tiers.toml",
+               "untrusted": "may take security findings, by tiers.toml"}[key])
+
+
+def skift_project(full_name, projects):
+    name = full_name.partition("/")[2]
+    url = projects().get(name)
+    if url is None:
+        return missing("an agent", f"no skift project {name}: skift project create, with the repository as vcs_url")
+    found = tick.GITHUB_URL.fullmatch(url)
+    if not found or found.group(1) != full_name:
+        return missing("an agent", f"skift project {name} does not have this repository as vcs_url")
+    return ok(f"project {name} delivers here")
+
+
+def check(full_name, projects, tiers):
+    """The report on one repository: its lines, and the statuses on them."""
+    repo = Repo(full_name)
+    try:
+        full_name = repo.info()["full_name"]  # GitHub's spelling, which tiers.toml and skift have to match
+    except Unread:
+        pass
+    name = full_name.partition("/")[2]
+    requirements = [
+        ("repository", lambda: repository(repo)),
+        ("merge lock", lambda: lock(repo)),
+        ("tag lock", lambda: tag_lock(repo)),
+        ("publish environment", lambda: publish_environment(repo)),
+        ("trusted publisher", lambda: trusted_publisher(repo)),
+        ("SECURITY.md", lambda: security_md(repo)),
+        ("mill's GitHub App", lambda: unknown(
+            "only the App's key can say. Josh installs it, then scripts/mill-vm-bootstrap --try-app "
+            f"{name} checks it, which mints a token")),
+        ("tiers.toml", lambda: tiers_entry(full_name, "fair", tiers)),
+        ("findings opt-in", lambda: tiers_entry(full_name, "untrusted", tiers)),
+        ("findings lockfiles", lambda: findings_lockfiles(repo)),
+        ("skift project", lambda: skift_project(full_name, projects)),
+        ("test command", lambda: test_command(repo)),
+        ("VM checkout", lambda: unknown(
+            "only the VM can say. After tiers.toml merges, run scripts/mill-vm-bootstrap, then "
+            f"orb -m mill-runner -u root grep -A 5 '\"{full_name}\"' /opt/brined-almanac/tiers.toml")),
+        ("Mac starter", lambda: starter(name)),
+    ]
+    lines, statuses = [full_name], []
+    for label, judge in requirements:
+        try:
+            v = judge()
+        except Unread as e:
+            v = unknown(str(e))
+        except (KeyError, TypeError, AttributeError, ValueError) as e:
+            v = unknown(f"an answer was not the shape expected ({type(e).__name__}: {e})")
+        statuses.append(v.status)
+        who = f" [{v.who}]" if v.who else ""
+        lines.append(f"  {v.status:<8}{label}: {v.detail}{who}")
+    try:
+        lines.append(f"  lockfiles: {', '.join(repo.lockfiles()) or 'none'}")
+    except Unread as e:
+        lines.append(f"  lockfiles: unknown, {e}")
+    try:
+        for when, what in sets_off(repo).items():
+            if what or when != "another workflow":
+                lines.append(f"  on {when}: {', '.join(what) or 'no workflow'}")
+    except (Unread, KeyError, TypeError, AttributeError) as e:
+        lines.append(f"  what sets off what: unknown, {e}")
+    counts = ", ".join(f"{statuses.count(s)} {s}" for s in (OK, MISSING, UNKNOWN))
+    lines.append(f"  {counts}")
+    return lines, statuses
+
+
+def full(argument):
+    found = REPO_ARG.fullmatch(argument)
+    if not found:
+        raise argparse.ArgumentTypeError(f"{argument!r} is not repo or owner/repo")
+    return f"{found.group(1) or tick.OWNER}/{found.group(2)}"
+
+
+def main():
+    p = argparse.ArgumentParser(description="Say what a repository still needs before mill can work on it.")
+    sub = p.add_subparsers(dest="verb", required=True)
+    c = sub.add_parser("check", help="read only; one line per requirement",
+                       epilog="Exit status: 0 all ok, 1 something missing, 3 something unknown and nothing "
+                              "missing, 2 usage error.")
+    c.add_argument("repo", nargs="+", type=full)
+    args = p.parse_args()
+    projects, tiers = Once(read_projects), Once(read_tiers)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        reports = list(pool.map(lambda r: check(r, projects, tiers), args.repo))
+    print("\n\n".join("\n".join(lines) for lines, _ in reports))
+    print("\nThe workflows are all this reads: webhooks, cron jobs and machines that pull don't show.")
+    statuses = [s for _, found in reports for s in found]
+    return 1 if MISSING in statuses else 3 if UNKNOWN in statuses else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
