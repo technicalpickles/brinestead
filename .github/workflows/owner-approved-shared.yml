@@ -1,11 +1,11 @@
-name: josh-ok shared
+name: owner-approved shared
 
-# Posts the `josh-ok` commit status, which a repository's default branch can require. Other
-# repositories call this from .github/josh-ok/caller/josh-ok.yml, pinned to a full commit SHA, and
+# Posts the `owner-approved` commit status, which a repository's default branch can require. Other
+# repositories call this from .github/owner-approved/caller/owner-approved.yml, pinned to a full commit SHA, and
 # the script is fetched from that same commit of this repository. No pull request code is checked
 # out or run here, and the commit is the only thing taken from the event.
 #
-# docs/runbooks/mill-runner.md, "Moving to `josh-ok`", says how a repository takes it on.
+# docs/runbooks/mill-runner.md, "Moving to `owner-approved`", says how a repository takes it on.
 
 on:
   workflow_call:
@@ -17,7 +17,7 @@ permissions:
   statuses: write
 
 jobs:
-  # Never name this job, or a caller's, `josh-ok`: its check run would count towards the required status.
+  # Never name this job, or a caller's, `owner-approved`: its check run would count towards the required status.
   decide:
     if: github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-latest
@@ -25,7 +25,7 @@ jobs:
     # One at a time for each commit, so an older answer can't land on top of a newer one. It's here
     # rather than in the callers, so none of them can leave it out.
     concurrency:
-      group: josh-ok-${{ github.event.workflow_run.head_sha }}
+      group: owner-approved-${{ github.event.workflow_run.head_sha }}
     env:
       GH_TOKEN: ${{ github.token }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -43,13 +43,13 @@ jobs:
             echo "The caller has to pin a full commit SHA, not $SCRIPT_REF" >&2
             exit 1
           fi
-          gh api "repos/$SCRIPT_REPO/contents/.github/josh-ok/josh-ok.mjs?ref=$SCRIPT_SHA" \
-            -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/josh-ok.mjs"
-          node "$RUNNER_TEMP/josh-ok.mjs"
+          gh api "repos/$SCRIPT_REPO/contents/.github/owner-approved/owner-approved.mjs?ref=$SCRIPT_SHA" \
+            -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/owner-approved.mjs"
+          node "$RUNNER_TEMP/owner-approved.mjs"
       # The script does this for its own errors. This covers the rest, such as a failed fetch.
       - name: Take back any earlier success
         if: failure() || cancelled()
         run: |
           gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
-            -f context=josh-ok -f state=pending \
+            -f context=owner-approved -f state=pending \
             -f description='The check failed. Rerun its latest workflow run'

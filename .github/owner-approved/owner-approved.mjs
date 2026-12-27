@@ -1,4 +1,4 @@
-// Decides the `josh-ok` commit status, which a default branch can require. It runs in the calling
+// Decides the `owner-approved` commit status, which a default branch can require. It runs in the calling
 // repository, and that repository's owner is the one who says yes, in one of two ways:
 //   - their own pull request: they turned on auto-merge, and pushed the head
 //   - anyone else's: they approved that exact commit
@@ -9,7 +9,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-export const CONTEXT = 'josh-ok';
+export const CONTEXT = 'owner-approved';
 
 const QUERY = `
 query($owner: String!, $name: String!) {

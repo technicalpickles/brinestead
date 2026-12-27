@@ -1,4 +1,4 @@
-// The lock's tests, moved from sb with the script. `node --test .github/josh-ok/josh-ok.test.mjs`,
+// The lock's tests, moved from sb with the script. `node --test .github/owner-approved/owner-approved.test.mjs`,
 // with no dependencies, on the same node the workflow runs the script with.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -6,7 +6,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { run } from './josh-ok.mjs';
+import { run } from './owner-approved.mjs';
 
 const OWNER = 'josh';
 const BOT = 'agent[bot]';
@@ -59,13 +59,13 @@ function github(pulls, pushes = [{ actor: OWNER, after: HEAD }]) {
 async function statusOf(pulls, pushes, sha = HEAD) {
   const { api, statuses } = github(pulls, pushes);
   await run({ api, repo: 'josh/repo', sha, retryMs: 0 });
-  assert.equal(statuses[sha].context, 'josh-ok');
+  assert.equal(statuses[sha].context, 'owner-approved');
   return statuses[sha];
 }
 
 const byBot = [{ actor: BOT, after: HEAD }];
 
-describe('josh-ok: the owner’s own pull request', () => {
+describe('owner-approved: the owner’s own pull request', () => {
   it('passes once the owner turns on auto-merge', async () => {
     assert.equal((await statusOf([pull()])).state, 'pending');
     assert.equal((await statusOf([pull({ autoMergeRequest: autoMerge(OWNER) })])).state, 'success');
@@ -113,7 +113,7 @@ describe('josh-ok: the owner’s own pull request', () => {
   });
 });
 
-describe('josh-ok: someone else’s pull request', () => {
+describe('owner-approved: someone else’s pull request', () => {
   const theirs = (overrides = {}) => pull({ author: { login: BOT }, ...overrides });
 
   it('waits for the owner to approve', async () => {
@@ -147,7 +147,7 @@ describe('josh-ok: someone else’s pull request', () => {
   });
 });
 
-describe('josh-ok: a changed base or a reopen', () => {
+describe('owner-approved: a changed base or a reopen', () => {
   const consents = [
     ['auto-merge', { autoMergeRequest: autoMerge(OWNER, 10) }],
     ['approval', { author: { login: BOT }, reviews: review('APPROVED', HEAD, 10) }],
@@ -166,7 +166,7 @@ describe('josh-ok: a changed base or a reopen', () => {
   }
 });
 
-describe('josh-ok: the commit', () => {
+describe('owner-approved: the commit', () => {
   it('waits when no open pull request has it, such as after a close', async () => {
     assert.equal((await statusOf([])).state, 'pending');
     assert.equal((await statusOf([pull({ autoMergeRequest: autoMerge(OWNER) })], undefined, OLDER)).state, 'pending');
@@ -196,9 +196,9 @@ describe('josh-ok: the commit', () => {
 });
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-const SHARED = '.github/workflows/josh-ok-shared.yml';
-const CALLER = '.github/josh-ok/caller/josh-ok.yml';
-const TRIGGER = '.github/josh-ok/caller/josh-ok-trigger.yml';
+const SHARED = '.github/workflows/owner-approved-shared.yml';
+const CALLER = '.github/owner-approved/caller/owner-approved.yml';
+const TRIGGER = '.github/owner-approved/caller/owner-approved-trigger.yml';
 
 /** The `run: |` blocks of a workflow, in order, as bash would get them. */
 function runBlocks(path) {
@@ -216,7 +216,7 @@ function runBlocks(path) {
 
 /** Runs a step the way the runner does (`bash -e`), with `gh` and `node` replaced by recorders. */
 function step(script, env, { ghExit = 0 } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'josh-ok-'));
+  const dir = mkdtempSync(join(tmpdir(), 'owner-approved-'));
   try {
     const calls = join(dir, 'calls');
     writeFileSync(calls, '');
@@ -233,7 +233,7 @@ function step(script, env, { ghExit = 0 } = {}) {
   }
 }
 
-describe('josh-ok: the shared workflow', () => {
+describe('owner-approved: the shared workflow', () => {
   const [decideStep, fallbackStep, ...others] = runBlocks(SHARED);
   const pinned = {
     SCRIPT_REPO: 'josh/brinestead',
@@ -252,8 +252,8 @@ describe('josh-ok: the shared workflow', () => {
     const { status, calls } = step(decideStep, pinned);
     assert.equal(status, 0);
     assert.equal(calls.length, 2);
-    assert.ok(calls[0].startsWith(`gh api repos/josh/brinestead/contents/.github/josh-ok/josh-ok.mjs?ref=${OLDER} `), calls[0]);
-    assert.match(calls[1], /^node .*\/josh-ok\.mjs$/);
+    assert.ok(calls[0].startsWith(`gh api repos/josh/brinestead/contents/.github/owner-approved/owner-approved.mjs?ref=${OLDER} `), calls[0]);
+    assert.match(calls[1], /^node .*\/owner-approved\.mjs$/);
   });
 
   for (const [name, env] of [
@@ -279,17 +279,17 @@ describe('josh-ok: the shared workflow', () => {
     const { status, calls } = step(fallbackStep, pinned);
     assert.equal(status, 0);
     assert.equal(calls.length, 1);
-    assert.ok(calls[0].startsWith(`gh api -X POST repos/josh/repo/statuses/${HEAD} -f context=josh-ok -f state=pending `), calls[0]);
+    assert.ok(calls[0].startsWith(`gh api -X POST repos/josh/repo/statuses/${HEAD} -f context=owner-approved -f state=pending `), calls[0]);
   });
 });
 
-describe('josh-ok: the repository around it', () => {
+describe('owner-approved: the repository around it', () => {
   const permissions = (path) => read(path).match(/^permissions:.*(?:\n {2}.*)*/m)[0].replace('permissions:', '').trim().split(/\n\s*/);
 
-  it('has no workflow job that would post a check named josh-ok', () => {
+  it('has no workflow job that would post a check named owner-approved', () => {
     const workflows = readdirSync(new URL('../workflows', import.meta.url)).map((file) => `.github/workflows/${file}`);
     for (const path of [...workflows, CALLER, TRIGGER]) {
-      assert.doesNotMatch(read(path), /^\s+(josh-ok:|(- )?name:\s*['"]?josh-ok['"]?\s*$)/m, path);
+      assert.doesNotMatch(read(path), /^\s+(owner-approved:|(- )?name:\s*['"]?owner-approved['"]?\s*$)/m, path);
     }
   });
 

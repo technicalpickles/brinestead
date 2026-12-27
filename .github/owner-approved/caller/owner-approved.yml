@@ -1,7 +1,7 @@
-name: josh-ok
+name: owner-approved
 
-# Posts the `josh-ok` commit status the default branch requires. The script is shared, in
-# brinestead: see "Moving to `josh-ok`" in
+# Posts the `owner-approved` commit status the default branch requires. The script is shared, in
+# brinestead: see "Moving to `owner-approved`" in
 # https://github.com/technicalpickles/brinestead/blob/main/docs/runbooks/mill-runner.md
 #
 # workflow_run always uses the copy of this file on the default branch. Replace
@@ -10,7 +10,7 @@ name: josh-ok
 
 on:
   workflow_run:
-    workflows: [josh-ok trigger]
+    workflows: [owner-approved trigger]
     types: [completed]
 
 permissions:
@@ -19,6 +19,6 @@ permissions:
   statuses: write
 
 jobs:
-  # Never name this job `josh-ok`: its check run would count towards the required status.
+  # Never name this job `owner-approved`: its check run would count towards the required status.
   lock:
-    uses: technicalpickles/brinestead/.github/workflows/josh-ok-shared.yml@BRINESTEAD_COMMIT_SHA
+    uses: technicalpickles/brinestead/.github/workflows/owner-approved-shared.yml@BRINESTEAD_COMMIT_SHA
