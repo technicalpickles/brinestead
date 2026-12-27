@@ -450,6 +450,10 @@ echo '{}' >"$TMP/state/elsewhere/projects/s.jsonl"
 ln -s "$TMP/state/elsewhere" "${own%/projects}"
 try
 has "own-session-behind-a-link" "$TMP/out" "decision: take alpha#3"
+rm "${own%/projects}"
+ln -s .claude "${own%/projects}"
+try
+has "own-session-behind-a-link-to-itself" "$TMP/out" "decision: take alpha#3"
 
 # --- refusals -----------------------------------------------------------------------------------
 reset

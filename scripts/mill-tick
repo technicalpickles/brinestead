@@ -255,8 +255,8 @@ def own_idle_minutes(now):
     newest = None
     for home in (Path(state) / "mill" / "workspaces").glob("*/box-home"):
         transcripts = home / ".claude" / "projects"
-        if transcripts.resolve() != home.resolve() / ".claude" / "projects":
-            continue  # a link the model left, to somewhere else
+        if transcripts.parent.is_symlink() or transcripts.is_symlink():
+            continue  # a link the model left, to anywhere
         for folder, _, files in os.walk(transcripts):
             for name in files:
                 if name.endswith(".jsonl"):
