@@ -4,7 +4,7 @@ mill works on real repositories in an OrbStack VM on the Mac. It reads text from
 
 How far to take this follows mill's own [threat model](https://github.com/steading-ai/mill/blob/main/SECURITY.md): contain a session that goes wrong (a mistake, a bad instruction, something it read and believed). Stopping someone who is deliberately steering it is out of scope, so prefer a cheap setting on the repository over a new gate that costs me a step every time.
 
-Why mill gets a VM and a GitHub App apart from farmhand's is [ADR 0004](../adrs/0004-run-stock-mill-behind-a-tick.md). mill doesn't run here yet. [Before mill can run](#before-mill-can-run) lists what's missing.
+Why mill gets a VM and a GitHub App apart from farmhand's is [ADR 0004](../adrs/0004-run-stock-mill-behind-a-tick.md). mill has worked on `sb` here since 2026-12-26. [Before mill can run](#before-mill-can-run) is the order the setup goes in.
 
 ## What runs where
 
