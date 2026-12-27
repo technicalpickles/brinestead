@@ -1,0 +1,24 @@
+name: josh-ok
+
+# Posts the `josh-ok` commit status the default branch requires. The script is shared, in
+# brinestead: see "Moving to `josh-ok`" in
+# https://github.com/technicalpickles/brinestead/blob/main/docs/runbooks/mill-runner.md
+#
+# workflow_run always uses the copy of this file on the default branch. Replace
+# BRINESTEAD_COMMIT_SHA with a full commit SHA from brinestead's main: the script runs from that
+# commit too. GitHub won't start this workflow until you do.
+
+on:
+  workflow_run:
+    workflows: [josh-ok trigger]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  # Never name this job `josh-ok`: its check run would count towards the required status.
+  lock:
+    uses: technicalpickles/brinestead/.github/workflows/josh-ok-shared.yml@BRINESTEAD_COMMIT_SHA
