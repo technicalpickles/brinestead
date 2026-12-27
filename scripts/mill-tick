@@ -72,6 +72,9 @@ FINDING_WORKFLOW = "dependency-alerts"
 # at a gate a person closes (docs/mill-tick.md).
 READY_LABEL = "mill-ready"
 READY_WORKFLOW = "gated-quick-fix"
+# A finding is taken only where npm refuses versions younger than this many days: my condition for
+# findings in docs/adrs/0006-mill-takes-security-findings.md. mill/vm/npmrc sets it.
+WAIT_DAYS = 7
 # The label mill puts on every gate it files (steading-ai/mill, GateLabel).
 GATE_LABEL = "mill-gate"
 
@@ -626,6 +629,19 @@ def token_problem(creds):
     return f"the token in {creds} is empty" if empty else None
 
 
+def wait_problem(env):
+    """Why npm, as mill's agent gets it, wouldn't wait for a new version, or None. The checkout can opt a
+    repository in before the VM has the setting, and the account's own .npmrc can turn it off."""
+    rc, out, err = tool("npm", ["npm", "config", "get", "min-release-age"], 60, env)
+    if rc != 0:
+        return f"npm would not say how long it waits for a new version (rc={rc}): {err.strip()[-300:]}"
+    days = out.strip()
+    if not re.fullmatch(r"[0-9]+", days) or int(days) < WAIT_DAYS:
+        return (f"npm's min-release-age is {days[:50]!r}, and a finding needs {WAIT_DAYS} days or more: "
+                "run scripts/mill-vm-bootstrap, then --verify")
+    return None
+
+
 def prepare(pick, address):
     """Check what a run needs before it counts against the node. Returns mill's command and
     environment."""
@@ -649,6 +665,8 @@ def prepare(pick, address):
         if refused := [label for label in ("untrusted-input", "mine") if label in labels]:
             raise Stop(f"{pick['node']} is now labelled {refused[0]}")
     env = {**{k: os.environ[k] for k in MILL_ENV if k in os.environ}, "HOME": str(ACCOUNT_HOME)}
+    if pick["workflow"] == FINDING_WORKFLOW and (problem := wait_problem(env)):
+        raise Stop(problem)
     rc, _, err = tool("mill run --dry-run", [*command, "--dry-run"], 60, env)
     if rc != 0:
         raise Stop(f"mill would not run it: {err.strip()[-300:]}")

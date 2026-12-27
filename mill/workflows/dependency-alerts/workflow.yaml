@@ -14,8 +14,10 @@
 #   code   the commit exists and the tree is clean. For npm lockfiles, what
 #          npm audit still finds, that the change added nothing vulnerable,
 #          and that npm ci installs exactly the packages the lockfile names.
-#          The pull request has its sections and nothing on a list of words
-#          that would give away a secret alert.
+#          For Cargo.lock, the same from osv-scanner, and that Cargo
+#          resolves the manifests to that lockfile. The pull request has its
+#          sections and nothing on a list of words that would give away a
+#          secret alert.
 #   model  which alerts the node lists, which of them were cleared, why the
 #          rest were left, and that the build and tests passed. mill gives a
 #          check nothing from the node, so no check can judge those.
@@ -318,9 +320,10 @@ steps:
           - Check that the base commit below is on the default branch. The
             session could have moved it.
           - Compare the pull request's Left section, the model's account, with
-            the audit below, which is code's. The audit reads npm lockfiles only
-            and can't see the alert list. The model's full account, any secret
-            alert included, is the fix-alerts artifact on {{.NodeRef}}.
+            the audit below, which is code's. The audit reads npm and Cargo
+            lockfiles only and can't see the alert list. The model's full
+            account, any secret alert included, is the fix-alerts artifact on
+            {{.NodeRef}}.
 
           Then merge, file what is left, and complete THIS node, not
           {{.NodeRef}}. mill then marks {{.NodeRef}} done at its next run, merged

@@ -47,6 +47,26 @@ below the target, take the first of these that works:
    in yarn, or `[patch]` or a `replace` elsewhere. Stay on the major version
    the parent asks for, keep it to that one package, and report it.
 
+**New versions wait 7 days.** npm here refuses a version published less than 7
+days ago, with `ETARGET` and "with a date before". For another package
+manager, look up the publish date and hold to the same rule yourself.
+`npm view <pkg> time --json` has the dates. When npm refuses a version:
+
+1. Look for a fix that is old enough: another version at or above the
+   target, another parent, or an override. If there is one, take it.
+2. If the only version that fixes the alert is younger, take that one version.
+   Name it exactly, and name its package in the flag:
+   `npm install --package-lock-only <pkg>@<version> --min-release-age-exclude=<pkg>`.
+   The flag lets every new version of that package through, so never use it
+   with a range, a tag or `npm update`, and never with a pattern. For an
+   override, put the exact version in `overrides` and pass the same flag.
+3. Leave every other young version, and any fix that needs a second young
+   package. List its alert as left, with the date it can move: the publish
+   date plus 7 days.
+
+Never set `min-release-age` or `before` yourself, and put none of this in an
+`.npmrc`.
+
 Name exact versions. A bare `npm update` or `cargo update` moves packages you
 weren't asked about, and can cross a major version.
 
@@ -84,6 +104,11 @@ reason. Never edit a test to make it pass.
   npm refuses the lockfile or doesn't install exactly the packages it names,
   on every platform. Make every move with npm itself, never by editing the
   lockfile, and leave `.npmrc` alone, or the lockfile isn't checked.
+  For `Cargo.lock`, the check has Cargo resolve the manifests in a clean copy,
+  and fails if the lockfile comes out different. Make every move with `cargo`,
+  and leave `.cargo/config.toml` alone, or the lockfile isn't checked. A crate
+  from git, a path outside the workspace or another registry isn't checked
+  either.
   A copy below the target that the audit doesn't flag may be on a version line
   the advisory doesn't cover. Leave it, and say that.
 - Install from the lockfile (`npm ci` or its equivalent), then run the same
@@ -101,10 +126,13 @@ right. Don't make a change just to have one.
 ## Summarize
 
 - **Moved**: package, manifest, from, to, alert numbers, and how: direct,
-  parent or override. Mark each major version and source change.
+  parent or override. Mark each major version and source change. Mark each
+  version younger than 7 days with its publish date, and say that no older
+  version fixes the alert.
 - **Left**: every alert not cleared, by number, with the reason, including
   each copy that stays below the target, and the ones the plan had already
-  left. For a secret alert, say a person has to revoke it. Or "none".
+  left. For one that waits for a young version, the date it can move. For a
+  secret alert, say a person has to revoke it. Or "none".
 - **Proof**: the copies listed after the change, and the build and test
   commands with their result before and after.
 - **Not tested**: what the tests don't cover in what moved.

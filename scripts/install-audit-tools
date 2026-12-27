@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Puts the Cargo and osv-scanner that mill's audit-lockfiles runs into a directory, at the versions pinned here.
+# scripts/mill-vm-bootstrap runs it as root in the VM, and audit-lockfiles.cargo.ci.test.sh on whatever runs the
+# tests. It changes nothing that's already right.
+#   scripts/install-audit-tools <directory>
+set -euo pipefail
+
+cargo=1.99.0 osv=2.8.1
+case $(uname -sm) in
+  "Linux aarch64")
+    platform=aarch64-unknown-linux-gnu osv_file=osv-scanner_linux_arm64
+    cargo_sum=f8b85e84b0514b69e17e3bad1c2dec7526f4a40cec565d233bbdcb66484dd9e0
+    osv_sum=883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc ;;
+  "Linux x86_64")
+    platform=x86_64-unknown-linux-gnu osv_file=osv-scanner_linux_amd64
+    cargo_sum=c2b8ba1f59e7a230aa5522684f3f7aa620b98e5ad37683a5e5cf9b41f534fa1e
+    osv_sum=57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f ;;
+  "Darwin arm64")
+    platform=aarch64-apple-darwin osv_file=osv-scanner_darwin_arm64
+    cargo_sum=318b85c276b43134102fb49bbb54bfd0757e5cce47a772461149aeab5adea2ab
+    osv_sum=93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5 ;;
+  *) echo "install-audit-tools: no pinned build for $(uname -sm)" >&2; exit 1 ;;
+esac
+
+dir=${1:?usage: install-audit-tools <directory>}
+pins="cargo $cargo_sum osv-scanner $osv_sum"
+if [[ -x $dir/cargo && -x $dir/osv-scanner && $(cat "$dir/pins" 2>/dev/null) == "$pins" ]]; then
+  echo "already: audit tools, cargo $cargo and osv-scanner $osv"
+  exit 0
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+# download <url> <sha256> <file>
+download() {
+  curl -fsSL --retry 3 -o "$3" "$1"
+  [[ $(sha256 "$3") == "$2" ]] || { echo "install-audit-tools: $1 is not the file that was pinned" >&2; exit 1; }
+}
+download "https://static.rust-lang.org/dist/cargo-$cargo-$platform.tar.gz" "$cargo_sum" "$tmp/cargo.tar.gz"
+download "https://github.com/google/osv-scanner/releases/download/v$osv/$osv_file" "$osv_sum" "$tmp/osv-scanner"
+tar -xzf "$tmp/cargo.tar.gz" -C "$tmp" "cargo-$cargo-$platform/cargo/bin/cargo"
+mkdir -p "$dir"
+rm -f "$dir/pins"
+install -m 755 "$tmp/cargo-$cargo-$platform/cargo/bin/cargo" "$tmp/osv-scanner" "$dir/"
+echo "$pins" >"$dir/pins"
+echo "installed: audit tools, cargo $cargo and osv-scanner $osv"

@@ -1,6 +1,6 @@
 # mill-tick
 
-`scripts/mill-tick` decides whether [mill](https://github.com/steading-ai/mill) may take one node off the backlog, a security finding or an ordinary node marked for it, and with `--run --repo <name>` it hands that one node to stock `mill run`. It only runs when started by hand: `sb` is the one repository in `tiers.toml` that declares `fair_game`, and the LaunchAgent that would run it on a schedule isn't installed. No real run has happened yet.
+`scripts/mill-tick` decides whether [mill](https://github.com/steading-ai/mill) may take one node off the backlog, a security finding or an ordinary node marked for it, and with `--run --repo <name>` it hands that one node to stock `mill run`. `sb` is the one repository in `tiers.toml` that it may take nodes from: ordinary ones since 2026-12-25, and security findings too now that it declares `untrusted_input` ([ADR 0006](adrs/0006-mill-takes-security-findings.md)). A LaunchAgent on the Mac starts a tick there every 30 minutes.
 
 Without `--run` it prints its decision and reads skift, nothing more. It reads skift at `$SKIFT_ADDRESS` only, so a dry run on the Mac needs that too: `SKIFT_ADDRESS=http://<skift>:<port> scripts/mill-tick`. The refusal reasons are in the script (`refusal` and `busy` for findings, `passed_over` and `occupied` for ordinary nodes).
 
@@ -34,7 +34,8 @@ A security finding goes first. When none is eligible, the tick looks at the open
 There is no sandbox, by choice ([ADR 0004](adrs/0004-run-stock-mill-behind-a-tick.md)). mill runs as it is on its `main`.
 
 - **The agent can read the GitHub token.** mill reads the token from a file in `$CREDENTIALS_DIRECTORY`, which root's token unit writes. The tick passes mill an allowlist of variables and `--env-mode strict`, so neither the token nor that path is in the agent's environment. The agent runs as the same account, though, so it can find and read the file, and everything else the account can read. The token reaches one repository and lasts an hour at most.
-- **The agent has the network.** With the point above, mill doesn't meet the untrusted-input clause of [the worker contract](workflows.md#the-worker-contract). Every security finding counts as untrusted input, so mill takes no finding until a repository declares both `fair_game` and `untrusted_input`, and declaring the second one accepts this gap.
+- **The agent has the network.** With the point above, mill doesn't meet the untrusted-input clause of [the worker contract](workflows.md#the-worker-contract). Every security finding counts as untrusted input, so mill takes a finding only in a repository that declares both `fair_game` and `untrusted_input`, and declaring the second one accepts this gap. Only `sb` does, and [ADR 0006](adrs/0006-mill-takes-security-findings.md#decision) says why it's the only one for now.
+- **npm waits, and nothing else does.** npm in the VM picks no version published less than 7 days ago, which is my condition for findings. It still installs one that the lockfile already names, and the agent can turn the wait off on its own command line. That's accepted: the wait is for mistakes and hijacked releases. Cargo and the rest have no such wait here.
 - **The budget rule is asked once**, before the claim. A burst that starts during a run doesn't stop it.
 
 ## Before a first real run
@@ -47,6 +48,7 @@ There is no sandbox, by choice ([ADR 0004](adrs/0004-run-stock-mill-behind-a-tic
 6. A token is in `$CREDENTIALS_DIRECTORY/forge-token`, for the repository named by `--repo`, and it can push and open a pull request. `mill-token@<repo>.service` in the mill-runner VM keeps one there, from mill's own GitHub App, with contents and pull requests write ([the runbook](runbooks/mill-runner.md#the-token)). With no token, or an empty one, `--run` stops before mill starts. If the token goes away during a run, the tick stops mill.
 7. The transcripts directory (`ALMANAC_BUDGET_TRANSCRIPTS`) holds transcripts. With none, the tick refuses to guess that nobody is working. In the VM it holds one empty file with the time of the Mac's newest transcript, which `scripts/mill-start` sets.
 8. The repository declares `fair_game`, and for findings `untrusted_input` too, with the gap above accepted.
+9. For a finding, `npm config get min-release-age` says 7 or more for the account. `scripts/mill-vm-bootstrap` sets it. With less, `--run` stops before mill starts, exits 1 and says so in the log, and it takes no ordinary node in the finding's place. So a checkout that opts a repository in can't get ahead of the wait.
 
 ## Time limits
 

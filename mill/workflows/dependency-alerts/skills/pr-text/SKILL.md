@@ -57,13 +57,15 @@ Which alerts this answers, by advisory id and severity, and the node.
 |---|---|---|---|---|---|
 
 How is direct, parent or override. Mark a major bump or a source change, and
-say what changed.
+say what changed. Under the table, name each version that was less than 7 days
+old when it was taken, with its publish date, and say that no older version
+fixes the alert.
 
 ## Left
 
 Each alert that was not cleared, by number, with the reason. A package the
-audit still finds vulnerable is here, with the copy that remains. "None" if
-none.
+audit still finds vulnerable is here, with the copy that remains. One that
+waits for a version to be 7 days old has the date it can move. "None" if none.
 
 ## Audit
 
