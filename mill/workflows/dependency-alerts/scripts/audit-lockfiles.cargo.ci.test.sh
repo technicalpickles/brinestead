@@ -30,6 +30,9 @@ mkdir "$TMP/bin"
 tools=${XDG_CACHE_HOME:-$HOME/.cache}/brinestead-audit-tools
 "$here/../../../../scripts/install-audit-tools" "$tools"
 ln -s "$tools/cargo" "$TMP/bin/cargo"
+# Node itself, because a mise shim adds mise's own directories to the PATH, and the audit would find a Cargo there
+# after the test took it away. Asked from here, because a shim won't run in a checkout that mise doesn't trust.
+ln -s "$(cd "$TMP" && node -p process.execPath)" "$TMP/bin/node"
 scanner=$tools/osv-scanner
 printf '#!/bin/sh\n[ "$*" = -vV ] || echo "rustc $*" >>"%s"\nexit 1\n' "$TMP/ran" >"$TMP/bin/rustc"
 # The scanner, behind a way for a test to add flags or a proxy, and a record of the environment it got.
