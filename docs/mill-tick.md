@@ -68,7 +68,7 @@ A run ends well when the node is closed or waits at the workflow's gate. Every o
 - **To try again,** restart the run while it still waits at the gate, then complete the gate. The next tick starts fresh. `mill restart` exits 1 because there is no worker to ask about the branch, but the old run is ended all the same.
 
   ```bash
-  orb -m mill-runner -u mill bash -c '. /etc/mill-tick/skift.env; mill restart <node> --project <project> --skift-address "$SKIFT_ADDRESS"'
+  orb -m mill-runner -u mill bash -c '. /etc/mill-tick/skift.env; mill restart <node> --project <project> --socket /run/mill/mill.sock --skift-address "$SKIFT_ADDRESS"'
   ```
 
 Don't drop the gate. A dropped gate still blocks its node, so nothing takes the node again. If its edge is removed too, the next run of the node leaves a comment and fails, and the node stays open. `mill restart` refuses a run that has failed, so drop that node and file it again.
