@@ -394,24 +394,28 @@ To replace it, do the same again. The next run uses the new one.
 
 `mill-tick@<repo>.service` runs `/opt/brined-almanac/scripts/mill-tick --run --repo <repo>` as `mill`, once. It names the token unit in `BindsTo=` and `After=`, so [the token](#the-token) is there before the tick starts and goes when it ends. The unit passes the tick the token's directory as `$CREDENTIALS_DIRECTORY`, and skift's address from `/etc/mill-tick/skift.env`. Without that file the unit doesn't start. The bootstrap installs the unit and never enables or starts it, and it has no `[Install]` section. `scripts/mill-start <repo>` on the Mac is what starts one.
 
+**Only one repository's tick runs at a time.** `mill` can read every token, so with two, one repository's model is in reach of the other's, and each tick restarts mill's store under any run that's using it. So `mill-token@<repo>` fails while another repository's token is held, or while another repository's tick is still stopping, and systemd then starts no tick, however you asked for it. It says so in `orb -m mill-runner -u root journalctl -t mill-token -n 50`. The lock goes with the process that holds it, so a crash leaves nothing to clear. `--try-app` on another repository, and `--drill`, fail while a tick runs for the same reason.
+
 What the tick decides and why is [docs/mill-tick.md](../mill-tick.md). Its log is `/home/mill/.local/state/brined-almanac/mill/ticks.jsonl`, and its output is in `orb -m mill-runner -u root journalctl -u mill-tick@sb`.
 
 `orb -m mill-runner -u root systemctl stop mill-tick@sb` stops a run: the tick stops mill within two minutes, then the token unit stops and revokes the token. Stopping the token unit does the same, in the same order. Only a token unit that dies, or can't renew, goes first: the token is gone, then systemd stops the tick.
 
 ### Starting a tick from the Mac
 
-The budget rule skips a tick when a Claude transcript on the Mac was written recently. The VM has no mount, so it can't see those, and mill's own transcripts don't show what I'm doing. So the Mac starts the tick and brings the one number the rule needs. `scripts/mill-start <repo>`:
+The budget rule skips a tick when a Claude transcript on the Mac was written recently. The VM has no mount, so it can't see those, and mill's own transcripts don't show what I'm doing. So the Mac starts the tick and brings the one number the rule needs. `scripts/mill-start <repo>...`:
 
 1. finds when the newest `*.jsonl` under `~/.claude/projects` was written,
 2. checks that the VM is running, because `orb -m` would start a stopped one,
 3. as root in the VM, sets that time on the empty file `/var/lib/mill-budget/mac.jsonl`,
-4. starts `mill-tick@<repo>.service`, without waiting for it.
+4. starts `mill-tick@<repo>.service`, without waiting for it, unless another repository's tick or token is up.
+
+**With several repositories** it starts at most one tick each time, and they take turns. If any tick or token is up, it starts nothing and its log says which. Otherwise it goes through them, beginning after the one it started last. For each it runs the tick's dry run in the VM, as `mill`, which needs no token and starts nothing, and it starts the first that would take a node. So a repository that has nothing to do, or waits at a gate, never uses up a turn. The turn is kept in `~/.local/share/brined-almanac/mill-start.turn`.
 
 Only the time crosses, and `mill` can't change it. `budget-check` then judges it like any transcript, by the windows in `budget.toml`. The tick holds mill's own sessions to the same wait, by the transcripts in each run's `box-home`. So a tick soon after a run is skipped.
 
 A time is good for 5 minutes after the Mac sends it. After that the unit refuses to start on it, so a plain `systemctl start mill-tick@sb` in the VM fails unless `mill-start` just ran. With no transcripts, a time in the future, a transcripts directory it can't read, or a VM that's stopped or doesn't answer, `mill-start` starts no tick, says `FAILED` and why, and exits 1.
 
-A LaunchAgent runs it every 30 minutes. If a tick is still running then, systemd leaves it alone and starts no second one. Install it last, as step 7 of [Before mill can run](#before-mill-can-run), because until then every tick fails. On the Mac, from the main checkout:
+A LaunchAgent runs it every 30 minutes. If a tick is still running then, no second one starts. Install it last, as step 7 of [Before mill can run](#before-mill-can-run), because until then every tick fails. On the Mac, from the main checkout:
 
 ```bash
 scripts/mill-vm-bootstrap                  # the VM needs the unit from this checkout
@@ -420,9 +424,16 @@ scripts/install-mill-start --print sb      # the LaunchAgent; changes nothing
 scripts/install-mill-start sb
 ```
 
-It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`. There is one agent, so installing it for another repository replaces it.
+It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`.
 
-Two places say what happened. The Mac's log has whether a tick was started, and launchd keeps the last exit status. The VM's journal has what the tick did, or why systemd didn't run it:
+There is one agent, and it serves the repositories you name, so installing again replaces the whole list. Add one only after [Giving mill a repository](#giving-mill-a-repository) is done for it, `tiers.toml` declares it, and the VM has been bootstrapped since:
+
+```bash
+scripts/install-mill-start sb dotfiles
+scripts/install-mill-start --list          # what the installed agent serves, one a line
+```
+
+Two places say what happened. The Mac's log has whether a tick was started, and launchd keeps the last exit status. The VM's journal has what the tick did, or why systemd didn't run it. With several repositories, a repository with nothing to take gets no unit, so its reason is in the Mac's log and in a `dry-run` line of `ticks.jsonl`, not in the journal:
 
 ```bash
 tail ~/.local/share/brined-almanac/mill-start.log

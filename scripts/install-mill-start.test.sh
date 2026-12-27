@@ -51,6 +51,10 @@ check "HOME" "$HOME" "$(pl '["EnvironmentVariables"]["HOME"]')"
 check "output and errors go to one log" "$TMP/state/mill-start.log $TMP/state/mill-start.log" \
   "$(pl '["StandardOutPath"]') $(pl '["StandardErrorPath"]')"
 
+rc=0
+"$here/install-mill-start" --list >/dev/null 2>"$TMP/err" || rc=$?
+check "--list with nothing installed fails, and says so" "1 yes" "$rc $(grep -q 'not installed' "$TMP/err" && echo yes || echo no)"
+
 "$here/install-mill-start" sb >/dev/null
 domain=gui/$(id -u)
 check "installs what --print showed, and loads it" "same bootstrap $domain $installed" \
@@ -60,12 +64,25 @@ check "installs what --print showed, and loads it" "same bootstrap $domain $inst
 check "a second install replaces the first" "bootout $domain/$label bootstrap $domain $installed" \
   "$(tr '\n' ' ' <"$TMP/launchctl" | sed 's/ $//')"
 check "and leaves one plist" "$label.plist" "$(ls -A "$HOME/Library/LaunchAgents")"
+check "--list says what the installed agent serves" other "$("$here/install-mill-start" --list)"
+
+# An install from before several repositories, upgraded by running it again.
+"$here/install-mill-start" sb >/dev/null
+: >"$TMP/launchctl"
+"$here/install-mill-start" sb dotfiles >"$TMP/out"
+check "several: one agent runs mill-start on all of them" "['$repo/scripts/mill-start', 'sb', 'dotfiles']" \
+  "$("$python" -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["ProgramArguments"])' "$installed")"
+check "several: reloaded in place of the old one" "bootout $domain/$label bootstrap $domain $installed" \
+  "$(tr '\n' ' ' <"$TMP/launchctl" | sed 's/ $//')"
+check "several: says which" "install-mill-start: loaded $label for sb dotfiles, first tick in 30 minutes (log $TMP/state/mill-start.log)" \
+  "$(cat "$TMP/out")"
+check "several: --list, one a line, in order" "sb dotfiles" "$("$here/install-mill-start" --list | tr '\n' ' ' | sed 's/ $//')"
 touch "$TMP/refuse"
 rc=0
 "$here/install-mill-start" sb >/dev/null 2>"$TMP/err" || rc=$?
 check "a failed load fails, and says so" "1 yes" "$rc $(grep -q 'NOT loaded' "$TMP/err" && echo yes || echo no)"
 
-for args in "" "--bogus" "--print" "sb other" "a/b" "a..b" "a." "<x>" "x;id"; do
+for args in "" "--bogus" "--print" "sb sb" "--list sb" "--list --print" "sb a/b" "a/b" "a..b" "a." "<x>" "x;id"; do
   rc=0
   # shellcheck disable=SC2086 # the words are the arguments
   "$here/install-mill-start" $args >/dev/null 2>&1 || rc=$?
