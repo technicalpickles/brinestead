@@ -87,8 +87,8 @@ edit() {
 tree() {
   api git/trees/main "$(printf '%s\n' "$@" | jq -Rcs '{truncated: false, tree: (split("\n") | map(select(. != "") | {path: ., type: "blob"}))}')"
 }
-FILES=(SECURITY.md package.json package-lock.json .github/workflows/ci.yml .github/workflows/josh-ok.yml
-  .github/workflows/josh-ok-trigger.yml .github/workflows/publish.yml)
+FILES=(SECURITY.md package.json package-lock.json .github/workflows/ci.yml .github/workflows/owner-approved.yml
+  .github/workflows/owner-approved-trigger.yml .github/workflows/publish.yml)
 ADMIN='[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]'
 tiers() {
   printf '[[repo]]\nname = "technicalpickles/widget"\ntiers = ["active"]\n%s\n' "$1" >"$TMP/root/tiers.toml"
@@ -112,12 +112,12 @@ new() {
   api contents/SECURITY.md 'Who can merge, tag and publish.'
   api contents/package.json '{"scripts":{"test":"node --test"}}'
   api contents/.github/workflows/ci.yml $'name: CI\non:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n  t:\n    steps: [{run: npm test}]'
-  api contents/.github/workflows/josh-ok-trigger.yml $'name: josh-ok trigger\non:\n  pull_request:\n    types: [opened, auto_merge_enabled]\n  pull_request_review:\njobs: {}'
-  api contents/.github/workflows/josh-ok.yml $'name: josh-ok\non:\n  workflow_run:\n    workflows: [josh-ok trigger]\npermissions:\n  statuses: write\njobs:\n  decide:\n    steps: [{run: node josh-ok.mjs}]'
+  api contents/.github/workflows/owner-approved-trigger.yml $'name: owner-approved trigger\non:\n  pull_request:\n    types: [opened, auto_merge_enabled]\n  pull_request_review:\njobs: {}'
+  api contents/.github/workflows/owner-approved.yml $'name: owner-approved\non:\n  workflow_run:\n    workflows: [owner-approved trigger]\npermissions:\n  statuses: write\njobs:\n  decide:\n    steps: [{run: node owner-approved.mjs}]'
   api contents/.github/workflows/publish.yml $'name: Publish\non:\n  release:\n    types: [published]\njobs:\n  publish:\n    environment: release\n    steps: [{run: npm publish}]'
-  api rules/branches/main '[{"type":"required_status_checks","ruleset_id":1,"parameters":{"required_status_checks":[{"context":"josh-ok","integration_id":15368}]}}]'
-  api rulesets '[{"id":1,"name":"main-josh-ok","target":"branch","enforcement":"active"},{"id":2,"name":"release-tags","target":"tag","enforcement":"active"}]'
-  api rulesets/1 "{\"name\":\"main-josh-ok\",\"bypass_actors\":$ADMIN}"
+  api rules/branches/main '[{"type":"required_status_checks","ruleset_id":1,"parameters":{"required_status_checks":[{"context":"owner-approved","integration_id":15368}]}}]'
+  api rulesets '[{"id":1,"name":"main-owner-approved","target":"branch","enforcement":"active"},{"id":2,"name":"release-tags","target":"tag","enforcement":"active"}]'
+  api rulesets/1 "{\"name\":\"main-owner-approved\",\"bypass_actors\":$ADMIN}"
   api rulesets/2 "{\"name\":\"release-tags\",\"bypass_actors\":$ADMIN,\"conditions\":{\"ref_name\":{\"include\":[\"refs/tags/v*\"],\"exclude\":[]}},\"rules\":[{\"type\":\"creation\"},{\"type\":\"update\"},{\"type\":\"deletion\"}]}"
   api environments '{"total_count":1,"environments":[{"name":"release","deployment_branch_policy":{"custom_branch_policies":true}}]}'
   api environments/release/deployment-branch-policies '{"total_count":1,"branch_policies":[{"name":"v*","type":"tag"}]}'
@@ -142,7 +142,7 @@ check "complete: unknown lines" "unknown trusted publisher|unknown mill's GitHub
 check "complete: the other eleven are ok" 11 "$(statuses | grep -c '^ok ')"
 check "complete: lockfiles" "  lockfiles: package-lock.json" "$(grep '^  lockfiles' <<<"$out")"
 check "complete: what sets off what" \
-  "  on push to a branch: ci.yml (pull request), josh-ok-trigger.yml (pull request)|  on merge into main: ci.yml|  on tag: no workflow|  on release: publish.yml|  on another workflow: josh-ok.yml after josh-ok trigger|" \
+  "  on push to a branch: ci.yml (pull request), owner-approved-trigger.yml (pull request)|  on merge into main: ci.yml|  on tag: no workflow|  on release: publish.yml|  on another workflow: owner-approved.yml after owner-approved trigger|" \
   "$(grep '^  on ' <<<"$out" | tr '\n' '|')"
 check "complete: no gh call carries a method or a field" "" "$(grep -E ' (-X|-f|-F|--method|--field|--raw-field|--input) ' "$CASE/calls" || true)"
 check "complete: skift is only listed, launchd only asked" "launchctl print skift project list " \
@@ -164,9 +164,9 @@ broken repository Josh "edit '' '.archived = true'"
 broken "merge lock" Josh "api rules/branches/main '[]'"
 broken "merge lock" Josh "edit rules/branches/main '.[0].parameters.required_status_checks[0].integration_id = null'"
 broken "merge lock" Josh "edit rulesets/1 '.bypass_actors += [{actor_id: 9, actor_type: \"Integration\"}]'"
-broken "merge lock" Josh "tree \"\${FILES[@]/.github\\/workflows\\/josh-ok-trigger.yml}\""
-broken "merge lock" Josh "tree \"\${FILES[@]/.github\\/workflows\\/josh-ok.yml}\""
-broken "merge lock" Josh "api contents/.github/workflows/josh-ok-trigger.yml \$'name: josh-ok trigger\\non: [pull_request]\\njobs: {}'"
+broken "merge lock" Josh "tree \"\${FILES[@]/.github\\/workflows\\/owner-approved-trigger.yml}\""
+broken "merge lock" Josh "tree \"\${FILES[@]/.github\\/workflows\\/owner-approved.yml}\""
+broken "merge lock" Josh "api contents/.github/workflows/owner-approved-trigger.yml \$'name: owner-approved trigger\\non: [pull_request]\\njobs: {}'"
 broken "tag lock" Josh "edit rulesets '.[1].enforcement = \"disabled\"'"
 broken "tag lock" Josh "edit rulesets/2 '.rules |= .[1:]'"
 broken "publish environment" Josh "edit environments/release/deployment-branch-policies '.branch_policies[0].type = \"branch\"'"
@@ -203,7 +203,7 @@ new
 api rules/branches/main '[]'
 edit rulesets '.[0].enforcement = "disabled"'
 run
-check "disabled lock is named" yes "$(line 'merge lock' | grep -q 'not switched on: main-josh-ok' && echo yes || echo no)"
+check "disabled lock is named" yes "$(line 'merge lock' | grep -q 'not switched on: main-owner-approved' && echo yes || echo no)"
 
 # --- other locks that hold ----------------------------------------------------------------------------
 
@@ -213,9 +213,16 @@ run
 check "admins-only lock is ok" ok "$(status 'merge lock')"
 
 new
-api contents/.github/workflows/josh-ok.yml $'on:\n  workflow_run:\n    workflows: [josh-ok trigger]\njobs:\n  josh-ok-shared:\n    permissions: {statuses: write}\n    uses: technicalpickles/brinestead/.github/workflows/josh-ok.yml@0000000000000000000000000000000000000000'
+api contents/.github/workflows/owner-approved.yml $'on:\n  workflow_run:\n    workflows: [owner-approved trigger]\njobs:\n  owner-approved-shared:\n    permissions: {statuses: write}\n    uses: technicalpickles/brinestead/.github/workflows/owner-approved.yml@0000000000000000000000000000000000000000'
 run
-check "a caller of a shared josh-ok workflow is ok" ok "$(status 'merge lock')"
+check "a caller of a shared owner-approved workflow is ok" ok "$(status 'merge lock')"
+
+# sb's own copy, under the old name, until it moves.
+new
+sed -i.bak 's/owner-approved/josh-ok/g' "$CASE/api/$R/contents/.github/workflows/owner-approved.yml" \
+  "$CASE/api/$R/contents/.github/workflows/owner-approved-trigger.yml" "$CASE/api/$R/rules/branches/main"
+run
+check "the old name is still ok" 1 "$(line 'merge lock' | grep -c 'ok.*josh-ok, required by' || true)"
 
 # --- a failed, refused or partial read is unknown -----------------------------------------------------
 

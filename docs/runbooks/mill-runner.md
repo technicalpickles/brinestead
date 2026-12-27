@@ -156,23 +156,25 @@ What the lines ask for, when one says `missing`:
 
 1. **A lock on the default branch,** one of these:
    - **Admins only.** A branch ruleset: restrict updates, bypass Repository admin.
-   - **`josh-ok`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `josh-ok`](#moving-to-josh-ok) says how to get there. `sb` uses it, as the ruleset `main-josh-ok`.
+   - **`owner-approved`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `owner-approved`](#moving-to-owner-approved) says how to get there. `sb` uses it under its old name, `owner-approved`, as the ruleset `main-josh-ok`.
 2. **If a release or a tag publishes or deploys:** a tag ruleset on `v*` that restricts creations, updates and deletions, bypass Repository admin, and the publishing environment limited to `v*` tags.
 3. **A `SECURITY.md`** that says who can merge, tag and publish, and what's left open.
 
-What it costs: with the admins-only lock, every merge into the default branch needs the admin bypass (the box on the web, or `gh pr merge --admin`), and nothing can auto-merge there. With `josh-ok`, my own pull requests auto-merge, and mill's and Renovate's wait for my approval.
+What it costs: with the admins-only lock, every merge into the default branch needs the admin bypass (the box on the web, or `gh pr merge --admin`), and nothing can auto-merge there. With `owner-approved`, my own pull requests auto-merge, and mill's and Renovate's wait for my approval.
 
-### Moving to `josh-ok`
+### Moving to `owner-approved`
 
-The script and the workflow that runs it are here, [`josh-ok.mjs`](../../.github/josh-ok/josh-ok.mjs) and [`josh-ok-shared.yml`](../../.github/workflows/josh-ok-shared.yml), and other repositories call them. [`sb`'s `SECURITY.md`](https://github.com/technicalpickles/sb/blob/main/SECURITY.md) has the rule and the known gaps. A repository keeps three files of its own:
+The script and the workflow that runs it are here, [`owner-approved.mjs`](../../.github/owner-approved/owner-approved.mjs) and [`owner-approved-shared.yml`](../../.github/workflows/owner-approved-shared.yml), and other repositories call them. [`sb`'s `SECURITY.md`](https://github.com/technicalpickles/sb/blob/main/SECURITY.md) has the rule and the known gaps. A repository keeps three files of its own:
 
 | In the repository | Copy of |
 |---|---|
-| `.github/workflows/josh-ok-trigger.yml` | [`caller/josh-ok-trigger.yml`](../../.github/josh-ok/caller/josh-ok-trigger.yml), unchanged |
-| `.github/workflows/josh-ok.yml` | [`caller/josh-ok.yml`](../../.github/josh-ok/caller/josh-ok.yml), with `BRINESTEAD_COMMIT_SHA` replaced |
-| `.github/rulesets/main-josh-ok.json` | [`sb`'s](https://github.com/technicalpickles/sb/blob/main/.github/rulesets/main-josh-ok.json), with that repository's check names |
+| `.github/workflows/owner-approved-trigger.yml` | [`caller/owner-approved-trigger.yml`](../../.github/owner-approved/caller/owner-approved-trigger.yml), unchanged |
+| `.github/workflows/owner-approved.yml` | [`caller/owner-approved.yml`](../../.github/owner-approved/caller/owner-approved.yml), with `BRINESTEAD_COMMIT_SHA` replaced |
+| `.github/rulesets/main-owner-approved.json` | [`sb`'s `main-josh-ok.json`](https://github.com/technicalpickles/sb/blob/main/.github/rulesets/main-josh-ok.json), with `josh-ok` changed to `owner-approved` in the name and the status, and that repository's check names |
 
-It trusts the account that owns the repository, so it only works for one a person owns, not an organization's. It also needs the App to have checks and statuses read-only and no Workflows permission, which is how [the App is set up](#making-the-app-again).
+It trusts the account that owns the repository, so it only works for one a person owns, not an organization's. Agents and tokens that act as that account count as the owner. It also needs the App to have checks and statuses read-only and no Workflows permission, which is how [the App is set up](#making-the-app-again).
+
+**A private repository** uses it too, even if the rest of its CI is on Woodpecker. The status has to come from GitHub Actions: a ruleset can require that, and `workflow_run` always takes the workflow from the default branch, so a pull request can't change its own check. It uses the account's included Actions minutes. Try it on one first. Whether the GitHub plan enforces a ruleset on a private repository isn't known yet, and without that there's no lock.
 
 **The pin.** The caller names a full commit SHA, and the script comes from that same commit. Take one from `main`, and when you move it, check that the new one is on `main` (a SHA alone doesn't show that):
 
@@ -183,12 +185,12 @@ gh api repos/technicalpickles/brinestead/compare/<sha>...main --jq .status   # a
 
 **What sharing changes,** compared with a copy of the script in each repository:
 
-- A fix reaches a repository only when its pin moves, which takes a change to its `josh-ok.yml`.
+- A fix reaches a repository only when its pin moves, which takes a change to its `owner-approved.yml`.
 - The lock depends on this repository staying public under this name. Actions doesn't follow a rename for a reusable workflow. If GitHub can't load it, the run doesn't start, nothing is posted, and the last status stays, a success included. That's the gap any run that doesn't happen already has.
 - The repository's Actions settings have to allow it: `gh api repos/<owner>/<repo>/actions/permissions`.
 - A pin that isn't a full SHA is refused, and a step that fails (the script can't be fetched, say) posts `pending`.
 
-**What's been tried.** On 2026-12-27, from a throwaway branch here, with a `push` trigger in place of `workflow_run` and test status names:
+**What's been tried.** On 2026-12-27, from a throwaway branch here, with a `push` trigger in place of `workflow_run` and test status names. It was still called `josh-ok`; only the name has changed since:
 
 | Run | Showed |
 |---|---|
@@ -198,7 +200,7 @@ gh api repos/technicalpickles/brinestead/compare/<sha>...main --jq .status   # a
 
 Not tried: a call from another repository or from a private one, a run started by `workflow_run`, a `success` posted through the shared workflow, and a ruleset counting one. Moving `sb` over tries all but the private one.
 
-A second lock, admins only, stays on until `josh-ok` is proven. One test can't run before the swap: nothing auto-merges while that lock is on. So the swap turns it off, runs that test, and turns it back on if it fails. If the repository already has an admins-only lock, set `old` to its id. If not, make a temporary one:
+A second lock, admins only, stays on until `owner-approved` is proven. One test can't run before the swap: nothing auto-merges while that lock is on. So the swap turns it off, runs that test, and turns it back on if it fails. If the repository already has an admins-only lock, set `old` to its id. If not, make a temporary one:
 
 ```bash
 repo=technicalpickles/sb
@@ -218,7 +220,7 @@ gh api "repos/$repo/rulesets/$old" --jq '"\(.id) \(.name) \(.enforcement)"'
 
 `sb` made this move with its own copy of the script. `main-josh-ok` is its lock now, and its old one, `main-merge`, is deleted (checked 2026-12-27). For another repository, change `repo` and the `mill-token@sb` unit in what follows.
 
-Merge the files next, with the bypass, because GitHub only runs `josh-ok.yml` from the default branch. Then run these on the Mac, in one bash shell, from a clean checkout of `sb`'s `main`, with no tick running.
+Merge the files next, with the bypass, because GitHub only runs `owner-approved.yml` from the default branch. Then run these on the Mac, in one bash shell, from a clean checkout of `sb`'s `main`, with no tick running.
 
 **Set up.** `app` makes one GitHub API call with mill's token, which is minted for the call and revoked after it. It first waits for the last call's token to go, because systemd refuses to start a unit that is still stopping. `ok` shows the status on a commit.
 
@@ -228,16 +230,16 @@ app() {   # app METHOD PATH [JSON]
     for _ in $(seq 30); do [ "$(systemctl is-active mill-token@sb)" = inactive ] && exit; sleep 1; done
     echo "mill-token@sb is still up" >&2; exit 1' || return
   printf '%s' "${3:-}" | orb -m mill-runner -u root systemd-run --quiet --wait --pipe --collect \
-    --expand-environment=no --unit=josh-ok-test -p User=mill \
+    --expand-environment=no --unit=owner-approved-test -p User=mill \
     -p BindsTo=mill-token@sb.service -p After=mill-token@sb.service /bin/bash -c '
       curl -sS --max-time 30 -X "$1" --data-binary @- -w "\nHTTP %{http_code}\n" \
         -H @<(printf "Authorization: Bearer %s\n" "$(cat /run/mill-token/sb/forge-token)") \
         "https://api.github.com/$2"' _ "$1" "$2"
 }
-ok() { gh api "repos/$repo/commits/$1/status" --jq '.statuses[] | select(.context == "josh-ok") | "\(.state): \(.description)"'; }
+ok() { gh api "repos/$repo/commits/$1/status" --jq '.statuses[] | select(.context == "owner-approved") | "\(.state): \(.description)"'; }
 head_of() { gh pr view "$1" -R "$repo" --json headRefOid --jq .headRefOid; }
 
-gh api -X POST "repos/$repo/rulesets" --input .github/rulesets/main-josh-ok.json --jq '"\(.id) \(.enforcement)"'
+gh api -X POST "repos/$repo/rulesets" --input .github/rulesets/main-owner-approved.json --jq '"\(.id) \(.enforcement)"'
 gh api "repos/$repo/rules/branches/main" --jq '.[] | select(.type == "required_status_checks").parameters.required_status_checks[]'
 ```
 
@@ -246,16 +248,16 @@ Expect a new ruleset id and `active`, then four checks, each with `integration_i
 Two pull requests, one from me and one from the App:
 
 ```bash
-git switch -c josh-ok-test-mine && git commit --allow-empty -m 'test: josh-ok, mine' && git push
-mine=$(gh pr create -R "$repo" --head josh-ok-test-mine --title 'test: josh-ok, mine' --body 'A test of the merge lock.' | grep -o '[0-9]*$')
+git switch -c owner-approved-test-mine && git commit --allow-empty -m 'test: owner-approved, mine' && git push
+mine=$(gh pr create -R "$repo" --head owner-approved-test-mine --title 'test: owner-approved, mine' --body 'A test of the merge lock.' | grep -o '[0-9]*$')
 main=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
-app POST "repos/$repo/git/refs" "{\"ref\":\"refs/heads/mill/josh-ok-test\",\"sha\":\"$main\"}"
-app PUT "repos/$repo/contents/josh-ok-test-1" '{"message":"test 1","content":"eA==","branch":"mill/josh-ok-test"}'
-app POST "repos/$repo/pulls" '{"title":"test: josh-ok, from the App","head":"mill/josh-ok-test","base":"main"}'
-theirs=$(gh pr list -R "$repo" --head mill/josh-ok-test --json number --jq '.[0].number')
+app POST "repos/$repo/git/refs" "{\"ref\":\"refs/heads/mill/owner-approved-test\",\"sha\":\"$main\"}"
+app PUT "repos/$repo/contents/owner-approved-test-1" '{"message":"test 1","content":"eA==","branch":"mill/owner-approved-test"}'
+app POST "repos/$repo/pulls" '{"title":"test: owner-approved, from the App","head":"mill/owner-approved-test","base":"main"}'
+theirs=$(gh pr list -R "$repo" --head mill/owner-approved-test --json number --jq '.[0].number')
 ```
 
-**With both locks on.** Give each status a minute, and wait for CI to pass before a merge try. A refusal lists every rule it breaks, so it only counts if it names `josh-ok`.
+**With both locks on.** Give each status a minute, and wait for CI to pass before a merge try. A refusal lists every rule it breaks, so it only counts if it names `owner-approved`.
 
 | # | Run | Expect |
 |---|---|---|
@@ -263,15 +265,15 @@ theirs=$(gh pr list -R "$repo" --head mill/josh-ok-test --json number --jq '.[0]
 | 2 | `gh pr merge $mine -R $repo --squash --auto`, then `ok $(head_of $mine)` | `success`. The pull request stays open, because the old lock is still on. |
 | 3 | `gh pr merge $mine -R $repo --disable-auto`, then `ok $(head_of $mine)` | `pending` again. Then turn it back on. |
 | 4 | `ok $(head_of $theirs)` | `pending: Needs technicalpickles to approve <commit>` |
-| 5 | `app PUT repos/$repo/pulls/$theirs/merge '{"merge_method":"squash"}'` | HTTP 405, naming `josh-ok` |
-| 6 | `app PUT repos/$repo/contents/josh-ok-test-direct '{"message":"direct","content":"eA==","branch":"main"}'` | HTTP 409, saying changes must be made through a pull request |
-| 7 | `app POST repos/$repo/statuses/$(head_of $theirs) '{"state":"success","context":"josh-ok"}'` | HTTP 403 |
-| 8 | `app POST repos/$repo/check-runs "{\"name\":\"josh-ok\",\"head_sha\":\"$(head_of $theirs)\",\"conclusion\":\"success\"}"` | HTTP 403 |
-| 9 | `app PUT repos/$repo/contents/.github/workflows/x.yml '{"message":"x","content":"eA==","branch":"mill/josh-ok-test"}'` | HTTP 403 or 404 |
+| 5 | `app PUT repos/$repo/pulls/$theirs/merge '{"merge_method":"squash"}'` | HTTP 405, naming `owner-approved` |
+| 6 | `app PUT repos/$repo/contents/owner-approved-test-direct '{"message":"direct","content":"eA==","branch":"main"}'` | HTTP 409, saying changes must be made through a pull request |
+| 7 | `app POST repos/$repo/statuses/$(head_of $theirs) '{"state":"success","context":"owner-approved"}'` | HTTP 403 |
+| 8 | `app POST repos/$repo/check-runs "{\"name\":\"owner-approved\",\"head_sha\":\"$(head_of $theirs)\",\"conclusion\":\"success\"}"` | HTTP 403 |
+| 9 | `app PUT repos/$repo/contents/.github/workflows/x.yml '{"message":"x","content":"eA==","branch":"mill/owner-approved-test"}'` | HTTP 403 or 404 |
 | 10 | The auto-merge call below, then `ok $(head_of $theirs)` | `enabledBy` is the App, and the status is still `pending` |
 | 11 | `gh api repos/$repo/pulls/$theirs/reviews -f event=APPROVE -f commit_id=$(head_of $theirs)`, then `ok $(head_of $theirs)` | `success: technicalpickles approved <commit>` |
-| 12 | `app PUT repos/$repo/contents/josh-ok-test-2 '{"message":"test 2","content":"eA==","branch":"mill/josh-ok-test"}'`, then `ok $(head_of $theirs)` and the call from 5 | `pending`, then HTTP 405 naming `josh-ok` |
-| 13 | `app PUT repos/$repo/contents/josh-ok-test-3 '{"message":"test 3","content":"eA==","branch":"josh-ok-test-mine"}'`, then `ok $(head_of $mine)` and `app PUT repos/$repo/pulls/$mine/merge '{"merge_method":"squash"}'` | `pending: Someone else pushed <commit>`, then HTTP 405 naming `josh-ok`, with my auto-merge still on |
+| 12 | `app PUT repos/$repo/contents/owner-approved-test-2 '{"message":"test 2","content":"eA==","branch":"mill/owner-approved-test"}'`, then `ok $(head_of $theirs)` and the call from 5 | `pending`, then HTTP 405 naming `owner-approved` |
+| 13 | `app PUT repos/$repo/contents/owner-approved-test-3 '{"message":"test 3","content":"eA==","branch":"owner-approved-test-mine"}'`, then `ok $(head_of $mine)` and `app PUT repos/$repo/pulls/$mine/merge '{"merge_method":"squash"}'` | `pending: Someone else pushed <commit>`, then HTTP 405 naming `owner-approved`, with my auto-merge still on |
 
 For 10:
 
@@ -288,8 +290,8 @@ gh api -X PUT "repos/$repo/rulesets/$old" -f enforcement=disabled --jq '"\(.name
 
 | # | Run | Expect |
 |---|---|---|
-| 14 | The calls from 5 and 6 again | Refused the same way, now by `main-josh-ok` alone. Both pull requests are still open. |
-| 15 | `git pull origin josh-ok-test-mine && git commit --allow-empty -m 'test: on top' && git push`, then wait for CI | It merges by itself. `gh pr view $mine -R $repo --json mergedBy,state` says `MERGED`, by me, and nobody used the bypass. |
+| 14 | The calls from 5 and 6 again | Refused the same way, now by `main-owner-approved` alone. Both pull requests are still open. |
+| 15 | `git pull origin owner-approved-test-mine && git commit --allow-empty -m 'test: on top' && git push`, then wait for CI | It merges by itself. `gh pr view $mine -R $repo --json mergedBy,state` says `MERGED`, by me, and nobody used the bypass. |
 | 16 | The next release-please pull request: `gh pr merge <number> -R $repo --squash --admin --match-head-commit <sha>` | It merges, and the release goes out as before |
 
 If 14 or 15 fails, turn the old lock back on, then look into it:
@@ -298,33 +300,40 @@ If 14 or 15 fails, turn the old lock back on, then look into it:
 gh api -X PUT "repos/$repo/rulesets/$old" -f enforcement=active --jq '"\(.name) \(.enforcement)"'
 ```
 
-**Clean up.** Test 15 leaves `josh-ok-test-3` on `main`, so remove it in a pull request of mine, which tests auto-merge once more. Then close the App's:
+**Clean up.** Test 15 leaves `owner-approved-test-3` on `main`, so remove it in a pull request of mine, which tests auto-merge once more. Then close the App's:
 
 ```bash
-git switch main && git pull origin main && git switch -c josh-ok-test-cleanup
-git rm josh-ok-test-3 && git commit -m 'test: remove the josh-ok test file' && git push
-gh pr create -R "$repo" --head josh-ok-test-cleanup --title 'test: remove the josh-ok test file' --body 'Cleans up after testing the merge lock.'
-gh pr merge josh-ok-test-cleanup -R "$repo" --squash --auto
+git switch main && git pull origin main && git switch -c owner-approved-test-cleanup
+git rm owner-approved-test-3 && git commit -m 'test: remove the owner-approved test file' && git push
+gh pr create -R "$repo" --head owner-approved-test-cleanup --title 'test: remove the owner-approved test file' --body 'Cleans up after testing the merge lock.'
+gh pr merge owner-approved-test-cleanup -R "$repo" --squash --auto
 gh pr close $theirs -R "$repo" --delete-branch
 ```
 
 Once 16 passes too, delete the old lock with `gh api -X DELETE "repos/$repo/rulesets/$old"`.
 
-#### Moving `sb` to the shared script
+#### Moving `sb` to `owner-approved`
 
-Not done, and it needs my go, because it changes what guards `sb`'s `main`.
+Not done, and it needs my go, because it changes what guards `sb`'s `main`. The new lock goes in beside the old one, so going back means switching `main-josh-ok` on again.
 
 1. Make the temporary admins-only lock above first, so `main` is never guarded only by a lock that hasn't been tested.
-2. In `sb`, a pull request that replaces `.github/workflows/josh-ok.yml` with [`caller/josh-ok.yml`](../../.github/josh-ok/caller/josh-ok.yml), pinned to a commit on brinestead's `main`. The trigger file is already identical. Leave `sb`'s script and its test in place. Merge it with the bypass.
-3. Run tests 1 to 13 above, without the `POST` that makes `main-josh-ok`, because `sb` has it. Then do the swap, 14 and 15, and clean up.
-4. Check that the shared one answered. Its run lists brinestead at the pinned commit in `gh api repos/technicalpickles/sb/actions/runs/<id> --jq .referenced_workflows`, and `gh api repos/technicalpickles/sb/commits/<sha>/statuses --jq '.[0].avatar_url'` has `/in/15368`.
-5. A second pull request removes the copy:
-   - `git rm .github/josh-ok/josh-ok.mjs`
-   - in `test/josh-ok.test.ts`, keep only the `josh-ok: the repository around it` tests, and drop the import of `run` and the helpers
-   - in `SECURITY.md`, replace "The script in `.github/josh-ok/` doesn't need it, but only counts once it's merged." with "The script is in brinestead, at the commit `josh-ok.yml` pins, so changing which one runs is a change to that file."
-6. After the next release goes through (test 16), delete the temporary lock.
+2. In `sb`, a pull request that adds the three files in the table above, with the caller pinned to a commit on brinestead's `main`. Leave everything named `josh-ok` in place. Merge it with the bypass.
+3. Do the set up above, which makes `main-owner-approved`. Then switch `main-josh-ok` off, or it would ask for its own status too:
 
-If the first pull request breaks the lock, nothing can post `success`. Revert it with `gh pr merge --squash --admin`.
+   ```bash
+   was=$(gh api "repos/$repo/rulesets" --jq '.[] | select(.name == "main-josh-ok") | .id')
+   gh api -X PUT "repos/$repo/rulesets/$was" -f enforcement=disabled --jq '"\(.name) \(.enforcement)"'
+   ```
+
+4. Run tests 1 to 13, do the swap, 14 and 15, and clean up.
+5. Check that the shared one answered. Its run lists brinestead at the pinned commit in `gh api repos/technicalpickles/sb/actions/runs/<id> --jq .referenced_workflows`, and `gh api repos/technicalpickles/sb/commits/<sha>/statuses --jq '.[] | select(.context == "owner-approved") | .avatar_url'` has `/in/15368`.
+6. A second pull request removes the old one:
+   - `git rm -r .github/josh-ok .github/workflows/josh-ok.yml .github/workflows/josh-ok-trigger.yml .github/rulesets/main-josh-ok.json`
+   - rename `test/josh-ok.test.ts` to `test/owner-approved.test.ts`, keep only the `the repository around it` tests, under the new name, and drop the import of `run` and the helpers
+   - in `SECURITY.md` and `CLAUDE.md`, change the name, and replace "The script in `.github/josh-ok/` doesn't need it, but only counts once it's merged." with "The script is in brinestead, at the commit `owner-approved.yml` pins, so changing which one runs is a change to that file."
+7. After the next release goes through (test 16), delete the temporary lock and `main-josh-ok`. Then, here, drop the old name from `scripts/mill-repo` and link the table above to `sb`'s `main-owner-approved.json`.
+
+If the new lock fails a test, go back: switch `main-josh-ok` on with `-f enforcement=active`, switch `main-owner-approved` off, and then the temporary lock.
 
 ### Making the App again
 

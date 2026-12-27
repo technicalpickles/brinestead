@@ -1,6 +1,6 @@
-name: josh-ok trigger
+name: owner-approved trigger
 
-# Does nothing itself. When it finishes, josh-ok.yml runs from main and decides. GitHub runs this
+# Does nothing itself. When it finishes, owner-approved.yml runs from main and decides. GitHub runs this
 # file from the pull request's own merge commit, so nothing here can be trusted or have access.
 # pull_request_target would skip this step, but public repositories block it by default.
 
