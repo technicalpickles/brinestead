@@ -27,14 +27,13 @@ A security finding goes first. When none is eligible, the tick looks at the open
 
 **To see what it would do,** run a dry run. It names the node it would take, and prints the reason for every other marked node. When a finding is taken it doesn't look at marked nodes, and says so.
 
-**What stops a merge.** mill never merges in this workflow. Its last step is a gate that only closes on an answer, and `scripts/check-mill-gates` fails without it. The agent can read a token that can merge, though, so lock `main` to yourself before you opt a repository in. The tick doesn't check that you did.
+**What stops a merge.** mill never merges in this workflow. Its last step is a gate that only closes on an answer, and `scripts/check-mill-gates` fails without it. mill holds a token that can merge, though, so lock `main` to yourself before you opt a repository in. The tick doesn't check that you did.
 
 ## What it doesn't protect against
 
-There is no sandbox, by choice ([ADR 0004](adrs/0004-run-stock-mill-behind-a-tick.md)). mill runs as it is on its `main`.
+mill's sessions and checks run in [a box](runbooks/mill-runner.md#the-box) that hides the account's credentials and most of the network. The tick starts mill no other way. [The runbook](runbooks/mill-runner.md#what-this-doesnt-protect-against) lists what the box leaves open.
 
-- **The agent can read the GitHub token.** mill reads the token from a file in `$CREDENTIALS_DIRECTORY`, which root's token unit writes. The tick passes mill an allowlist of variables and `--env-mode strict`, so neither the token nor that path is in the agent's environment. The agent runs as the same account, though, so it can find and read the file, and everything else the account can read. The token reaches one repository and lasts an hour at most.
-- **The agent has the network.** With the point above, mill doesn't meet the untrusted-input clause of [the worker contract](workflows.md#the-worker-contract). Every security finding counts as untrusted input, so mill takes a finding only in a repository that declares both `fair_game` and `untrusted_input`, and declaring the second one accepts this gap. Only `sb` does, and [ADR 0006](adrs/0006-mill-takes-security-findings.md#decision) says why it's the only one for now.
+- **The agent has some of the network:** the package registries and advisory databases a run needs. So mill still doesn't meet the untrusted-input clause of [the worker contract](workflows.md#the-worker-contract), which asks for none. Every security finding counts as untrusted input, so mill takes a finding only in a repository that declares both `fair_game` and `untrusted_input`, and declaring the second one accepts this gap. Only `sb` does, and [ADR 0006](adrs/0006-mill-takes-security-findings.md#decision) says why it's the only one for now.
 - **npm waits, and nothing else does.** npm in the VM picks no version published less than 7 days ago, which is my condition for findings. It still installs one that the lockfile already names, and the agent can turn the wait off on its own command line. That's accepted: the wait is for mistakes and hijacked releases. Cargo and the rest have no such wait here.
 - **The budget rule is asked once**, before the claim. A burst that starts during a run doesn't stop it.
 
@@ -42,12 +41,12 @@ There is no sandbox, by choice ([ADR 0004](adrs/0004-run-stock-mill-behind-a-tic
 
 1. The checkout the tick runs from has the workflow the node gets, `mill/workflows/dependency-alerts` for a finding or `mill/workflows/gated-quick-fix` for an ordinary node. Without it, `--run` stops before mill starts.
 2. This checkout's version of that workflow is pushed to mill's store, and the store (`mill serve`) is running. mill takes the steps from the store and the steps' scripts from the checkout, so push again when the directory changes. The tick can't tell when the two differ. In the mill-runner VM, `mill-store.service` pushes the checkout's workflows at each start, and each tick restarts it ([the runbook](runbooks/mill-runner.md#mills-store)).
-3. `mill` is on `PATH`, `MILL_SIDECAR` is the absolute path of its built sidecar, and Claude is logged in for the account.
+3. `mill` and `mill-box` are on `PATH`. The tick gives mill the checkout's `mill/vm/box/sidecar/dist/main.js`, which starts mill's own sidecar in the box, and ignores `$MILL_SIDECAR`.
 4. `$SKIFT_ADDRESS` is skift's address, `http(s)://host[:port]` and nothing else, and the account can reach it. Every skift read goes there, the tick's and mill's (`--skift-address`). The tick ignores `$SKIFT_SOCKET` and `$SKIFT_PROJECT`, and gives the `skift` command the checkout's empty configuration file, `mill/skift.json`, so nothing in the account's home sends a read elsewhere. mill needs a version with `--skift-address`, which came after 0.2.0 ([steading-ai/mill#106](https://github.com/steading-ai/mill/pull/106)).
 5. For a finding, the repository's skift project has the repository's name. For any node, its project's `vcs_url` is the plain address of the repository on GitHub, like `https://github.com/technicalpickles/name`. mill opens the pull request there. The tick refuses a `vcs_url` with a trailing slash or in another case.
-6. A token is in `$CREDENTIALS_DIRECTORY/forge-token`, for the repository named by `--repo`, and it can push and open a pull request. `mill-token@<repo>.service` in the mill-runner VM keeps one there, from mill's own GitHub App, with contents and pull requests write ([the runbook](runbooks/mill-runner.md#the-token)). With no token, or an empty one, `--run` stops before mill starts. If the token goes away during a run, the tick stops mill.
-7. The transcripts directory (`ALMANAC_BUDGET_TRANSCRIPTS`) holds transcripts. With none, the tick refuses to guess that nobody is working. In the VM it holds one empty file with the time of the Mac's newest transcript, which `scripts/mill-start` sets.
-8. The repository declares `fair_game`, and for findings `untrusted_input` too, with the gap above accepted.
+6. mill's Claude token is in `$CREDENTIALS_DIRECTORY/claude-oauth` ([the runbook](runbooks/mill-runner.md#the-claude-token)). A GitHub token is in `$CREDENTIALS_DIRECTORY/forge-token`, for the repository named by `--repo`, and it can push and open a pull request. `mill-token@<repo>.service` in the mill-runner VM keeps one there, from mill's own GitHub App, with contents and pull requests write ([the runbook](runbooks/mill-runner.md#the-token)). With either one missing or empty, `--run` stops before mill starts. If one goes away during a run, the tick stops mill.
+7. The transcripts directory (`ALMANAC_BUDGET_TRANSCRIPTS`) holds transcripts. With none, the tick refuses to guess that nobody is working. In the VM it holds one empty file with the time of the Mac's newest transcript, which `scripts/mill-start` sets. mill's own sessions leave theirs in each run's `box-home`, and the tick waits as long after those.
+8. The repository declares `fair_game`, and for findings `untrusted_input` too, with [what the box leaves open](runbooks/mill-runner.md#what-this-doesnt-protect-against) accepted.
 9. For a finding, `npm config get min-release-age` says 7 or more for the account. `scripts/mill-vm-bootstrap` sets it. With less, `--run` stops before mill starts, exits 1 and says so in the log, and it takes no ordinary node in the finding's place. So a checkout that opts a repository in can't get ahead of the wait.
 
 ## Time limits
@@ -69,7 +68,7 @@ A run ends well when the node is closed or waits at the workflow's gate. Every o
 - **To try again,** restart the run while it still waits at the gate, then complete the gate. The next tick starts fresh. `mill restart` exits 1 because there is no worker to ask about the branch, but the old run is ended all the same.
 
   ```bash
-  orb -m mill-runner -u mill bash -c '. /etc/mill-tick/skift.env; mill restart <node> --project <project> --skift-address "$SKIFT_ADDRESS"'
+  orb -m mill-runner -u mill bash -c '. /etc/mill-tick/skift.env; mill restart <node> --project <project> --socket /run/mill/mill.sock --skift-address "$SKIFT_ADDRESS"'
   ```
 
 Don't drop the gate. A dropped gate still blocks its node, so nothing takes the node again. If its edge is removed too, the next run of the node leaves a comment and fails, and the node stays open. `mill restart` refuses a run that has failed, so drop that node and file it again.

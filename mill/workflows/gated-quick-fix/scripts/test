@@ -7,6 +7,9 @@
 # Only npm is known, because the one repository opted in is Node. Anything else fails instead of
 # passing untested. docs/mill-tick.md says what to do before opting such a repository in.
 set -euo pipefail
+# mill runs a check as itself, beside its credentials, and the session wrote what this reads. So it runs in
+# mill-box, and nowhere if there is none (docs/runbooks/mill-runner.md#the-box).
+[ "${1:-}" = --boxed ] || exec mill-box "$0" --boxed
 exec >&2
 
 if [ ! -f package.json ]; then

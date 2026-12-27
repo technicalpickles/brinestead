@@ -14,6 +14,7 @@ trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
 openssl genrsa -out "$TMP/key.pem" 2048 2>/dev/null
 echo stub-service-account-token >"$TMP/op-token"
+echo stub-claude-token >"$TMP/claude-token"
 real_sleep=$(command -v sleep)
 
 cat >"$TMP/bin/op" <<STUB
@@ -83,7 +84,7 @@ start() {
   export CLOCK
   CLOCK=$(mktemp -d "$TMP/clock.XXXXXX")
   echo 1000000 | tee "$CLOCK/now" >"$CLOCK/until"
-  (umask 027 && OP_TOKEN_FILE="$TMP/op-token" RUNTIME_DIRECTORY="$TMP/run" exec "$here/mill-token" sb) \
+  (umask 027 && OP_TOKEN_FILE="$TMP/op-token" CLAUDE_TOKEN_FILE="$TMP/claude-token" RUNTIME_DIRECTORY="$TMP/run" exec "$here/mill-token" sb) \
     >"$TMP/out" 2>&1 &
   pid=$!
 }
@@ -107,14 +108,27 @@ minutes 39
 check "39 minutes: the same token" ghs_stub1 "$(token)"
 minutes 41
 check "41 minutes: a fresh one" ghs_stub2 "$(token)"
-check "nothing but the token in its directory" forge-token "$(ls -A "$TMP/run")"
+check "nothing but the two tokens in its directory" "claude-oauth forge-token" "$(cd "$TMP/run" && echo *)"
+check "mill's Claude token is root's" "stub-claude-token -rw-r-----" \
+  "$(cat "$TMP/run/claude-oauth") $(find "$TMP/run/claude-oauth" -exec ls -l {} + | cut -c1-10)"
 kill -TERM "$pid"
 echo 9999999999 >"$CLOCK/until"
 ended
-check "stop: exits 0, file gone" "0 none" "$rc $(token)"
+check "stop: exits 0, both files gone" "0 none " "$rc $(token) $(ls -A "$TMP/run")"
 check "stop: both tokens revoked" "ghs_stub2 ghs_stub1" "$(tr '\n' ' ' <"$TMP/revoked" | sed 's/ $//')"
 check "no secret in any argv or in the output" 0 \
-  "$(cat "$TMP/argv" "$TMP/out" | grep -cE 'ghs_|stub-service-account-token|PRIVATE KEY|Bearer' || true)"
+  "$(cat "$TMP/argv" "$TMP/out" | grep -cE 'ghs_|stub-service-account-token|stub-claude-token|PRIVATE KEY|Bearer' || true)"
+
+# --try-app needs only GitHub's token, so this still starts. The tick is what refuses.
+mv "$TMP/claude-token" "$TMP/claude-token.away"
+start
+wait_for '[ -e "$TMP/ready" ]'
+check "no Claude token: still starts, and says no run can" "ghs_stub1 no 1" \
+  "$(token) $([ -e "$TMP/run/claude-oauth" ] && echo yes || echo no) $(grep -c 'no Claude token at .*, so no run can start' "$TMP/out")"
+kill -TERM "$pid"
+echo 9999999999 >"$CLOCK/until"
+ended
+mv "$TMP/claude-token.away" "$TMP/claude-token"
 
 start
 wait_for '[ -e "$TMP/ready" ]'

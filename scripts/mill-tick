@@ -11,7 +11,7 @@ read the log. In order, stopping at the first that says no:
 
  1. --run only: take the lock.
  2. scripts/budget-check. "skip" ends the tick cleanly. An error, or no transcripts to judge by,
-    means no run.
+    means no run. mill's own sessions count too, by the transcripts in each run's box-home.
  3. skift, read-only. A finding is a node labelled `almanac` whose title is exactly an almanac
     security-alerts overdue finding. The newest finding for a repository, open or closed, is the
     one that counts. refusal() and busy() hold every reason to refuse a repository, and with
@@ -21,18 +21,20 @@ read the log. In order, stopping at the first that says no:
     holds every reason to leave one. Of the rest, the highest priority is taken, then the oldest.
  5. --run only: check what mill needs, then run stock `mill run` from PATH. The token is root's to
     mint and renew (mill-token@<repo>.service): the tick only checks that $CREDENTIALS_DIRECTORY
-    holds one, passes that path on to mill, and stops mill if the token goes away. It never reads
-    the token into argv, the environment or a log.
+    holds one, and Claude's beside it, passes that path on to mill, and stops mill if either goes
+    away. It never reads a token into argv, the environment or a log.
 
-There is no sandbox. mill's agent runs as the account that runs the tick, with its network and
-whatever it can read. That includes the token file.
+mill's sessions and checks run in mill-box, which hides the account's files and the network from them
+(docs/runbooks/mill-runner.md#the-box). The tick has no way to start mill without it: the sidecar it
+names starts every session in the box, and no box or no Claude token means no run.
 
   SKIFT_ADDRESS              skift's http(s) address, required. Every skift read, the tick's and
                              mill's, goes there, and to no socket or configuration file.
   HOME                       under mill-tick@<repo>.service, a directory root owns, so neither the
                              tick nor a command it runs loads anything the account can change. mill
                              gets the account's own home.
-  CREDENTIALS_DIRECTORY      --run only: the directory holding forge-token, the repository's token
+  CREDENTIALS_DIRECTORY      --run only: the directory holding forge-token, the repository's token,
+                             and claude-oauth, which mill's gateway gives Claude and no session sees
   ALMANAC_MILL_LOG_DIR       log directory (default ~/.local/state/brined-almanac/mill, in the
                              account's home)
   ALMANAC_BUDGET_TRANSCRIPTS transcripts directory, as for farmhand-run (default ~/.claude/projects)
@@ -67,6 +69,12 @@ ACCOUNT_HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 # mill's GitHub App is installed on this account only.
 OWNER = "technicalpickles"
 WORKFLOWS = ROOT / "mill" / "workflows"
+# Starts mill's own sidecar in mill-box. The box reaches the gateway by a socket that leads to this address
+# (mill/vm/box/mill-box@.service).
+BOX_SIDECAR = ROOT / "mill" / "vm" / "box" / "sidecar" / "dist" / "main.js"
+GATEWAY = "127.0.0.1:8080"
+# What root delivers in $CREDENTIALS_DIRECTORY, by the names mill reads.
+CREDENTIALS = {"forge-token": "token", "claude-oauth": "Claude token"}
 FINDING_WORKFLOW = "dependency-alerts"
 # The label a person puts on an ordinary node to hand it to mill, and the workflow it gets, which ends
 # at a gate a person closes (docs/mill-tick.md).
@@ -114,7 +122,7 @@ STEP_SCRIPT = re.compile(r"^\s+-\s+(scripts/\S+)", re.M)
 # systemd, and where mill's own files and sockets are. Flags say the rest. No credential is on it.
 MILL_ENV = ("HOME", "LANG", "LC_ALL", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "TZ", "USER",
             "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "DBUS_SESSION_BUS_ADDRESS",
-            "MILL_SOCKET", "MILL_CONFIG", "MILL_SIDECAR")
+            "MILL_SOCKET", "MILL_CONFIG")
 
 # `mill logs --follow` on one run exits with one of these when the run has stopped at a gate. Both kinds
 # of gate look the same on the node: a person is asked, and the node is blocked.
@@ -229,7 +237,34 @@ def check_budget(now, transcripts):
     if idle is None:
         # budget-check reads "no transcripts" as idle. Here it means a wrong or unreadable path.
         raise Stop(f"no transcripts under {transcripts}, so nothing says whether a burst is under way")
+    if decision == "run":
+        needed = budget.get("idle_minutes_required")
+        if not isinstance(needed, int):
+            raise Stop("budget-check printed something that is not a decision")
+        own = own_idle_minutes(datetime.fromisoformat(now).timestamp() if now else time.time())
+        if own is not None and own < needed:
+            budget.update(decision="skip", reason=f"a session of mill's wrote a transcript {own:.0f}m ago; needs {needed}m")
     return budget
+
+
+def own_idle_minutes(now):
+    """Minutes since a session of mill's last wrote a transcript, or None. In the box a session's home is
+    box-home, beside the run's checkout. The model can set any time it likes on a file there, so this goes by
+    when the file last changed, which it can't set."""
+    state = os.environ.get("XDG_STATE_HOME") or ACCOUNT_HOME / ".local/state"
+    newest = None
+    for home in (Path(state) / "mill" / "workspaces").glob("*/box-home"):
+        transcripts = home / ".claude" / "projects"
+        if transcripts.parent.is_symlink() or transcripts.is_symlink():
+            continue  # a link the model left, to anywhere
+        for folder, _, files in os.walk(transcripts):
+            for name in files:
+                if name.endswith(".jsonl"):
+                    try:
+                        newest = max(newest or 0, os.lstat(os.path.join(folder, name)).st_ctime)
+                    except OSError:
+                        continue  # it went away
+    return None if newest is None else max(0.0, (now - newest) / 60)
 
 
 # --- skift ----------------------------------------------------------------------------------------
@@ -607,7 +642,8 @@ def mill_command(pick, address):
     project = REF.fullmatch(pick["node"]).group(1)
     return ["mill", "run", pick["node"], "--project", project, "--workflow", pick["workflow"],
             "--workflow-dir", str(WORKFLOWS / pick["workflow"]), "--origin", f"https://github.com/{pick['repo']}.git",
-            "--skift-address", address, "--env-mode", "strict", "--no-ask"]
+            "--skift-address", address, "--env-mode", "strict", "--no-ask",
+            "--sidecar", str(BOX_SIDECAR), "--gateway", "--gateway-listen", GATEWAY]
 
 
 def show_node(ref):
@@ -618,15 +654,18 @@ def show_node(ref):
 
 
 def token_problem(creds):
-    """Why the directory root delivers the token in holds no token mill could use, or None. mill
-    reads forge-token there at each use, and drops the whitespace around it."""
+    """Why the directory root delivers the tokens in lacks one mill could use, or None. mill reads
+    forge-token there at each use and claude-oauth when it starts, and drops the whitespace around them."""
     if not os.path.isabs(creds):
         return "no token was delivered: $CREDENTIALS_DIRECTORY is not set (docs/runbooks/mill-runner.md)"
-    try:
-        empty = not (Path(creds) / "forge-token").read_text().strip()
-    except (OSError, UnicodeDecodeError) as e:
-        return f"no token in {creds}: {e.strerror if isinstance(e, OSError) else 'not text'}"
-    return f"the token in {creds} is empty" if empty else None
+    for name, what in CREDENTIALS.items():
+        try:
+            empty = not (Path(creds) / name).read_text().strip()
+        except (OSError, UnicodeDecodeError) as e:
+            return f"no {what} in {creds}: {e.strerror if isinstance(e, OSError) else 'not text'}"
+        if empty:
+            return f"the {what} in {creds} is empty"
+    return None
 
 
 def wait_problem(env):
@@ -645,11 +684,13 @@ def wait_problem(env):
 def prepare(pick, address):
     """Check what a run needs before it counts against the node. Returns mill's command and
     environment."""
-    creds, sidecar = os.environ.get("CREDENTIALS_DIRECTORY", ""), os.environ.get("MILL_SIDECAR", "")
+    creds = os.environ.get("CREDENTIALS_DIRECTORY", "")
     if problem := token_problem(creds) or workflow_problem(pick["workflow"]):
         raise Stop(problem)
-    if not (os.path.isabs(sidecar) and os.path.isfile(sidecar)):
-        raise Stop("MILL_SIDECAR is not the absolute path of mill's built sidecar, so no session could start")
+    if not BOX_SIDECAR.is_file():
+        raise Stop(f"{BOX_SIDECAR} is missing, so no session could start in the box")
+    if not shutil.which("mill-box"):
+        raise Stop("mill-box is not on PATH, so no session or check could start: run scripts/mill-vm-bootstrap")
     command = mill_command(pick, address)
     command[0] = shutil.which("mill")
     if not command[0]:

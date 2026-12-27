@@ -4,7 +4,8 @@
 # Runs as root in the mill-runner VM, as mill/vm/mill-token@.service, from the root-owned copy that
 # scripts/mill-vm-bootstrap installs beside github-app-token (docs/runbooks/mill-runner.md). It writes
 # to a directory that user mill can read and not write, and that systemd removes with the unit. The
-# App's key never leaves github-app-token.
+# App's key never leaves github-app-token. mill's Claude token goes beside it, from root's file, so that
+# mill can read it only while a run lasts.
 set -euo pipefail
 
 vault=mill-runner
@@ -22,6 +23,7 @@ die() { echo "mill-token: $*" >&2; exit 1; }
 repo=$1
 minter=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/github-app-token
 token_file=${RUNTIME_DIRECTORY:?the unit sets it}/forge-token
+claude_file=$RUNTIME_DIRECTORY/claude-oauth
 op_token=$(<"${OP_TOKEN_FILE:?the unit sets it}") || die "can't read the 1Password service account token"
 
 token='' previous=''
@@ -36,7 +38,7 @@ revoke() {
 
 finish() {
   # Revoke whatever the file's fate, so an error here doesn't end this early.
-  rm -f "$token_file" "$token_file.new" || true
+  rm -f "$token_file" "$token_file.new" "$claude_file" || true
   revoke "$token"
   revoke "$previous"
 }
@@ -58,6 +60,9 @@ mint() {
   echo "mill-token: minted a token for $repo"
 }
 
+# Without it this still starts, because --try-app needs only GitHub's. scripts/mill-tick starts no run.
+if [[ -s ${CLAUDE_TOKEN_FILE:?the unit sets it} ]]; then cat "$CLAUDE_TOKEN_FILE" >"$claude_file"
+else echo "mill-token: no Claude token at $CLAUDE_TOKEN_FILE, so no run can start (docs/runbooks/mill-runner.md#the-claude-token)" >&2; fi
 mint || die "no token for $repo"
 systemd-notify --ready
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run a command where mill's model may be: in this run's checkout, with mill's own account hidden from it.
 #   mill-box <command> [arguments]      (as mill, in a run's checkout)
+# scripts/mill-vm-bootstrap installs it. Sessions get here by sidecar/dist/main.js, and each check script in
+# mill/workflows starts itself again in here.
 #
 # The command sees the system read-only, the checkout, a home of the run's own, and mill's workspace
 # socket. It has its own processes and its own network, whose only ways out are the two sockets in
@@ -27,8 +29,8 @@ args=(
   --ro-bind "$sockets" "$sockets" --chdir "$checkout"
   --setenv HTTPS_PROXY http://127.0.0.1:3128 --setenv NO_PROXY '127.0.0.1,localhost'
 )
-# Of /etc, what programs need to run and to check a certificate.
-for name in alternatives ca-certificates group hosts ld.so.cache ld.so.conf ld.so.conf.d localtime mise nsswitch.conf passwd pki ssl; do
+# Of /etc, what programs need to run and to check a certificate, and npm's wait for new versions.
+for name in alternatives ca-certificates group hosts ld.so.cache ld.so.conf ld.so.conf.d localtime mise npmrc nsswitch.conf passwd pki ssl; do
   args+=(--ro-bind-try "/etc/$name" "/etc/$name")
 done
 [ -z "${WORKSPACE_SOCKET:-}" ] || args+=(--bind "$WORKSPACE_SOCKET" "$WORKSPACE_SOCKET")

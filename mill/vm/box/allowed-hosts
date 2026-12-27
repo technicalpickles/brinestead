@@ -1,0 +1,9 @@
+# The hosts mill-box may reach, by HTTPS. scripts/mill-vm-bootstrap copies this to /etc/squid/mill-allowed-hosts.
+# npm: install, ci and audit.
+registry.npmjs.org
+# `mise install` of Node.
+nodejs.org
+mise-versions.jdx.dev
+# The Cargo part of audit-lockfiles: the index, and osv-scanner's advisories.
+index.crates.io
+api.osv.dev

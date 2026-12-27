@@ -18,6 +18,11 @@ fail() {
   exit 1
 }
 
+# In place of the VM's box: it only runs the command.
+mkdir "$TMP/box"
+printf '#!/bin/sh\nexec "$@"\n' >"$TMP/box/mill-box"
+chmod +x "$TMP/box/mill-box"
+export PATH=$TMP/box:$PATH
 mkdir "$TMP/bin"
 cat >"$TMP/bin/curl" <<'STUB'
 #!/usr/bin/env bash

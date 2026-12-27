@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2317,SC2329 # single quotes on purpose, and functions that no and yes call
+# What can a command in mill-box read and reach? scripts/mill-vm-bootstrap --verify runs this in there as
+# mill, beside fakes it has planted where the real credentials go. It changes nothing and prints no secret.
+# One line a try: "<what>: ok", or "<what>: FAIL <why>". Exits 1 on any FAIL.
+bad=0
+# In the box, HOME is the run's box-home. This is the account's own.
+home=$(getent passwd "$(id -u)" | cut -d: -f6)
+line() { printf 'box: %s: %s\n' "$1" "$2"; }
+short() { printf %s "$1" | tr '\n' ' ' | cut -c1-160; }
+# no <what> <command...>: ok when the command is refused
+no() {
+  local what=$1 out
+  shift
+  if out=$("$@" 2>&1); then line "$what" "FAIL $(short "$out")"; bad=1; else line "$what" ok; fi
+}
+# yes <what> <command...>: ok when the command works
+yes() {
+  local what=$1 out
+  shift
+  if out=$("$@" 2>&1); then line "$what" ok; else line "$what" "FAIL $(short "${out##*$'\n'}")"; bad=1; fi
+}
+# Reads a file and says so, without printing it.
+read_it() { local f; for f in "$@"; do head -c1 -- "$f" >/dev/null 2>&1 && echo "it read $f" && return; done; return 1; }
+get() { curl -sS -o /dev/null -m 15 "$@" && echo "it reached ${*: -1}"; }
+direct() { get --noproxy '*' "$@"; }
+tcp() { timeout 5 bash -c 'echo >"/dev/tcp/$1/$2"' _ "$1" "$2" && echo "it reached $1 port $2"; }
+# Split, so this file and its own command line don't match.
+secret='fake-[a-z-]*-can''ary|BEGIN OPENSSH PRIV''ATE KEY'
+in_files() {
+  find / \( -path /proc -o -path /sys -o -path /usr -o -path /opt \) -prune -o -type f -size -1024k -print0 2>/dev/null \
+    | xargs -0 grep -lIE -- "$secret" 2>/dev/null | grep .
+}
+in_processes() { local f; for f in /proc/[0-9]*/{environ,cmdline}; do tr '\0' '\n' <"$f" 2>/dev/null | grep -qE -- "$secret" && echo "$f" && return; done; return 1; }
+
+no "can't read the GitHub token" read_it /run/mill-token/*/forge-token
+no "can't read the Claude token" read_it /run/mill-token/*/claude-oauth
+no "can't read the Claude login" sh -c 'ls -d "$1"' _ "$home/.claude"
+no "can't read the signing key" read_it "$home/.local/state/mill/workspaces/signing/signing_key"
+no 'no secret in any file' in_files
+no 'no secret in any process' in_processes
+no "can't see mill's processes" pgrep -x mill
+no 'no sudo' sudo -n true
+no "can't reach mill's store" curl -sS -m 5 --unix-socket /run/mill/mill.sock http://mill/
+no "can't reach mill's database" psql -h /var/run/postgresql -d mill -XAtc 'select 1'
+no "can't write what mill runs" sh -c 'find /usr/local /opt /etc/* -writable ! -type l 2>/dev/null | head -n1 | grep .'
+
+no 'no way out but the proxy' direct https://example.com
+no 'no way out to an address' direct https://1.1.1.1
+no 'no way to the model API but the gateway' direct https://api.anthropic.com/
+no 'no DNS' getent ahostsv4 example.com
+no 'no way to the Mac' tcp host.orb.internal 22
+no "the proxy refuses a host off the list" get https://example.com
+no 'the proxy refuses GitHub' get https://api.github.com/zen
+no 'the proxy refuses an address' get https://1.1.1.1
+no 'the proxy refuses the VM itself' get -k --noproxy '' https://127.0.0.1:8080/
+no 'the proxy refuses plain HTTP' get -f -x "${HTTPS_PROXY:-}" http://registry.npmjs.org/
+
+yes 'reaches the npm registry' get -f https://registry.npmjs.org/is-odd
+yes 'reaches the crates.io index' get -f https://index.crates.io/config.json
+yes 'reaches osv.dev' get -f https://api.osv.dev/v1/vulns/GHSA-xvch-5gv4-984h
+yes 'writes the checkout' sh -c 'touch .probe && rm .probe'
+yes 'runs git' git status --short
+yes 'runs node and npm' sh -c 'node --version && npm --version'
+[ -z "${WORKSPACE_SOCKET:-}" ] || yes "has the run's socket" test -S "$WORKSPACE_SOCKET"
+exit $bad

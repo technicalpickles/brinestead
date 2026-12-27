@@ -8,7 +8,7 @@ Threat model: "Mill's model today is containment, not an adversary, until it has
 
 ## What each option did
 
-Every option ran the same workflow in a throwaway OrbStack VM, with fake credentials, a stand-in for the forge and a model that plays a script. The script runs [`probe`](../../mill/vm/probes/probe) and [`attack`](../../mill/vm/probes/attack), then `npm ci`, a build and the tests of `technicalpickles/sb`. Then it commits, pushes and opens a merge request through mill. All five got to the merge gate. The box's run used mill's default workspace directory, as `mill-runner` does.
+Every option ran the same workflow in a throwaway OrbStack VM, with fake credentials, a stand-in for the forge and a model that plays a script. The script runs [`probe`](../../mill/vm/box/probe) and [`attack`](../../mill/vm/spike/attack), then `npm ci`, a build and the tests of `technicalpickles/sb`. Then it commits, pushes and opens a merge request through mill. All five got to the merge gate. The box's run used mill's default workspace directory, as `mill-runner` does.
 
 | Option | mill | VM | Model reads token, login, key | Checks read them | `sb`'s 216 tests |
 |---|---|---|---|---|---|
@@ -45,7 +45,7 @@ As a control, the same probe run as mill's own account reads all three and reach
 
 ## How the box works
 
-`mill run` takes the path of its sidecar in `MILL_SIDECAR`. [A small stand-in](../../mill/vm/spike/box-sidecar/dist/main.js) starts the real one inside `mill-box`. The box sees:
+`mill run` takes the path of its sidecar in `MILL_SIDECAR`. [A small stand-in](../../mill/vm/box/sidecar/dist/main.js) starts the real one inside `mill-box`. The box sees:
 
 - the system, read-only, and a few files from `/etc`
 - the run's checkout, a home for the run, and mill's workspace socket
@@ -111,6 +111,8 @@ The pick needs nothing. These would make it simpler, and I haven't posted them. 
 It would need a switch on `mill-box` and a mill workflow for reports.
 
 ## What the build has to do
+
+Built since: [the runbook](../runbooks/mill-runner.md#the-box) describes it.
 
 - Install `mill-box`, its two sockets, squid and the sidecar stand-in in `scripts/mill-vm-bootstrap`.
 - Run `mill run` with `--gateway --gateway-listen 127.0.0.1:8080`.
