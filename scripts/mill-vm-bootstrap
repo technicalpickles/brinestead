@@ -231,6 +231,10 @@ else
   say "cloned: checkout"
 fi
 
+# For the dependency-alerts audit alone, which looks here first. Not on the PATH, so that a session gets the
+# Rust toolchain its repository declares.
+"$checkout/scripts/install-audit-tools" /usr/local/lib/mill-audit
+
 cd /
 MISE_YES=1 mise install --system --quiet
 for tool in node mill skift; do
@@ -298,6 +302,9 @@ for b in git jq ssh-keygen python3 node npm mill skift; do
   if command -v "$b" >/dev/null 2>&1; then line "bin $b" ok; else line "bin $b" "FAIL not on PATH"; fi
 done
 if [ -x "$HOME/.local/bin/claude" ]; then line "bin claude" ok; else line "bin claude" "FAIL not in ~/.local/bin"; fi
+for b in cargo osv-scanner; do
+  if "/usr/local/lib/mill-audit/$b" --version >/dev/null 2>&1; then line "audit's $b" ok; else line "audit's $b" "FAIL not in /usr/local/lib/mill-audit"; fi
+done
 if [ -f /usr/local/lib/mill-sidecar/dist/main.js ]; then line "mill sidecar" ok; else line "mill sidecar" FAIL; fi
 
 if [ "$(id -Gn)" = "$(id -un)" ]; then line "no extra groups" ok; else line "no extra groups" "FAIL $(id -Gn)"; fi

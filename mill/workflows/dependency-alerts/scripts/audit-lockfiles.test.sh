@@ -116,7 +116,7 @@ lock 1.2.8 0.0.8 >package-lock.json
 commit
 run 0
 has '1 vulnerable package(s) left in 1 npm lockfile(s)'
-has 'Only npm lockfiles were read'
+has 'Only npm and Cargo lockfiles were read'
 has "Compared base \`$(git rev-parse origin/HEAD)\` with \`$(git rev-parse HEAD)\`"
 has '`package-lock.json`: 1 vulnerable package(s) before, 1 after'
 hasnt 'growl'
@@ -338,11 +338,37 @@ run 3
 checkout mixed
 lock - 1.2.8 >package-lock.json
 mkdir api
-touch api/Cargo.lock
+touch api/yarn.lock
 commit
 run 3
 [[ $report == 'NOT FULLY CHECKED'* ]] || fail "mixed: $report"
-has '`api/Cargo.lock`: this check reads npm lockfiles only'
+has '`api/yarn.lock`: this check reads npm and Cargo lockfiles only'
+
+# Each kind of lockfile gets its own answer. Cargo and osv-scanner are stubs that find nothing but a crate the
+# check adds. audit-lockfiles.cargo.ci.test.sh runs the real ones.
+checkout both-kinds
+lock - 1.2.8 >package-lock.json
+mkdir api
+printf '[package]\nname = "fx"\nversion = "0.1.0"\n' >api/Cargo.toml
+printf 'version = 4\n\n[[package]]\nname = "fx"\nversion = "0.1.0"\n' >api/Cargo.lock
+commit
+cat >"$TMP/bin/cargo" <<'STUB'
+#!/bin/sh
+[ "$1" != metadata ] || printf '{"workspace_root": "%s"}' "$(pwd -P)"
+STUB
+cat >"$TMP/bin/osv-scanner" <<'STUB'
+#!/bin/sh
+echo '{"results": [{"packages": [{"package": {"name": "time", "version": "0.1.43"}, "vulnerabilities": [{"id": "x"}]}]}]}'
+exit 1
+STUB
+chmod +x "$TMP/bin/cargo" "$TMP/bin/osv-scanner"
+run 0
+has 'npm audit finds 0 vulnerable package(s) left in 1 npm lockfile(s). osv-scanner finds 0 vulnerable package(s) left in 1 Cargo lockfile(s).'
+has '`api/Cargo.lock`: 0 vulnerable package(s) before, 0 after, and Cargo resolves to it as written'
+printf '#!/bin/sh\nexit 1\n' >"$TMP/bin/cargo"
+run 3
+[[ $report == 'NOT FULLY CHECKED. npm audit finds 0'* ]] || fail "both-kinds: $report"
+has '`api/Cargo.lock`: cargo could not resolve it, `1`'
 
 # Deleting the lockfile clears nothing.
 checkout deleted

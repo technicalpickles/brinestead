@@ -84,6 +84,11 @@ reason. Never edit a test to make it pass.
   npm refuses the lockfile or doesn't install exactly the packages it names,
   on every platform. Make every move with npm itself, never by editing the
   lockfile, and leave `.npmrc` alone, or the lockfile isn't checked.
+  For `Cargo.lock`, the check has Cargo resolve the manifests in a clean copy,
+  and fails if the lockfile comes out different. Make every move with `cargo`,
+  and leave `.cargo/config.toml` alone, or the lockfile isn't checked. A crate
+  from git, a path outside the workspace or another registry isn't checked
+  either.
   A copy below the target that the audit doesn't flag may be on a version line
   the advisory doesn't cover. Leave it, and say that.
 - Install from the lockfile (`npm ci` or its equivalent), then run the same

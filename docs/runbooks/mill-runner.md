@@ -493,4 +493,4 @@ There's no sandbox inside the VM, by choice. Everything `mill` can do, a tricked
 - CPU, memory and disk have no limits, so a runaway build can starve the Mac. `orb config set machine.mill-runner.memory_mib 8192` sets one.
 - The firewall lists OrbStack's addresses as they are in 2.2.5. Run `--verify` after an OrbStack update.
 
-**Supply chain:** the bootstrap trusts Ubuntu, 1Password, mise, Tailscale and Anthropic's installer, and a build of the repository runs its dependencies' install scripts as `mill`.
+**Supply chain:** the bootstrap trusts Ubuntu, 1Password, mise, Tailscale and Anthropic's installer. Cargo and `osv-scanner`, for [the audit](../workflows.md#mill), are pinned by hash in `scripts/install-audit-tools`. And a build of the repository runs its dependencies' install scripts as `mill`.

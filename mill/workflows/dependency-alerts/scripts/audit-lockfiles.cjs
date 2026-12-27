@@ -4,16 +4,28 @@
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const cargoChecker = require("./audit-lockfiles.cargo.cjs");
 
 const [base, report] = process.argv.slice(2);
 // Inside the checkout, so a version manager picks the repository's own npm.
 const scratch = path.resolve(".git/dependency-audit.tmp");
-// All of npm's runs together get 12 minutes. The step's timeout in workflow.yaml is 15, so the report is written.
+// Everything this runs gets 12 minutes in all. The step's timeout in workflow.yaml is 15, so the report is written.
 const deadline = Date.now() + 12 * 60 * 1000;
 
-const NPM = new Set(["package-lock.json", "npm-shrinkwrap.json"]);
+// What each kind of lockfile is checked with, for the report. check is set below.
+const NPM = {
+  name: "npm", audit: "npm audit", locks: ["package-lock.json", "npm-shrinkwrap.json"], manifest: "package.json",
+  matches: "npm ci installs it as written", differs: "npm ci does not install what the lockfile says",
+};
+const CARGO = {
+  name: "Cargo", audit: "osv-scanner", locks: ["Cargo.lock"], manifest: "Cargo.toml",
+  matches: "Cargo resolves to it as written", differs: "Cargo does not resolve to what the lockfile says",
+};
+const KINDS = [NPM, CARGO];
+const kindOf = (file) => KINDS.find(({ locks }) => locks.includes(path.posix.basename(file)));
+
 const OTHER = new Set([
-  "bun.lock", "bun.lockb", "Cargo.lock", "composer.lock", "deno.lock", "Gemfile.lock", "go.sum", "gradle.lockfile",
+  "bun.lock", "bun.lockb", "composer.lock", "deno.lock", "Gemfile.lock", "go.sum", "gradle.lockfile",
   "mix.lock", "packages.lock.json", "Package.resolved", "pdm.lock", "Pipfile.lock", "pnpm-lock.yaml",
   "poetry.lock", "pom.xml", "pubspec.lock", "requirements.txt", "uv.lock", "yarn.lock",
 ]);
@@ -294,10 +306,9 @@ function newCopies(was = new Map(), is) {
 const before = filesAt(base);
 const after = filesAt("HEAD");
 const head = git("rev-parse", "HEAD").toString().trim();
-const named = (files, names) => files.filter((file) => names.has(path.posix.basename(file)));
 
 // Lockfiles the change moved, new path to old.
-const lockfiles = new Set([...named(before, NPM), ...named(after, NPM)]);
+const lockfiles = new Set([...before, ...after].filter(kindOf));
 const moved = new Map();
 if (lockfiles.size) {
   const paths = [...lockfiles].map((file) => `:(literal)${file}`);
@@ -307,7 +318,8 @@ if (lockfiles.size) {
 }
 
 const changed = git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").toString().split("\0");
-const missed = named(after, OTHER).map((file) => `${code(file)}: this check reads npm lockfiles only`);
+const missed = after.filter((file) => OTHER.has(path.posix.basename(file)))
+  .map((file) => `${code(file)}: this check reads npm and Cargo lockfiles only`);
 const remaining = [];
 const added = [];
 const cleared = [];
@@ -320,9 +332,20 @@ function settings(rev, files, lockfile) {
   return files.includes(file) ? git("show", `${rev}:${file}`).toString() : "";
 }
 
-// touches says whether the change edits the lockfile or a package.json it could cover.
-const touches = (lockfile) => changed.some((file) => file === lockfile || (path.posix.basename(file) === "package.json"
+// touches says whether the change edits the lockfile or a manifest it could cover.
+const touches = (lockfile) => changed.some((file) => file === lockfile || (path.posix.basename(file) === kindOf(lockfile).manifest
   && !path.posix.relative(path.posix.dirname(lockfile), file).startsWith("../")));
+
+NPM.check = (lockfile, old) => {
+  const rc = settings(base, before, old);
+  if (settings("HEAD", after, lockfile) !== rc) throw new Error("this change alters the `.npmrc` beside it, and the check uses the base's");
+  const npmrc = rc.split("\n").filter((line) => REGISTRY.test(line)).join("\n");
+  const { wrong, local, unlisted } = install(lockfile, after, npmrc);
+  if (wrong.length) return { wrong };
+  const was = before.includes(old) ? audit(base, old, before, npmrc, unlisted) : new Map();
+  return { wrong, local, was, is: audit(head, lockfile, after, npmrc, unlisted) };
+};
+CARGO.check = (...args) => (CARGO.checker ??= cargoChecker({ base, before, after, changed, git, code, deadline }))(...args);
 
 for (const lockfile of lockfiles) {
   if ([...moved.values()].includes(lockfile)) continue;
@@ -331,27 +354,22 @@ for (const lockfile of lockfiles) {
     continue;
   }
   const old = moved.get(lockfile) ?? lockfile;
+  const kind = kindOf(lockfile);
   let was, is, local;
   try {
-    const rc = settings(base, before, old);
-    if (settings("HEAD", after, lockfile) !== rc) throw new Error("this change alters the `.npmrc` beside it, and the check uses the base's");
-    const npmrc = rc.split("\n").filter((line) => REGISTRY.test(line)).join("\n");
-    const result = install(lockfile, after, npmrc);
-    const { wrong, unlisted } = result;
-    local = result.local;
+    let wrong;
+    ({ wrong, local, was, is } = kind.check(lockfile, old));
     if (wrong.length) {
       if (!touches(lockfile)) throw new Error(`${wrong[0]}, and this change didn't touch it`);
-      broken.push(...wrong.map((line) => `- ${code(lockfile)}: ${line}`));
+      broken.push(...wrong.map((line) => ({ kind, line: `- ${code(lockfile)}: ${line}` })));
       continue;
     }
-    was = before.includes(old) ? audit(base, old, before, npmrc, unlisted) : new Map();
-    is = audit(head, lockfile, after, npmrc, unlisted);
   } catch (error) {
     missed.push(`${code(lockfile)}: ${error.message}`);
     continue;
   }
   const origin = old === lockfile ? "" : ` (was ${code(old)})`;
-  audited.push(`- ${code(lockfile)}${origin}: ${was.size} vulnerable package(s) before, ${is.size} after, and npm ci installs it as written`);
+  audited.push({ kind, left: is.size, line: `- ${code(lockfile)}${origin}: ${was.size} vulnerable package(s) before, ${is.size} after, and ${kind.matches}` });
   for (const [name, { advisories, copies }] of is) {
     remaining.push(`- ${code(name)} in ${code(lockfile)}: ${[...advisories].map(code).join(", ")}`);
     remaining.push(...[...copies].map(([node, version]) => `  - ${code(node)} ${code(version)}`));
@@ -365,7 +383,7 @@ for (const lockfile of lockfiles) {
   for (const [name, { advisories }] of was) {
     // npm 11 doesn't audit these, so a vulnerable copy could have moved there.
     if (local.has(name)) {
-      missed.push(`${code(lockfile)}: ${code(name)} is a package in this repository, so npm audit can't say its advisories are gone`);
+      missed.push(`${code(lockfile)}: ${code(name)} is a package in this repository, so ${kind.audit} can't say its advisories are gone`);
       continue;
     }
     const gone = [...advisories].filter((id) => !is.get(name)?.advisories.has(id));
@@ -376,27 +394,33 @@ fs.rmSync(scratch, { recursive: true, force: true });
 
 if (audited.length + missed.length + broken.length === 0) missed.push("there is no lockfile this check knows");
 if (audited.length > 0 && remaining.length + cleared.length === 0) {
-  missed.push("npm audit found nothing before the change either, so it says nothing about these alerts");
+  const audits = KINDS.filter((kind) => audited.some((entry) => entry.kind === kind)).map((kind) => kind.audit);
+  missed.push(`${audits.join(" and ")} found nothing before the change either, so it says nothing about these alerts`);
 }
 
-const packages = remaining.filter((line) => line.startsWith("- ")).length;
-let verdict = `npm audit finds ${packages} vulnerable package(s) left in ${audited.length} npm lockfile(s).`;
+// kindsIn pairs each kind with its entries, for the kinds that have any.
+const kindsIn = (entries) => KINDS.map((kind) => [kind, entries.filter((entry) => entry.kind === kind)]).filter(([, own]) => own.length);
+let verdict = kindsIn(audited).map(([kind, own]) => {
+  const left = own.reduce((sum, entry) => sum + entry.left, 0);
+  return `${kind.audit} finds ${left} vulnerable package(s) left in ${own.length} ${kind.name} lockfile(s).`;
+}).join(" ");
 if (audited.length === 0) verdict = "NOT CHECKED: no code has looked at what is still vulnerable.";
 else if (missed.length > 0) verdict = `NOT FULLY CHECKED. ${verdict}`;
 if (broken.length) {
-  verdict = `NOT FIXED: npm ci does not install what a lockfile says.${audited.length ? ` ${verdict}` : ""}`;
+  const differs = kindsIn(broken).map(([kind]) => `NOT FIXED: ${kind.differs.replace("the lockfile", "a lockfile")}.`).join(" ");
+  verdict = `${differs}${audited.length ? ` ${verdict}` : ""}`;
 }
 
 const section = (title, lines) => (lines.length ? ["", title, "", ...lines] : []);
 const commits = git("rev-list", "--count", `${base}..HEAD`).toString().trim();
 const text = [
   verdict,
-  "Only npm lockfiles were read. Other ecosystems and GitHub Actions are unchecked, named below or not.",
+  "Only npm and Cargo lockfiles were read. Other ecosystems and GitHub Actions are unchecked, named below or not.",
   `Compared base ${code(base)} with ${code(head)}, ${commits} commit(s) later.`,
   ...section("Added by this change:", added),
-  ...section("npm ci does not install what the lockfile says:", broken),
+  ...kindsIn(broken).flatMap(([kind, own]) => section(`${kind.differs}:`, own.map(({ line }) => line))),
   ...section("Not checked:", missed.map((line) => `- ${line}`)),
-  ...section("Checked:", audited),
+  ...section("Checked:", audited.map(({ line }) => line)),
   ...section("Still vulnerable, with every installed copy:", remaining),
   ...section("Cleared by this change:", cleared),
 ].join("\n") + "\n";
@@ -406,9 +430,14 @@ if (added.length) {
   console.error("This change brings in advisories or vulnerable copies that were not there before. Move to a");
   console.error("version without them, or undo that package's change and leave its alert.\n");
 }
-if (broken.length) {
+if (broken.some(({ kind }) => kind === NPM)) {
   console.error("npm ci, in a clean copy, refuses a lockfile or doesn't install exactly the packages it names. Make the");
   console.error("change with npm itself (npm install, npm update, or overrides in package.json), not by editing the lockfile.\n");
+}
+if (broken.some(({ kind }) => kind === CARGO)) {
+  console.error("Cargo, in a clean copy, resolves the manifests to something other than the lockfile. Make the change with");
+  console.error("Cargo itself (cargo update, or an edit to Cargo.toml and then cargo update --workspace), not by editing the");
+  console.error("lockfile.\n");
 }
 console.error(text);
 process.exitCode = added.length + broken.length ? 1 : missed.length ? 3 : 0;
