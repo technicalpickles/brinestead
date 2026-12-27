@@ -619,9 +619,10 @@ if [[ $from == go ]]; then old=$(live_go "$go_project" -a); else old=$(container
 if [[ -n $old ]]; then
   old_image=$(build_of "$from")
   if [[ -n $old_image ]] && ! own_tag "$from" "$old_image"; then
-    kept=$(docker image inspect --format '{{.Id}}' "$old_image")
-    kept=$(of "$from" image):kept-$(cut -c 8-19 <<<"$kept")
-    docker tag "$old_image" "$kept"
+    { kept=$(docker image inspect --format '{{.Id}}' "$old_image") &&
+      kept=$(of "$from" image):kept-$(cut -c 8-19 <<<"$kept") &&
+      docker tag "$old_image" "$kept"; } ||
+      die "could not give the $from almanac's build $old_image a tag of its own, so $to was not started and nothing files. Run this again. If docker has no such image, remove what was made from it first, with: docker rm $(xargs <<<"$old")"
     old_image=$kept
   fi
   [[ -z $old_image ]] || replace "$rust_state/build-$from" "$old_image"

@@ -68,6 +68,7 @@ case "\$*" in
     else echo 'ERROR:  relation "pending" does not exist' >&2; exit 1; fi ;;
   *" exec -T almanac brined-almanac sync-check") [ -z "\${SYNC_CHECK_FAIL:-}" ] || exit 1 ;;
   *" logs --no-color --timestamps")
+    if { : >&9; } 2>/dev/null; then : >"$TMP/logs-have-the-lock"; fi
     [ -z "\${LOGS_HANG:-}" ] || exec sleep 30
     [ -z "\${LOGS:-}" ] || printf '%s\n' "\$LOGS"
     [ -z "\${LOGS_FAIL:-}" ] || exit 1 ;;
@@ -296,10 +297,10 @@ check "lock: a switch is running: refused before up" "1 0 1" \
   "$rc $(called ' up -d') $(grep -c "is running, as process $$ or.*, so nothing was started" "$TMP/err" || true)"
 run_deploy --db-only 9>&-
 check "lock: a switch is running: the db alone still comes up" "0" "$rc"
-rm -f "$TMP/op-has-the-lock"
+rm -f "$TMP"/*-the-lock
 run_deploy --rollback abc1234
-check "lock: the switch's own deploy has it too, and op's daemon does not" "0 held no" \
-  "$rc $(held_during_up) $([ -e "$TMP/op-has-the-lock" ] && echo yes || echo no)"
+check "lock: the switch's own deploy has it too, and op's daemon and the logs command do not" "0 held 0" \
+  "$rc $(held_during_up) $(find "$TMP" -maxdepth 1 -name '*-the-lock' | wc -l | tr -d ' ')"
 exec 9>&-
 rm -f "$TMP/lock-at-up"
 

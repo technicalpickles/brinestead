@@ -51,7 +51,7 @@ case "$*" in
   "rm ${side}123") case $state in running | restarting) exit 1 ;; none) exit 1 ;; *) echo none >"$W/$side.almanac" ;; esac ;;
   "inspect --format "*"NetworkSettings"*) echo "net " ;;
   "inspect --format "*) ! grep -q READ_ONLY=0 "$W/$side.env" || echo xx ;;
-  "image inspect --format {{.Id}} "*) echo sha256:e6ad9e3ee15d0123456789 ;;
+  "image inspect --format {{.Id}} "*) [ ! -e "$W/$side.gone" ] || exit 1; echo sha256:e6ad9e3ee15d0123456789 ;;
   "image inspect "*) [ ! -e "$W/$side.noimage" ] ;;
   "volume inspect "*) [ ! -e "$W/$side.novolume" ] ;;
   "run "*sha256sum*) case "$*" in *"cd /go;"*) f=go ;; *) f=rust ;; esac; cat "$W/$f.files" ;;
@@ -105,8 +105,10 @@ cat >"$TMP/bin/av" <<'STUB'
 #!/usr/bin/env bash
 echo "av $*" >>"$LOG"
 [ ! -e "$W/av-fails" ] || exit 1
+# A switch that keeps asking would go round for ever.
+[ "$(grep -c '^av ' "$LOG")" -lt 5 ] || exit 1
 shift 3
-export BRINED_ALMANAC_OP_TOKEN=stub
+[ -e "$W/av-empty" ] || export BRINED_ALMANAC_OP_TOKEN=stub
 exec "$@"
 STUB
 # The real perl, which takes the locks, except that $W/before-lock is a script that runs once first.
@@ -258,6 +260,24 @@ world rust; touch "$W/av-fails"
 run_switch --to go --apply
 check "av hands over no token: nothing was changed" "1 0 none running" "$rc $(changed) $(marker) $(cat "$W/rust.almanac")"
 
+world rust; touch "$W/av-empty"
+run_switch --to go --apply
+check "av sets no token: nothing was changed, and av is not asked again" "1 0 none 1 1" \
+  "$rc $(changed) $(marker) $(called '^av ') $(said 'set no BRINED_ALMANAC_OP_TOKEN')"
+world rust
+: >"$LOG"; rc=0
+(cd "$REPO/scripts" && ./switch --to go --apply) >"$TMP/out" 2>"$TMP/err" || rc=$?
+check "called by a relative path from another dir: av still finds it" "0 go" "$rc $(marker)"
+
+# The old side's image is gone by the time it needs a tag, which is after live-stack changed.
+world rust; echo e6ad9e3ee15d >"$W/rust.image"; touch "$W/rust.gone"
+run_switch --to go --apply
+check "the old build cannot be tagged: says that nothing files, and what to do" "1 go 0 1" \
+  "$rc $(marker) $(called '^deploy') $(said 'nothing files. Run this again.*with: docker rm rust123$')"
+echo none >"$W/rust.almanac"
+run_switch --to go --apply
+check "and after that: goes" "0 go 1" "$rc $(marker) $(called '^deploy --go')"
+
 # Docker names a container's image by its id once the tag has moved to another build.
 for case in "rust go e6ad9e3ee15d brined-almanac" "go rust brined-almanac-go:prod brined-almanac-go"; do
   read -r from to image name <<<"$case"
@@ -293,7 +313,7 @@ check "asking for the live side again cancels, and starts it" "0 rust running" "
 run_switch --to go --apply
 check "every compose call pins its project" "0" "$(grep '^docker compose ' "$LOG" | grep -vcE ' -f compose\.(go\.)?prod\.yaml -p brined-almanac-(go-)?prod ' || true)"
 run_switch --to rust --apply
-check "a cancel copies nothing" "0 0" "$(called ' cp -a ') $(called '^deploy')"
+check "a cancel copies nothing, and asks av for nothing" "0 0 0" "$(called ' cp -a ') $(called '^deploy') $(called '^av ')"
 
 world rust; touch "$W/lose-rows"
 run_switch --to go --apply
@@ -389,6 +409,11 @@ check "another switch is running: refused before it looks at anything" "1 0 1" "
 exec 9>&-
 run_switch --to go --apply
 check "that one is done, and its lock file is still there: goes" "0 go" "$rc $(marker)"
+
+# take PERL-EXIT FILE: what take_lock says when perl exits so, or with 0 for the real one.
+take() { (perl_exit=$1; exec 9>&-; [ "$1" = 0 ] || perl() { return "$perl_exit"; }; take_lock "$2" 9 2>/dev/null && echo got || echo refused); }
+check "a lock file that cannot be opened, or a perl that fails, is never taken for the lock" "refused refused got" \
+  "$(take 0 "$TMP/no-such-dir/lock") $(take 2 "$RUST/switch.flock") $(take 0 "$RUST/switch.flock")"
 
 # Killed with what it started still at work, as a docker command is.
 world rust
