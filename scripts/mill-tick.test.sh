@@ -31,6 +31,15 @@ unset SKIFT_SOCKET SKIFT_CONFIG SKIFT_PROJECT
 mkdir -p "$ALMANAC_BUDGET_TRANSCRIPTS"
 : >"$MILL_SIDECAR"
 
+# npm, as far as the tick asks it: how many days it waits for a new version, for the HOME mill gets.
+cat >"$TMP/bin/npm" <<STUB
+#!/usr/bin/env bash
+[ "\$*" = "config get min-release-age" ] || { echo "npm: not a read the tick makes" >&2; exit 9; }
+echo "\$HOME" >"$TMP/npm-home"
+cat "$TMP/npm-wait"
+STUB
+chmod +x "$TMP/bin/npm"
+
 cat >"$R/scripts/budget-check" <<STUB
 #!/usr/bin/env bash
 echo "budget-check \$*" >>"$TMP/calls"
@@ -225,6 +234,7 @@ reset() {
   cp "$here/mill-tick" "$tick"
   : >"$TMP/calls"
   : >"$TMP/skift-calls"
+  echo 7 >"$TMP/npm-wait"
   echo '[]' >"$TMP/page1.json"
   echo '[]' >"$TMP/others.json"
   echo '[]' >"$TMP/marked.json"
@@ -308,10 +318,13 @@ stopped() { # stopped NAME REASON: --run is an error that started nothing, and i
   check "$1-starts-no-mill" "no" "$(there "$TMP/worker-argv")"
 }
 
-# The committed tiers.toml declares only sb fair game, takes no untrusted input, and parses.
+# The committed tiers.toml declares only sb fair game, takes untrusted input there only, and parses.
 check "committed-declares-only-sb-fair-game" "technicalpickles/sb" \
   "$(awk -F'"' '/^name = /{n=$2} /^[[:space:]]*fair_game/{print n}' "$repo_root/tiers.toml")"
-check "committed-declares-no-untrusted-input" "0" "$(grep -c '^[[:space:]]*untrusted_input' "$repo_root/tiers.toml" || true)"
+check "committed-takes-untrusted-input-in-sb-only" "technicalpickles/sb" \
+  "$(awk -F'"' '/^name = /{n=$2} /^[[:space:]]*untrusted_input/{print n}' "$repo_root/tiers.toml")"
+check "committed-npm-setting-is-the-wait-the-tick-wants" "min-release-age=$(sed -n 's/^WAIT_DAYS = //p' "$here/mill-tick")" \
+  "$(grep -v '^#' "$repo_root/mill/vm/npmrc")"
 reset
 alpha
 cp "$repo_root/tiers.toml" "$R/tiers.toml"
@@ -914,6 +927,28 @@ reset
 alpha
 touch "$TMP/mill-dry-run-fails"
 unfit "mill-would-refuse" "mill would not run it: mill: workflow dependency-alerts is not pushed"
+# The checkout can opt a repository in before the VM's npm waits for new versions.
+for said in null 6 0 "" -7 7.5; do
+  reset
+  alpha
+  echo "$said" >"$TMP/npm-wait"
+  unfit "npm-does-not-wait [$said]" "npm's min-release-age is '$said', and a finding needs 7 days or more"
+done
+reset
+alpha
+rm "$TMP/npm-wait"
+unfit "npm-does-not-say" "npm would not say how long it waits"
+reset
+alpha
+echo 14 >"$TMP/npm-wait"
+HOME=/ try --run --repo alpha
+check "npm-waits-longer" "0" "$rc"
+check "npm-is-asked-as-mills-agent" "$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')" "$(cat "$TMP/npm-home")"
+reset
+work 3 alpha p2 | marked
+echo null >"$TMP/npm-wait"
+try --run --repo alpha
+check "an-ordinary-node-needs-no-wait" "0" "$rc"
 for sidecar in "" relative.js "$TMP/nope.js"; do
   reset
   alpha

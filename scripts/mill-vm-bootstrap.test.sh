@@ -122,6 +122,12 @@ check "the store's unit doesn't name the tick's, which --verify would refuse" 0 
 check "a tick restarts the store just before it runs" "ExecStartPre=+/usr/bin/systemctl restart mill-store.service" \
   "$(grep -E '^Exec' "$unit" | grep -B1 '^ExecStart=' | head -n1)"
 
+# npm's wait for new versions: root's file, and node's own global npmrc is a link to it.
+check "installs npm's settings, root's, 0644" "yes" \
+  "$(grep -qxF "/etc/npmrc 644 $(base64 <"$here/../mill/vm/npmrc" | tr -d '\n')" "$TMP/last-args" && echo yes || echo no)"
+# shellcheck disable=SC2016 # the script's own text
+check "node reads them as its global settings" 1 "$(grep -cF 'ln -sfn /etc/npmrc "$dir/etc/npmrc"' "$TMP/scripts")"
+
 # --verify's root checks, run here against a stub systemctl: a tick that root started, and that
 # failed or still runs, starts nothing by itself. An enabled unit does.
 mkdir "$TMP/vm"
@@ -188,6 +194,44 @@ check "--verify: one is there for a project too" "workflows in mill's store FAIL
   "$(store_checks "$both"$'\ngated-quick-fix project:sb' f)"
 check "--verify: the store doesn't answer" "workflows in mill's store FAIL|no admin rights in Postgres ok|" "$(store_checks "" f)"
 check "--verify: mill may make roles" "workflows in mill's store ok|no admin rights in Postgres FAIL|" "$(store_checks "$both" t)"
+
+# --verify's checks as mill of npm's wait. The stub npm reads the test registry's own dates, waits as many
+# days as $TMP/npm-wait says, and minds the exclusion unless $TMP/npm-no-exclude is there.
+cat >"$TMP/vm/npm" <<STUB
+#!/usr/bin/env python3
+import calendar, json, sys, time, urllib.request
+from pathlib import Path
+TMP = Path("$TMP")
+STUB
+cat >>"$TMP/vm/npm" <<'STUB'
+args = sys.argv[2:]
+flags = dict(a.split("=", 1) for a in args if "=" in a)
+name, _, asked = next(a for a in args if not a.startswith("--")).partition("@")
+days = int((TMP / "npm-wait").read_text())
+if flags.get("--min-release-age-exclude") == name and not (TMP / "npm-no-exclude").exists():
+    days = 0
+at = json.load(urllib.request.urlopen(flags["--registry"] + name))["time"]
+age = lambda v: (time.time() - calendar.timegm(time.strptime(at[v], "%Y-%m-%dT%H:%M:%S.000Z"))) / 86400
+old = [v for v in sorted(at) if age(v) >= days and asked in ("", v)]
+if not old:
+    sys.exit("npm error code ETARGET\nnpm error notarget No matching version found")
+json.dump({"packages": {f"node_modules/{name}": {"version": old[-1]}}}, open("package-lock.json", "w"))
+STUB
+printf '#!/bin/sh\nshift\nexec "$@"\n' >"$TMP/vm/timeout"
+chmod +x "$TMP/vm/npm" "$TMP/vm/timeout"
+sed -n "/^# npm's wait, as the model meets it/,/^rm -rf \"\$registry\"/p" "$here/mill-vm-bootstrap" >"$TMP/wait-checks"
+# shellcheck disable=SC2016 # the inner script's own text
+wait_checks() {
+  echo "$1" >"$TMP/npm-wait"
+  PATH="$TMP/vm:$PATH" bash -c 'line() { printf "%s: %s\n" "$1" "$2"; }; . "$1"' _ "$TMP/wait-checks" 2>/dev/null | tr '\n' '|'
+}
+waits="npm waits 7 days for a new version" takes="npm takes a newer one it's told to"
+check "--verify: npm waits 7 days" "$waits: ok|$takes: ok|" "$(wait_checks 7)"
+check "--verify: npm doesn't wait" "$waits: FAIL want [1.0.0 ETARGET] got [1.0.1 1.0.1]|$takes: ok|" "$(wait_checks 0)"
+check "--verify: npm waits 5 days" "$waits: FAIL want [1.0.0 ETARGET] got [1.0.1 1.0.1]|$takes: ok|" "$(wait_checks 5)"
+check "--verify: npm waits 9 days" "$waits: FAIL want [1.0.0 ETARGET] got [ETARGET ETARGET]|$takes: ok|" "$(wait_checks 9)"
+touch "$TMP/npm-no-exclude"
+check "--verify: npm has no exception" "$waits: ok|$takes: FAIL want [1.0.1] got [ETARGET]|" "$(wait_checks 7)"
 
 # The VM's tailnet node and the opening for skift, on stubs, with the VM's paths moved under $TMP/root.
 root=$TMP/root
