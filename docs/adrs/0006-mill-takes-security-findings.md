@@ -2,7 +2,7 @@
 
 ## Status
 
-Decided 2026-12-26, except for one part. Taking findings in `sb` means accepting a known gap, and I haven't accepted it yet (`brined-almanac#157`). Nothing is turned on: no repository declares `untrusted_input`, so mill refuses every finding.
+Decided 2026-12-26. The same day I accepted the known gap for `sb`, and only for `sb`, on the condition that new package versions wait ([decision 1](#decision)). It isn't turned on yet: no repository declares `untrusted_input`, so mill refuses every finding. `brined-almanac#162` turns it on.
 
 This is the review [ADR 0004](0004-run-stock-mill-behind-a-tick.md) asks for before a second repository declares `untrusted_input`. The rest of 0004 stands.
 
@@ -12,13 +12,27 @@ I want almanac to file overdue security alerts into skift, and mill to pick them
 
 Most of mill's half exists. `scripts/mill-tick` can pick a finding, and [the `dependency-alerts` workflow](../workflows.md#mill) can fix one. The tick has never handed mill a finding. The workflow has had one supervised run, on a local copy of a repository, and has never opened a real pull request.
 
-The gap is in what mill's model can reach. It runs as the same Linux account as mill, with a shell and the network. A finding quotes text that strangers wrote, and that text could trick the model. The model can then read the run's GitHub token, which can push branches, open pull requests and merge them. It can also read the Claude login and mill's signing key. [The runbook](../runbooks/mill-runner.md#what-this-doesnt-protect-against) has the full list.
+The gap is in what mill's model can reach. It runs as the same Linux account as mill, with a shell and the network. If something it reads tricks it, it can use the run's GitHub token, which can push branches, open pull requests and merge them. It can also read the Claude login and mill's signing key. [The runbook](../runbooks/mill-runner.md#what-this-doesnt-protect-against) has the full list.
+
+What a finding run takes in from outside, and from whom:
+
+| What | Who controls it |
+|---|---|
+| The finding's alert number, age and link | GitHub |
+| Its severity, advisory id and fixed version | GitHub's advisory database, often from a maintainer's report |
+| Its package name | Whoever published the package |
+| Its manifest path | Me: it's a path in the repository |
+| Open comments on the node | People and agents with access to my skift |
+| npm's output: advisory titles, deprecation notices | Reporters and package maintainers |
+| Package code, which runs on install and in the tests, and any README or changelog the model opens | Package maintainers |
+
+A finding never carries an advisory's title or description. almanac drops them (`securityalerts/alerts.go`), so the finding itself is a small part of the risk. npm is the larger part, and package code doesn't have to trick the model: it runs as the account that can read the token. Ordinary mill work in `sb` already runs package code that way. What a finding adds is moving to newer versions, so the case to plan for is a hijacked release that's a few hours old.
 
 Threat model: "Mill's model today is containment, not an adversary, until it has more than one tenant", from [steading-ai/mill's `SECURITY.md`](https://github.com/steading-ai/mill/blob/main/SECURITY.md). It covers "a session that goes wrong (a mistake, a bad instruction, something it read and believed)". The same file says "The local backend doesn't isolate sessions from mill at all", and `local` is the backend mill uses here.
 
 ## Decision
 
-1. **`sb` goes first, once I accept the gap.** The gap is the one ADR 0004 names: a tricked model can use the run's GitHub token. `sb` is the only repository mill's GitHub App is installed on, so the token reaches nothing else. Its `josh-ok` ruleset keeps the App from merging a pull request into `main` until I approve that exact commit, and its `v*` tags are locked. `untrusted_input` in `tiers.toml` is how the yes gets recorded.
+1. **`sb` goes first. I accept the gap there, and new versions wait 7 days.** The gap is the one ADR 0004 names: a tricked model, or a bad package, can use the run's GitHub token. `sb` is the only repository mill's GitHub App is installed on, so the token reaches nothing else. Its `josh-ok` ruleset keeps the App from merging a pull request into `main` until I approve that exact commit, and its `v*` tags are locked. `untrusted_input` in `tiers.toml` is the switch, and this ADR is the reason for it. The wait matches [my Renovate policy](https://github.com/technicalpickles/renovate-config). npm enforces it with `min-release-age`, so it doesn't rest on the model. When the only version that fixes an alert is younger than that, the run may take that one version, and the pull request says so.
 2. **No second repository takes findings until the model's steps can't read the GitHub token.** `scripts/mill-vm-bootstrap --verify` has to prove it by trying as the account the model runs as.
 3. **That containment is built for mill, not for farmhand.** Fixing alerts is work for mill, so the boundary goes where the work is.
 4. **`scripts/mill-tick` carries findings until `mill work` can.** Its finding path stays until something else does the same job. This settles the first open decision in [the plan to shrink the wrapper](../design/2026-12-26-mill-alignment.md#decisions-only-josh-can-make), which recommended removing that path first.
@@ -26,12 +40,12 @@ Threat model: "Mill's model today is containment, not an adversary, until it has
 
 ## Consequences
 
-- Until I accept the gap, `sb`'s findings wait for the containment like every other repository's.
-- After I accept it, a tricked model in `sb` can push to any branch the rulesets leave open, open a pull request that lies, and merge one I have already approved once its checks pass. It can't merge a commit I haven't approved.
+- Once it's on, a tricked model in `sb` can push to any branch the rulesets leave open, open a pull request that lies, and merge one I have already approved once its checks pass. It can't merge a commit I haven't approved.
 - A token lasts an hour at most, but the token unit replaces it every 40 minutes while a run lasts. The model can read each new one.
 - Meeting decision 2 doesn't by itself meet [the worker contract](../workflows.md#the-worker-contract), which also asks for no network. Fixing a dependency needs a package registry, so the containment has to say which addresses the model may reach.
 - Findings in other repositories still need a person, or a session a person starts.
 - The tick keeps the code that picks findings, and moving to `mill work` deletes less of it at first.
+- The wait covers versions a run picks. `npm ci` still installs a young version that the lockfile already names. The wait is an npm setting, so another package manager needs its own before a repository that uses it takes findings.
 - Every fix waits for me. A slow review leaves the alert open.
 
 ## Options rejected
@@ -45,5 +59,6 @@ Threat model: "Mill's model today is containment, not an adversary, until it has
 
 - When `--verify` proves that the model's steps can't read the token. A second repository can then declare `untrusted_input`.
 - When `mill work` can keep a worker to findings and give them the `dependency-alerts` workflow. The tick's finding path can go then.
-- If I say no to the gap in `sb`, or `sb` loses its lock on `main`. Decision 1 falls, and `sb` waits for the containment.
+- If `sb` loses its lock on `main`, or mill's App is installed on a second repository. My yes in decision 1 assumed neither.
+- If almanac starts putting an advisory's title or description in a finding. My yes assumed it doesn't.
 - If mill's threat model changes.
