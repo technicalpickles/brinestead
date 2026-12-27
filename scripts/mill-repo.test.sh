@@ -217,13 +217,6 @@ api contents/.github/workflows/owner-approved.yml $'on:\n  workflow_run:\n    wo
 run
 check "a caller of a shared owner-approved workflow is ok" ok "$(status 'merge lock')"
 
-# sb's own copy, under the old name, until it moves.
-new
-sed -i.bak 's/owner-approved/josh-ok/g' "$CASE/api/$R/contents/.github/workflows/owner-approved.yml" \
-  "$CASE/api/$R/contents/.github/workflows/owner-approved-trigger.yml" "$CASE/api/$R/rules/branches/main"
-run
-check "the old name is still ok" 1 "$(line 'merge lock' | grep -c 'ok.*josh-ok, required by' || true)"
-
 # --- a failed, refused or partial read is unknown -----------------------------------------------------
 
 # Every line is either what it was with a whole read, or unknown. At least one is unknown because of it.

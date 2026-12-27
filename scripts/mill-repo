@@ -349,14 +349,14 @@ def admins_only(ruleset):
     return all(a.get("actor_type") == "RepositoryRole" and a.get("actor_id") == ADMIN_ROLE for a in actors)
 
 
-# The status that says the owner approved. sb still posts the old name: drop it once sb has moved (brined-almanac#176).
-OWNER_STATUSES = ("owner-approved", "josh-ok")
+# The status that says the owner approved.
+OWNER_STATUS = "owner-approved"
 
 
-def owner_status_problem(repo, status):
-    """Why nothing would post the status on a pull request, or None."""
+def owner_status_problem(repo):
+    """Why nothing would post OWNER_STATUS on a pull request, or None."""
     workflows = repo.workflows()
-    deciders = [w for w in workflows if status in w["text"] and re.search(r"statuses:\s*write", w["text"])]
+    deciders = [w for w in workflows if OWNER_STATUS in w["text"] and re.search(r"statuses:\s*write", w["text"])]
     for decider in deciders:
         on, sources = decider["on"], []
         if "workflow_run" in on:
@@ -371,8 +371,8 @@ def owner_status_problem(repo, status):
         if "auto_merge_enabled" in heard.get("pull_request", ()) and "pull_request_review" in heard:
             return None
     if not deciders:
-        return f"no workflow on the default branch posts {status}"
-    return f"the {status} workflow is not set off by both auto-merge and a review"
+        return f"no workflow on the default branch posts {OWNER_STATUS}"
+    return f"the {OWNER_STATUS} workflow is not set off by both auto-merge and a review"
 
 
 def lock(repo):
@@ -386,18 +386,17 @@ def lock(repo):
             problems.append(f"ruleset {ruleset['name']} lets more than admins bypass it")
         if rule.get("type") == "required_status_checks":
             for check in rule["parameters"]["required_status_checks"]:
-                status = check.get("context")
-                if status not in OWNER_STATUSES:
+                if check.get("context") != OWNER_STATUS:
                     continue
                 ruleset = repo.ruleset(rule["ruleset_id"])
                 if check.get("integration_id") != ACTIONS_APP:
-                    problems.append(f"ruleset {ruleset['name']} takes {status} from any source, not GitHub Actions")
+                    problems.append(f"ruleset {ruleset['name']} takes {OWNER_STATUS} from any source, not GitHub Actions")
                 elif not admins_only(ruleset):
                     problems.append(f"ruleset {ruleset['name']} lets more than admins bypass it")
-                elif problem := owner_status_problem(repo, status):
-                    problems.append(f"ruleset {ruleset['name']} requires {status}, but {problem}")
+                elif problem := owner_status_problem(repo):
+                    problems.append(f"ruleset {ruleset['name']} requires {OWNER_STATUS}, but {problem}")
                 else:
-                    return ok(f"{status}, required by ruleset {ruleset['name']}")
+                    return ok(f"{OWNER_STATUS}, required by ruleset {ruleset['name']}")
     if not problems:
         problems.append(f"no active ruleset locks {repo.branch()}")
         try:

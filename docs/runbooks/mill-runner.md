@@ -156,7 +156,7 @@ What the lines ask for, when one says `missing`:
 
 1. **A lock on the default branch,** one of these:
    - **Admins only.** A branch ruleset: restrict updates, bypass Repository admin.
-   - **`owner-approved`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `owner-approved`](#moving-to-owner-approved) says how to get there. `sb` uses it under its old name, `owner-approved`, as the ruleset `main-josh-ok`.
+   - **`owner-approved`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `owner-approved`](#moving-to-owner-approved) says how to get there. `sb` uses it, as the ruleset `main-owner-approved`.
 2. **If a release or a tag publishes or deploys:** a tag ruleset on `v*` that restricts creations, updates and deletions, bypass Repository admin, and the publishing environment limited to `v*` tags.
 3. **A `SECURITY.md`** that says who can merge, tag and publish, and what's left open.
 
@@ -170,7 +170,7 @@ The script and the workflow that runs it are here, [`owner-approved.mjs`](../../
 |---|---|
 | `.github/workflows/owner-approved-trigger.yml` | [`caller/owner-approved-trigger.yml`](../../.github/owner-approved/caller/owner-approved-trigger.yml), unchanged |
 | `.github/workflows/owner-approved.yml` | [`caller/owner-approved.yml`](../../.github/owner-approved/caller/owner-approved.yml), with `BRINESTEAD_COMMIT_SHA` replaced |
-| `.github/rulesets/main-owner-approved.json` | [`sb`'s `main-josh-ok.json`](https://github.com/technicalpickles/sb/blob/main/.github/rulesets/main-josh-ok.json), with `josh-ok` changed to `owner-approved` in the name and the status, and that repository's check names |
+| `.github/rulesets/main-owner-approved.json` | [`sb`'s](https://github.com/technicalpickles/sb/blob/main/.github/rulesets/main-owner-approved.json), with that repository's check names |
 
 It trusts the account that owns the repository, so it only works for one a person owns, not an organization's. Agents and tokens that act as that account count as the owner. It also needs the App to have checks and statuses read-only and no Workflows permission, which is how [the App is set up](#making-the-app-again).
 
@@ -198,7 +198,7 @@ gh api repos/technicalpickles/brinestead/compare/<sha>...main --jq .status   # a
 | [Script missing](https://github.com/technicalpickles/brinestead/actions/runs/52145929481) | The fetch got a 404, and an earlier `success` became `pending`. |
 | [Caller pins a branch](https://github.com/technicalpickles/brinestead/actions/runs/52146099219) | Refused, and an earlier `success` became `pending`. |
 
-Not tried: a call from another repository or from a private one, a run started by `workflow_run`, a `success` posted through the shared workflow, and a ruleset counting one. Moving `sb` over tries all but the private one.
+Later that day `sb` moved over, which showed the rest: a call from another repository, a run started by `workflow_run`, a `success`, and a ruleset counting it. Its [run](https://github.com/technicalpickles/sb/actions/workflows/owner-approved.yml) lists brinestead at the pinned commit in `gh api repos/technicalpickles/sb/actions/runs/<id> --jq .referenced_workflows`. Not tried: a private repository.
 
 A second lock, admins only, stays on until `owner-approved` is proven. One test can't run before the swap: nothing auto-merges while that lock is on. So the swap turns it off, runs that test, and turns it back on if it fails. If the repository already has an admins-only lock, set `old` to its id. If not, make a temporary one:
 
@@ -218,7 +218,7 @@ JSON
 gh api "repos/$repo/rulesets/$old" --jq '"\(.id) \(.name) \(.enforcement)"'
 ```
 
-`sb` made this move with its own copy of the script. `main-josh-ok` is its lock now, and its old one, `main-merge`, is deleted (checked 2026-12-27). For another repository, change `repo` and the `mill-token@sb` unit in what follows.
+These are the commands `sb` used. For another repository, change `repo` and the `mill-token@sb` unit in what follows.
 
 Merge the files next, with the bypass, because GitHub only runs `owner-approved.yml` from the default branch. Then run these on the Mac, in one bash shell, from a clean checkout of `sb`'s `main`, with no tick running.
 
@@ -312,28 +312,9 @@ gh pr close $theirs -R "$repo" --delete-branch
 
 Once 16 passes too, delete the old lock with `gh api -X DELETE "repos/$repo/rulesets/$old"`.
 
-#### Moving `sb` to `owner-approved`
+#### Left over on `sb`
 
-Not done, and it needs my go, because it changes what guards `sb`'s `main`. The new lock goes in beside the old one, so going back means switching `main-josh-ok` on again.
-
-1. Make the temporary admins-only lock above first, so `main` is never guarded only by a lock that hasn't been tested.
-2. In `sb`, a pull request that adds the three files in the table above, with the caller pinned to a commit on brinestead's `main`. Leave everything named `josh-ok` in place. Merge it with the bypass.
-3. Do the set up above, which makes `main-owner-approved`. Then switch `main-josh-ok` off, or it would ask for its own status too:
-
-   ```bash
-   was=$(gh api "repos/$repo/rulesets" --jq '.[] | select(.name == "main-josh-ok") | .id')
-   gh api -X PUT "repos/$repo/rulesets/$was" -f enforcement=disabled --jq '"\(.name) \(.enforcement)"'
-   ```
-
-4. Run tests 1 to 13, do the swap, 14 and 15, and clean up.
-5. Check that the shared one answered. Its run lists brinestead at the pinned commit in `gh api repos/technicalpickles/sb/actions/runs/<id> --jq .referenced_workflows`, and `gh api repos/technicalpickles/sb/commits/<sha>/statuses --jq '.[] | select(.context == "owner-approved") | .avatar_url'` has `/in/15368`.
-6. A second pull request removes the old one:
-   - `git rm -r .github/josh-ok .github/workflows/josh-ok.yml .github/workflows/josh-ok-trigger.yml .github/rulesets/main-josh-ok.json`
-   - rename `test/josh-ok.test.ts` to `test/owner-approved.test.ts`, keep only the `the repository around it` tests, under the new name, and drop the import of `run` and the helpers
-   - in `SECURITY.md` and `CLAUDE.md`, change the name, and replace "The script in `.github/josh-ok/` doesn't need it, but only counts once it's merged." with "The script is in brinestead, at the commit `owner-approved.yml` pins, so changing which one runs is a change to that file."
-7. After the next release goes through (test 16), delete the temporary lock and `main-josh-ok`. Then, here, drop the old name from `scripts/mill-repo` and link the table above to `sb`'s `main-owner-approved.json`.
-
-If the new lock fails a test, go back: switch `main-josh-ok` on with `-f enforcement=active`, switch `main-owner-approved` off, and then the temporary lock.
+`sb` moved from its own copy, `josh-ok`, to `owner-approved` on 2026-12-27 ([53](https://github.com/technicalpickles/sb/pull/53), then [57](https://github.com/technicalpickles/sb/pull/57)). Tests 1 to 15 passed. Test 16 waits for its next release. Once that goes through, delete the two rulesets that are switched off, `main-admins-only` and `main-josh-ok`.
 
 ### Making the App again
 
