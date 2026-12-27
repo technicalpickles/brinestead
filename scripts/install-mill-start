@@ -1,32 +1,35 @@
 #!/usr/bin/env bash
-# Installs the LaunchAgent that runs scripts/mill-start <repo> every 30 minutes. There is one agent, so
-# installing it for another repository replaces it. --print renders the plist to stdout and changes
-# nothing.
+# Installs the LaunchAgent that runs scripts/mill-start <repo>... every 30 minutes. There is one agent,
+# so the repositories given are all it serves: installing again replaces them. --print renders the
+# plist to stdout and changes nothing. --list prints the repositories the installed agent serves, one a
+# line, from its plist.
 set -euo pipefail
 
 label=com.technicalpickles.brined-almanac.mill-start
-usage="Usage: scripts/install-mill-start [--print] <repo>"
+usage="Usage: scripts/install-mill-start [--print] <repo>... | --list"
 print_only=0
-repo=''
+list_only=0
+repos=()
 
 for arg in "$@"; do
   case $arg in
     --print) print_only=1 ;;
+    --list) list_only=1 ;;
     -h | --help)
       echo "$usage"
       exit 0
       ;;
     *)
       # mill-start has the last word on the name. This keeps the plist well formed.
-      [[ -z $repo && $arg =~ ^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_-]+)*$ ]] || {
+      [[ " ${repos[*]-} " != *" $arg "* && $arg =~ ^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_-]+)*$ ]] || {
         echo "install-mill-start: unexpected argument $arg" >&2
         exit 2
       }
-      repo=$arg
+      repos+=("$arg")
       ;;
   esac
 done
-[[ -n $repo ]] || {
+((list_only ? ${#repos[@]} == 0 && !print_only : ${#repos[@]} > 0)) || {
   echo "$usage" >&2
   exit 2
 }
@@ -39,6 +42,14 @@ state=${BRINED_ALMANAC_STATE:-$HOME/.local/share/brined-almanac}
 plist_dir=$HOME/Library/LaunchAgents
 plist=$plist_dir/$label.plist
 log=$state/mill-start.log
+
+if ((list_only)); then
+  [[ -f $plist ]] || {
+    echo "install-mill-start: not installed: no $plist" >&2
+    exit 1
+  }
+  exec python3 -c 'import plistlib, sys; print(*plistlib.load(open(sys.argv[1], "rb"))["ProgramArguments"][1:], sep="\n")' "$plist"
+fi
 
 for value in "$checkout" "$HOME" "$state"; do
   case $value in
@@ -65,7 +76,7 @@ render() {
   <key>ProgramArguments</key>
   <array>
     <string>$checkout/scripts/mill-start</string>
-    <string>$repo</string>
+$(printf '    <string>%s</string>\n' "${repos[@]}")
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -112,4 +123,4 @@ launchctl bootstrap "$domain" "$plist" || {
   echo "install-mill-start: the agent is NOT loaded. Load it by hand with: launchctl bootstrap $domain $plist" >&2
   exit 1
 }
-echo "install-mill-start: loaded $label for $repo, first tick in 30 minutes (log $log)"
+echo "install-mill-start: loaded $label for ${repos[*]}, first tick in 30 minutes (log $log)"
