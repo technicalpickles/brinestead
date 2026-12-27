@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Audit the npm lockfiles before and after the run's commits, and write what
+# Audit the npm and Cargo lockfiles before and after the run's commits, and write what
 # is still vulnerable to .git/dependency-audit.md for the person at the gate.
 #
 #   exit 0  every lockfile was audited, and the change added nothing vulnerable
 #   exit 1  the change added an advisory or a vulnerable copy, or npm ci in a
 #           clean copy refuses a lockfile or doesn't install exactly the
-#           packages it names; stderr is the next prompt
+#           packages it names, or Cargo resolves the manifests to another
+#           Cargo.lock; stderr is the next prompt
 #   exit 3  something could not be audited, and the report says what
 #
 # The node is out of a check's reach, so this cannot say which alerts were
 # fixed. It says what npm audit finds, once npm ci has shown that npm installs
-# what the lockfile says. What was there before and still is only gets
+# what the lockfile says, and what osv-scanner finds, once Cargo has resolved
+# the manifests to the same Cargo.lock. What was there before and still is only gets
 # reported, because some alerts can't be fixed yet.
 #
 # The base comes from origin/HEAD, which a session with a shell can move. So
@@ -36,6 +38,10 @@ not_checked() {
 
 base=$(git merge-base HEAD origin/HEAD 2>/dev/null) || not_checked "no base commit to compare with"
 [[ $base != "$(git rev-parse HEAD)" ]] || not_checked "the base commit $base is also the change"
+# In the mill-runner VM, Cargo and osv-scanner are root's. They're off the PATH there, so that a session which
+# installs a repository's own Rust toolchain gets that one.
+audit_tools=/usr/local/lib/mill-audit
+[[ ! -d $audit_tools ]] || export PATH=$audit_tools:$PATH
 { npm --version && node --version; } >/dev/null 2>&1 || not_checked "npm does not run here"
 
 exec node "$here/audit-lockfiles.cjs" "$base" "$report"

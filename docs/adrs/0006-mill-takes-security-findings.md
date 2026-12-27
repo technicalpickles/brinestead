@@ -2,7 +2,7 @@
 
 ## Status
 
-Decided 2026-12-26. The same day I accepted the known gap for `sb`, and only for `sb`, on the condition that new package versions wait ([decision 1](#decision)). It isn't turned on yet: no repository declares `untrusted_input`, so mill refuses every finding. `brined-almanac#162` turns it on.
+Decided 2026-12-26. The same day I accepted the known gap for `sb`, and only for `sb`, on the condition that new package versions wait ([decision 1](#decision)). `brined-almanac#162` turns it on: `sb` declares `untrusted_input`, and `scripts/mill-tick` takes a finding only where npm has the wait, which `scripts/mill-vm-bootstrap` sets.
 
 This is the review [ADR 0004](0004-run-stock-mill-behind-a-tick.md) asks for before a second repository declares `untrusted_input`. The rest of 0004 stands.
 
