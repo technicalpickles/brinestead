@@ -3,6 +3,9 @@
 #
 # A unit that runs mill names this one in BindsTo= and After=. systemd then starts this first, stops
 # mill if the token can't be kept fresh, and stops this, token and all, once nothing needs it.
+#
+# One repository at a time: the script fails while another repository's token or tick is up, so
+# systemd starts no tick for it.
 [Unit]
 Description=GitHub App token for mill on %i
 StopWhenUnneeded=yes
@@ -23,7 +26,7 @@ Group=mill
 UMask=0027
 RuntimeDirectory=mill-token/%i
 RuntimeDirectoryMode=0750
-# op's files and bash's temporary ones, out of mill's reach.
+# op's files, bash's temporary ones and the lock that every instance shares, out of mill's reach.
 StateDirectory=mill-token
 StateDirectoryMode=0700
 Environment=HOME=/var/lib/mill-token TMPDIR=/var/lib/mill-token
