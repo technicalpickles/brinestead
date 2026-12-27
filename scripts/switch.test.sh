@@ -198,7 +198,7 @@ refused "rust's build was never noted" "has no almanac container and no build no
 sed -n "s/.*with: \(echo .*\)<tag>\( >.*\)/\1abc1234\2/p" "$TMP/err" >"$TMP/name-one"
 bash "$TMP/name-one"
 run_switch --to rust --apply
-check "rust's build, named as it says: the way back works" "0 rust 1" "$rc $(marker) $(called '^deploy --keep-puller --rollback abc1234')"
+check "rust's build, named as it says: the way back works" "0 rust 1" "$rc $(marker) $(called '^deploy --rust --keep-puller --rollback abc1234')"
 world go; echo e6ad9e3ee15d >"$RUST/build-rust"
 refused "rust's noted build is a bare id" "Remove its container if it has one, with docker rm -f brined-almanac-prod-almanac-1, and name one" rust
 world rust; touch "$W/go.noimage"
@@ -229,7 +229,7 @@ run_switch --to rust --apply
 check "rust to rust: nothing to do" "0 0 1" "$rc $(changed) $(said 'nothing to do')"
 
 for to in go rust; do
-  from=rust deployed='--keep-puller --rollback abc1234'
+  from=rust deployed='--rust --keep-puller --rollback abc1234'
   if [ $to = go ]; then deployed='--go --rollback def5678'; else from=go; fi
   world $from
   run_switch --to $to --apply

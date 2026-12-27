@@ -42,7 +42,7 @@ description = "Build the Go port's image, check it and see its /healthz answer: 
 run = "scripts/image-smoke --go"
 
 [tasks.deploy]
-description = "Build both images and start or update the prod stack; --db-only for the first deploy, --go for the Go port's stack"
+description = "Build and start or update the Go prod stack; --rust for the Rust one, --db-only for a first deploy"
 run = "scripts/deploy"
 
 [tasks.switch]

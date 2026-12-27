@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Build both images and start or update the prod stack. --db-only starts just
-# Postgres (the first deploy, before the secrets exist in 1Password).
+# Build and start or update a prod stack. --db-only starts just Postgres (the first deploy, before
+# the secrets exist in 1Password).
 #
-# --go does the same for the Go port's stack, compose.go.prod.yaml: one image, brined-almanac-go,
+# The Go stack is the default, and --go names it: compose.go.prod.yaml, one image, brined-almanac-go,
 # and a state dir of its own, BRINED_ALMANAC_GO_STATE. It reads what the Rust stack's puller and
 # host-state collector write under BRINED_ALMANAC_STATE, and runs neither.
+#
+# --rust does the same for the Rust stack, compose.prod.yaml, which has two images.
 #
 # The images are built under :SHA only. The stack comes up on :SHA, and brined-almanac:prod and
 # brined-almanac-puller:prod move to it only after `up --wait`, /healthz and sync-check pass, so a
@@ -18,7 +20,7 @@
 #   BRINED_ALMANAC_COMPOSE_FILE     its compose file, such as compose.throwaway.yaml
 #   BRINED_ALMANAC_PORT             the loopback port its almanac listens on
 #   BRINED_ALMANAC_STATE            its state dir, an absolute path outside prod's
-# With --go there is no port to set, and the state dir is BRINED_ALMANAC_GO_STATE.
+# The Go stack has no port to set, and its state dir is BRINED_ALMANAC_GO_STATE.
 # It calls neither av nor op, tags its images <project>-<sha>, never moves :prod, and skips the
 # host-state collector and its LaunchAgent.
 #
@@ -29,7 +31,7 @@ set -euo pipefail
 
 # shellcheck source=scripts/stacks.sh
 source "$(dirname "${BASH_SOURCE[0]}")/stacks.sh"
-stack=rust
+stack=go
 db_only=0
 allow_pending=0
 keep_puller=0
@@ -40,6 +42,7 @@ args=("$@")
 while [[ $# -gt 0 ]]; do
   case $1 in
     --go) stack=go ;;
+    --rust) stack=rust ;;
     --db-only) db_only=1 ;;
     --allow-pending) allow_pending=1 ;;
     --keep-puller) keep_puller=1 ;;
@@ -52,8 +55,8 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h | --help)
-      echo "Usage: scripts/deploy [--go] [--db-only] [--allow-pending] [--tag SHA]"
-      echo "       scripts/deploy [--go] --rollback SHA [--allow-pending] [--keep-puller]"
+      echo "Usage: scripts/deploy [--go|--rust] [--db-only] [--allow-pending] [--tag SHA]"
+      echo "       scripts/deploy [--go|--rust] --rollback SHA [--allow-pending] [--keep-puller]"
       exit 0
       ;;
     *)
@@ -69,7 +72,7 @@ runbook=$stack_runbook
 tag_pattern='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
 if [[ -n $rollback ]]; then
   if ((db_only)) || [[ -n $tag ]]; then
-    echo "deploy: --rollback takes no option but --allow-pending, --keep-puller and --go" >&2
+    echo "deploy: --rollback takes no option but --allow-pending, --keep-puller, --go and --rust" >&2
     exit 2
   fi
   if [[ ! $rollback =~ $tag_pattern || $rollback == prod ]]; then
@@ -431,7 +434,7 @@ SQL
     # failed restore or a new volume, and a live daemon on an empty one files everything again.
     # --db-only starts no daemon, and :prod says nothing about a throwaway.
     if ((!throwaway && !db_only && !allow_pending)) && docker image inspect --format '{{.Id}}' "$stack_image:prod" >/dev/null 2>&1; then
-      echo "deploy: $target's store is empty, though $stack_image:prod exists, so it was deployed before. Load a dump first with scripts/restore lost-volume${stack_flag:+ $stack_flag} --lost-at <time> <dump>, or pass --allow-pending to start on an empty store, which files every current finding again when live" >&2
+      echo "deploy: $target's store is empty, though $stack_image:prod exists, so it was deployed before. Load a dump first with scripts/restore lost-volume $stack_flag --lost-at <time> <dump>, or pass --allow-pending to start on an empty store, which files every current finding again when live" >&2
       exit 1
     fi
     pending=0
@@ -517,7 +520,7 @@ up_then_promote() {
     back="Fix forward"
   else
     stays="the earlier build"
-    back="Fix forward, or run scripts/deploy${stack_flag:+ $stack_flag} --rollback ${earlier:-<earlier sha, from docker images $stack_image>}"
+    back="Fix forward, or run scripts/deploy $stack_flag --rollback ${earlier:-<earlier sha, from docker images $stack_image>}"
   fi
   save_daemon_logs
   # The build takes minutes, and prod.env or the other almanac can change meanwhile. up reads prod.env
@@ -604,7 +607,7 @@ if ((db_only)); then
   BRINED_ALMANAC_GITHUB_TOKEN=unused BRINED_ALMANAC_GITHUB_ALERTS_TOKEN=unused BRINED_ALMANAC_PULLER_KEY=unused BRINED_ALMANAC_TIERS_SHA256=unused \
     BRINED_ALMANAC_TASKCHAMPION_CLIENT_ID=unused BRINED_ALMANAC_TASKCHAMPION_ENCRYPTION_SECRET=unused BRINED_ALMANAC_BUGSINK_DSN=unused BRINED_ALMANAC_BUGSINK_API_TOKEN=unused \
     docker compose "${compose_args[@]}" up -d --wait db
-  echo "deploy: db is up; run mise run deploy${stack_flag:+ -- $stack_flag} for the rest"
+  echo "deploy: db is up; run mise run deploy -- $stack_flag for the rest"
   exit 0
 fi
 

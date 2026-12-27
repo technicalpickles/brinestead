@@ -6,7 +6,7 @@ select_stack() {
   case $1 in
     rust)
       # What a printed command needs to name this stack.
-      stack_flag=''
+      stack_flag=--rust
       stack_runbook=docs/runbooks/prod-on-the-mac.md
       stack_project=brined-almanac-prod
       stack_file=compose.prod.yaml

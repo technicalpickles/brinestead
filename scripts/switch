@@ -641,8 +641,8 @@ if ((throwaway)); then
   [[ $to != rust ]] || export BRINED_ALMANAC_PORT=$rust_port
 fi
 # Go has no puller. Rust's ran all along, and its image may be newer than this build, or gone.
-if [[ $to == go ]]; then flag=--go; else flag=--keep-puller; fi
-scripts/deploy "$flag" --rollback "$to_tag" ||
+if [[ $to == go ]]; then flags=(--go); else flags=(--rust --keep-puller); fi
+scripts/deploy "${flags[@]}" --rollback "$to_tag" ||
   die "the state is on $to, but its almanac did not come up, so nothing files. Fix what deploy said and run this again, or go back with scripts/switch --to $from --apply"
 [[ -n $(running "$to") ]] || die "deploy finished, but no $to almanac is running"
 

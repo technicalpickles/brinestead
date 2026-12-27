@@ -9,7 +9,7 @@ The stack is the compose project `brined-almanac-go-prod`, defined in
 
 | | Rust | Go |
 | --- | --- | --- |
-| Deploy | `mise run deploy` | `mise run deploy -- --go` |
+| Deploy | `mise run deploy -- --rust` | `mise run deploy` |
 | State dir | `BRINED_ALMANAC_STATE`, or `~/.local/share/brined-almanac` | `BRINED_ALMANAC_GO_STATE`, or `~/.local/share/brined-almanac-go` |
 | Database and role | `almanac` | `brined_almanac_go` |
 | Image | `brined-almanac`, `brined-almanac-puller` | `brined-almanac-go` |
@@ -59,8 +59,11 @@ through a symlink. Deploy and restore refuse that.
 ## Deploy
 
 ```sh
-mise run deploy -- --go
+mise run deploy
 ```
+
+This stack is the default. `-- --go` names it too, as the commands that the
+scripts print do.
 
 It takes the same steps as [a Rust deploy](prod-on-the-mac.md#every-deploy):
 clean tree, state dir, `tiers.toml`, pending events, build, `up --wait`,
@@ -142,7 +145,7 @@ back.
 
 ```sh
 docker images brined-almanac-go
-mise run deploy -- --go --rollback <older sha>
+mise run deploy -- --rollback <older sha>
 ```
 
 A failed deploy leaves `brined-almanac-go:prod` where it was, though the
@@ -288,7 +291,7 @@ It carries back what Go filed, so Rust can close it and doesn't file it again.
 Rust's `almanac` comes back on the build it had. The puller, which ran all along,
 stays on the build it has now.
 
-Then delete the two lines from `$GO_STATE/prod.env`, and `mise run deploy -- --go`
+Then delete the two lines from `$GO_STATE/prod.env`, and `mise run deploy`
 brings the read-only dry run back if you want it.
 
 If it says there is no build noted for Rust, or that the noted one has no tag of
@@ -329,7 +332,7 @@ copies nothing.
 - **A workflow tripped.** Its events wait until the trip clears. Find it in the
   `tripped` table, and fix that first.
 - **The live side can't start at all**, so it can't finish. Put a build that
-  starts back with `deploy --rollback`, let it drain, then switch.
+  starts back with `deploy --rollback`, and `--rust` if it's Rust's, let it drain, then switch.
 
 Don't delete the rows to get past this. They are findings that `seen` already
 holds, so nothing would file them again. There is no option to skip the wait
@@ -371,7 +374,7 @@ mise run go:prod -- exec -T db dropdb -U brined_almanac_go brined_almanac_go_bef
 
 ### While Go is live
 
-- **A plain `mise run deploy` refuses.** Its store doesn't know what Go filed.
+- **`mise run deploy -- --rust` refuses.** Its store doesn't know what Go filed.
   `--db-only` still works.
 - **Leave the Rust puller running.** Go reads what it writes, and
   `stack-health` still checks it. Rust's `db` and `backup` can stay up too.

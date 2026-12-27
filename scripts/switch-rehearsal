@@ -238,7 +238,7 @@ deploy_side() {
   local side=$1
   if [[ $side == rust ]]; then
     env BRINED_ALMANAC_COMPOSE_PROJECT="$rust" BRINED_ALMANAC_COMPOSE_FILE="$work/rust.yaml" BRINED_ALMANAC_PORT="$rust_port" \
-      scripts/deploy --rollback "$rust-old" >"$work/deploy.out" 2>&1
+      scripts/deploy --rust --rollback "$rust-old" >"$work/deploy.out" 2>&1
   else
     env BRINED_ALMANAC_COMPOSE_PROJECT="$go" BRINED_ALMANAC_COMPOSE_FILE="$work/go.yaml" \
       scripts/deploy --go --rollback "$go-old" >"$work/deploy.out" 2>&1

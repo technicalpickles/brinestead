@@ -187,7 +187,7 @@ check "lost-volume good: psql runs with ON_ERROR_STOP" "3" "$(called 'psql -U al
 check "lost-volume good: pinned copy matches the dump" "0" "$(cmp -s "$GOOD" "$STATE/backups/pinned-almanac-2026-12-01.sql"; echo $?)"
 check "lost-volume good: psql's result tables are not shown" "0" "$(said RESULT-TABLE out)"
 check "lost-volume good: says ok and prints mise run deploy as the next command" "1 1 1" \
-  "$(said '^restore: ok' out) $(said '^  mise run deploy$' out) $(said 'mise run deploy -- --allow-pending' out)"
+  "$(said '^restore: ok' out) $(said '^  mise run deploy -- --rust$' out) $(said 'mise run deploy -- --rust --allow-pending' out)"
 check "lost-volume good: the ok line names the prod compose file and project" "1 0" \
   "$(said '^restore: ok, .* compose.prod.yaml, project brined-almanac-prod' out) $(said 'not the prod stack' err)"
 check "lost-volume good: prints an orphan query per tracker" "1 1 1" \
@@ -240,7 +240,7 @@ unset STOP_FAIL
 export DB_ID=''
 lost "$GOOD"
 check "db not running: refused after the stop, nothing dropped" "1 1 0" "$rc $(called 'stop almanac backup') $(called dropdb)"
-check "db not running: names mise run deploy -- --db-only" "1" "$(said 'mise run deploy -- --db-only' err)"
+check "db not running: names mise run deploy -- --rust --db-only" "1" "$(said 'mise run deploy -- --rust --db-only' err)"
 unset DB_ID
 
 # psql-error: non-zero exit, psql's stderr kept, no setval, no success.
@@ -291,7 +291,7 @@ run_restore bad-migration --want-migration 5 --rollback abc1234 "$GOOD"
 check "migration past want: STOP" "1 1 0" "$rc $(said 'STOP: the store is at migration 6, past 5' err) $(said '^restore: ok' out)"
 export MIG=5
 run_restore bad-migration --want-migration 5 --rollback abc1234 "$GOOD"
-check "migration at want: ok, prints the rollback" "0 1" "$rc $(said '^  mise run deploy -- --rollback abc1234 --allow-pending$' out)"
+check "migration at want: ok, prints the rollback" "0 1" "$rc $(said '^  mise run deploy -- --rust --rollback abc1234 --allow-pending$' out)"
 unset MIG
 
 # A pinned dump is used as is, not pinned again.

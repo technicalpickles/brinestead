@@ -6,6 +6,11 @@ The design and its reasons are in
 its own, covered in [go-prod.md](go-prod.md). It reads what this stack's
 `puller` writes.
 
+`mise run deploy` alone deploys the Go stack. This one needs `-- --rust`, and that
+refuses while Go is the side that files. Then a new token or `tiers.toml` reaches
+Go with the plain one, and the puller has
+[its own command](go-prod.md#while-go-is-live).
+
 The stack is the compose project `brined-almanac-prod`, defined in
 `compose.prod.yaml`, with four services:
 
@@ -39,7 +44,7 @@ unsandboxed.
 
 ## Gotchas for hand-typed compose commands
 
-`mise run deploy` and `mise run prod` handle both traps. Read this section
+`mise run deploy -- --rust` and `mise run prod` handle both traps. Read this section
 before you type a `docker compose` command yourself.
 
 1. In a mise-activated shell, `COMPOSE_PROJECT_NAME` is set to the dev project
@@ -58,7 +63,7 @@ before you type a `docker compose` command yourself.
    ```
 
    Never do this with `up`: it creates containers that hold the unused
-   values. `up` goes through `mise run deploy` only.
+   values. `up` goes through `mise run deploy -- --rust` only.
 
 Every hand-typed `docker compose` command in this runbook carries that prefix.
 
@@ -123,7 +128,7 @@ The item and field names above must match it.
 The vault also holds one document that is not a secret: `tiers.toml`, the
 tier declarations for private repositories that nothing public names
 (created 2026-11-08). Its working copy is the gitignored `local/tiers.toml`.
-Every `mise run deploy` fetches it with `op document get` into
+Every `mise run deploy -- --rust` fetches it with `op document get` into
 `$STATE/tiers.toml` (mode 600), and compose mounts that file read-only into the
 almanac container, where `LOCAL_TIERS` points at it. The daemon refuses to start
 if the file is missing or does not parse. Deploy also passes the file's SHA-256
@@ -133,7 +138,7 @@ root save it and redeploy:
 
 ```sh
 op document edit tiers.toml local/tiers.toml --vault brined-almanac
-mise run deploy
+mise run deploy -- --rust
 ```
 
 On a fresh checkout, restore the working copy first:
@@ -297,7 +302,7 @@ start, and a restore into a migrated database fails on existing tables.
 1. Build the images and start only the database:
 
    ```sh
-   mise run deploy --db-only
+   mise run deploy -- --rust --db-only
    ```
 
 2. Make sure the interim database is running, then copy its store into prod's
@@ -331,7 +336,7 @@ start, and a restore into a migrated database fails on existing tables.
 4. Deploy the whole stack:
 
    ```sh
-   mise run deploy
+   mise run deploy -- --rust
    ```
 
    The puller pulls every session from the start, so the deploy waits several
@@ -423,12 +428,12 @@ docker rm -f ba-preview-db && docker network rm ba-preview && rm "$STATE/preview
 
 ## Every deploy
 
-1. Commit your change. `mise run deploy` refuses a dirty tree and warns when
+1. Commit your change. `mise run deploy -- --rust` refuses a dirty tree and warns when
    the branch is not `main`.
 2. Run:
 
    ```sh
-   mise run deploy
+   mise run deploy -- --rust
    ```
 
 `scripts/deploy` finds the repo from its own path, so it runs from any directory.
@@ -453,7 +458,7 @@ fails, because nothing was decrypted. With skift, it reads one page of nodes,
 so a wrong address, or a container whose traffic doesn't reach skift as the
 Mac's tailnet node, fails the deploy the same way. The stack stays up on the
 new build when it fails. Each of these failures prints the
-`scripts/deploy --rollback <sha>` that returns to the build `prod` points at.
+`scripts/deploy --rust --rollback <sha>` that returns to the build `prod` points at.
 Last, the task prints `ps`.
 
 To run a verb against prod's store with prod's token:
@@ -467,7 +472,7 @@ The `--` hands the verb and its arguments to `brined-almanac` in the running
 `almanac` container. Argument pass-through is not yet confirmed. If a flag does
 not arrive, run the `exec` by hand with `env -u COMPOSE_PROJECT_NAME BRINED_ALMANAC_GITHUB_TOKEN=unused BRINED_ALMANAC_GITHUB_ALERTS_TOKEN=unused BRINED_ALMANAC_PULLER_KEY=unused BRINED_ALMANAC_TIERS_SHA256=unused BRINED_ALMANAC_TASKCHAMPION_CLIENT_ID=unused BRINED_ALMANAC_TASKCHAMPION_ENCRYPTION_SECRET=unused BRINED_ALMANAC_BUGSINK_DSN=unused BRINED_ALMANAC_BUGSINK_API_TOKEN=unused docker compose -f compose.prod.yaml exec almanac brined-almanac <verb>`.
 
-To change `prod.env`, edit it and run `mise run deploy`.
+To change `prod.env`, edit it and run `mise run deploy -- --rust`.
 
 ## Switching tasks to skift
 
@@ -481,7 +486,7 @@ rerunning the import duplicates whole projects. So stop filing first:
 2. `task sync` on the Mac, so the export has everything the almanac filed.
 3. Run the import with `--apply`.
 4. In `prod.env`, replace `TASKCHAMPION_SYNC_URL` with `SKIFT_ADDRESS`.
-5. `mise run deploy`. Its `sync-check` reads from skift as the container sees
+5. `mise run deploy -- --rust`. Its `sync-check` reads from skift as the container sees
    it, so a reachability or identity problem stops here.
 6. Watch the first scan. Tasks the import brought across carry their
    `almanac-key:` labels, so it should file nothing new.
@@ -516,7 +521,7 @@ Every deploy tags the images with the commit SHA, so an older build is already
 on the Mac. Find the SHA with `docker images brined-almanac`, then run:
 
 ```sh
-mise run deploy -- --rollback <older sha>
+mise run deploy -- --rust --rollback <older sha>
 ```
 
 It checks `prod.env` as a deploy does, refuses if either image for that SHA is
@@ -530,7 +535,7 @@ Pass `--allow-pending` when you know the older binary reads those events, for
 example after [Restore a dump](#restore-a-dump):
 
 ```sh
-mise run deploy -- --rollback <older sha> --allow-pending
+mise run deploy -- --rust --rollback <older sha> --allow-pending
 ```
 
 A rollback to a build that predates `sync-check` fails at that step and
@@ -571,7 +576,7 @@ its run ids again at `run-1`, and a restored one starts again where the dump
 left off. Either way the trackers already hold some of those keys, so a new
 finding that gets one files nothing.
 
-Do not run plain `mise run deploy` (without `--rollback`) to roll back. It rebuilds from the current commit
+Do not run plain `mise run deploy -- --rust` (without `--rollback`) to roll back. It rebuilds from the current commit
 and moves `prod` back.
 
 ## Deploy to a throwaway project
@@ -617,14 +622,14 @@ change that list in `scripts/deploy` too.
 ## Rotation
 
 - **GitHub token.** Edit the `token` field of `github-token` in
-  1Password. Run `mise run deploy`.
+  1Password. Run `mise run deploy -- --rust`.
 - **GitHub alerts token.** Edit the `token` field of `github-alerts-token` in
-  1Password, then check it as in the setup step. Run `mise run deploy`.
+  1Password, then check it as in the setup step. Run `mise run deploy -- --rust`.
 - **Puller key.** Regenerate the SSH key in the `puller` item. Replace the
   `authorized_keys` line on picklelab: print the new one with
   `scripts/fence-line`, replace the old one, and confirm with
   `scripts/fence-line --check` (both as in "The authorized_keys line on
-  picklelab"). Run `mise run deploy`.
+  picklelab"). Run `mise run deploy -- --rust`.
 - **Service account token.** Create a new token in 1Password, then overwrite
   the Automic Vault entry:
 
@@ -634,23 +639,23 @@ change that list in `scripts/deploy` too.
 
   Copy the new token from 1Password first.
 
-  The next `mise run deploy` uses it.
+  The next `mise run deploy -- --rust` uses it.
 - **Bugsink DSN.** Create a new DSN on the `brent-tool-failures` project in
   Bugsink, put it in the `bugsink` item's `dsn` field, and run
-  `mise run deploy`. Delete the old DSN in Bugsink after the next scan sends.
+  `mise run deploy -- --rust`. Delete the old DSN in Bugsink after the next scan sends.
 - **Bugsink API token.** Create a new token in Bugsink, put it in the
-  `bugsink` item's `api_token` field, and run `mise run deploy`. Delete the old
+  `bugsink` item's `api_token` field, and run `mise run deploy -- --rust`. Delete the old
   token in Bugsink after the next scan reads.
 - **Taskchampion `client_id` or `encryption_secret`.** The same two values live
   in the `taskchampion` item here and in picklehome's `TaskChampion Sync`
   item, and the Mac's `taskrc` reads the picklehome one. Change both items to
-  the same new value, then run `mise run deploy`. Its `sync-check` step proves
+  the same new value, then run `mise run deploy -- --rust`. Its `sync-check` step proves
   the container can read the history. Rotating the `encryption_secret`
   re-initialises every replica, including the Mac's, because the history on
   the server is encrypted with the old secret.
 
 The containers hold the secrets in their environment as created. A rotated
-value reaches them only when `mise run deploy` recreates them.
+value reaches them only when `mise run deploy -- --rust` recreates them.
 
 ## When it breaks
 
@@ -676,7 +681,7 @@ times `PULL_INTERVAL_MINUTES`. That means one of three things:
 - picklelab is unreachable. If the log shows a name-resolution error, set
   `PULL_HOST` in `prod.env` to picklelab's tailnet address (`tailscale ip -4
   picklelab`), run `ssh-keyscan <address> >> "$STATE/known_hosts"`, and run
-  `mise run deploy`. Without the `known_hosts` entry, the strict host-key check
+  `mise run deploy -- --rust`. Without the `known_hosts` entry, the strict host-key check
   fails.
 - The forced command refused the request. The log shows the one-line reason
   from `openclaw-ro-pull`. Check that picklelab has the current pickleclaw
@@ -720,8 +725,8 @@ times `PULL_INTERVAL_MINUTES`. That means one of three things:
   present fails the same way. `scripts/deploy` refuses a `prod.env` that gives
   the almanac neither `TASKCHAMPION_SYNC_URL` nor `SKIFT_ADDRESS` (as compose
   reads the file) before building.
-- If `mise run deploy` fails on a `:?` message, you ran `up` by hand. Use
-  `mise run deploy`.
+- If `mise run deploy -- --rust` fails on a `:?` message, you ran `up` by hand. Use
+  `mise run deploy -- --rust`.
 
 ### Bugsink gets no events
 
@@ -751,7 +756,7 @@ Each scan prints a `bugsink-issues:` line when it skips:
 
 - `BUGSINK_API_TOKEN or BUGSINK_DSN is not set, skipping` means the container
   has no token or no DSN. Check the `bugsink` item's `dsn` and `api_token`
-  fields, then run `mise run deploy`.
+  fields, then run `mise run deploy -- --rust`.
 - `skipping <issue>: no <name> tag` means a Bugsink issue the shipper did not
   create. Nothing files for it.
 
@@ -777,7 +782,7 @@ closed and was filed for the issue's current regression count:
 The scan prints a `bugsink-issues:` line when it cannot:
 
 - `GITHUB_TOKEN is not set, not resolving closed issues` means the container has
-  no token. Check `BRINED_ALMANAC_GITHUB_TOKEN`, then run `mise run deploy`.
+  no token. Check `BRINED_ALMANAC_GITHUB_TOKEN`, then run `mise run deploy -- --rust`.
 - `not resolving closed issues: GitHub ... answered <status>` means the read
   failed. Filing goes on, and the next scan tries again.
 - `resolve <issue>: answered <status>`, or the same for `mute-until`, means
@@ -853,7 +858,7 @@ docker compose -f compose.prod.yaml exec almanac cat /var/lib/brined-almanac/hos
   rendered from `checks/launchd/` by `scripts/install-host-state`. It points at
   the main checkout, so the agent follows `main`.
 
-`mise run deploy` creates `$STATE/host-state` before `up` (Docker would create
+`mise run deploy -- --rust` creates `$STATE/host-state` before `up` (Docker would create
 a missing bind source as a root-owned directory) and installs the agent once
 the stack is healthy. Just before `up`, after the image builds, it also runs
 the collector once, so a fresh report exists when the almanac's first scan runs; if that fails, the deploy
@@ -1149,7 +1154,7 @@ gh api 'repos/steading-ai/almanac/contents/crates/almanac/migrations?ref=<rev>' 
 ```
 
 After a lost volume the `db` container may be gone. The script then stops
-`almanac` and `backup` and refuses, naming `mise run deploy -- --db-only`.
+`almanac` and `backup` and refuses, naming `mise run deploy -- --rust --db-only`.
 That command builds the images and starts `db` alone. Run it, then run
 `scripts/restore` again.
 
@@ -1237,12 +1242,12 @@ the prod stack. Do
 not run `docker compose start`, which would bring back the build that was
 running.
 
-- After a lost volume it prints `mise run deploy`. If deploy refuses over
+- After a lost volume it prints `mise run deploy -- --rust`. If deploy refuses over
   pending events, those came from the dump. Run
-  `mise run deploy -- --allow-pending` only when the current build reads
+  `mise run deploy -- --rust --allow-pending` only when the current build reads
   events that the build which wrote them queued.
 - After a bad migration it prints
-  `mise run deploy -- --rollback <older sha> --allow-pending`. The restored
+  `mise run deploy -- --rust --rollback <older sha> --allow-pending`. The restored
   `pending` rows were written by the older build, so it reads them.
 
 #### Close the orphans
@@ -1307,11 +1312,11 @@ Deployed 2026-11-08 from branch `prod-on-the-mac` at `6125d77`, after main
   `version`, `transcript ... --last 5`, a bare login, and piped shell input
   exited 2; pty and port forwarding were refused.
 - `mise run image:smoke`: ok. The interim store held 0 pending events.
-- Step 1, `mise run deploy --db-only`: db healthy on a new `pgdata` volume.
+- Step 1, `mise run deploy -- --rust --db-only`: db healthy on a new `pgdata` volume.
 - Step 2, dump and restore: exit 0.
 - Step 3, counts (interim, prod): `seen` 102, 102. `_sqlx_migrations` 5, 5.
   The almanac at `416e8e6` applied a sixth migration on its first start.
-- Step 4, `mise run deploy`: db and almanac healthy; the deploy exited 1
+- Step 4, `mise run deploy -- --rust`: db and almanac healthy; the deploy exited 1
   because the puller was still in its first pass. That pass pulled all 12
   sessions (51 MB, 49 MB of it one telegram session) in about 5 minutes, then
   went healthy. The puller's `start_period` is now 20 minutes so `up --wait`

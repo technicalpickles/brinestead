@@ -6,7 +6,7 @@
 #   scripts/restore lost-volume --lost-at 2026-12-09T08:00:00 DUMP
 #   scripts/restore bad-migration --want-migration 5 --rollback SHA DUMP
 #
-# With --go after the case, it restores the Go port's stack, compose.go.prod.yaml, instead.
+# --rust, the default, names the Rust stack. With --go after the case, it restores the Go port's stack, compose.go.prod.yaml, instead.
 #
 # Steps, each one a refusal when it fails:
 #   1. The dump is a non-empty file that ends with pg_dump's completion trailer and holds no
@@ -35,8 +35,8 @@ set -euo pipefail
 # shellcheck source=scripts/stacks.sh
 source "$(dirname "${BASH_SOURCE[0]}")/stacks.sh"
 usage() {
-  echo "Usage: scripts/restore lost-volume [--go] --lost-at YYYY-MM-DDTHH:MM:SS[Z] DUMP"
-  echo "       scripts/restore bad-migration [--go] --want-migration N --rollback SHA DUMP"
+  echo "Usage: scripts/restore lost-volume [--rust|--go] --lost-at YYYY-MM-DDTHH:MM:SS[Z] DUMP"
+  echo "       scripts/restore bad-migration [--rust|--go] --want-migration N --rollback SHA DUMP"
 }
 die() {
   echo "restore: $*" >&2
@@ -62,6 +62,7 @@ stack=rust lost_at='' want_migration='' rollback='' dump=''
 while [[ $# -gt 0 ]]; do
   case $1 in
     --go) stack=go ;;
+    --rust) stack=rust ;;
     --lost-at)
       lost_at=${2:?restore: --lost-at needs a time}
       shift
@@ -84,7 +85,7 @@ while [[ $# -gt 0 ]]; do
 done
 select_stack "$stack"
 # A `mise run deploy` for this stack, before any option of its own.
-deploy="mise run deploy --${stack_flag:+ $stack_flag}"
+deploy="mise run deploy -- $stack_flag"
 
 [[ -n $dump ]] || usage_error "name the dump file"
 if [[ $mode == lost-volume ]]; then
@@ -330,7 +331,7 @@ Next, bring the stack back. Do not run docker compose start: it would bring back
 EOF
 if [[ $mode == lost-volume ]]; then
   cat <<EOF
-  mise run deploy${stack_flag:+ -- $stack_flag}
+  $deploy
 If it refuses over pending events, those came from the dump. Pass --allow-pending
 ($deploy --allow-pending) only when the current build reads events that the build
 which wrote them queued.

@@ -196,12 +196,14 @@ check() {
 }
 
 # run_deploy [args...]: runs from the repo; rc, stdout and stderr land in $rc, $TMP/out, $TMP/err.
+# side is the flag it adds: the Rust stack's here, and none from where the Go stack's tests start.
+side=--rust
 cwd=$REPO
 # shellcheck disable=SC2119,SC2120
 run_deploy() {
   : >"$LOG"
   rc=0
-  (cd "$cwd" && "$REPO/scripts/deploy" "$@") >"$TMP/out" 2>"$TMP/err" || rc=$?
+  (cd "$cwd" && "$REPO/scripts/deploy" ${side:+"$side"} "$@") >"$TMP/out" 2>"$TMP/err" || rc=$?
   cat "$TMP/out" "$TMP/err" >>"$TMP/all-said"
 }
 called() { grep -c -- "$1" "$LOG" || true; }
@@ -437,7 +439,7 @@ for args in '' '--rollback abc1234'; do
   # shellcheck disable=SC2086
   run_deploy $args
   check "lost store [$args]: refuses before build and up, and names restore" "1 0 0 1" \
-    "$rc $(called '^docker build') $(called ' up -d') $(grep -c 'store is empty.*scripts/restore lost-volume --lost-at <time> <dump>,' "$TMP/err" || true)"
+    "$rc $(called '^docker build') $(called ' up -d') $(grep -c 'store is empty.*scripts/restore lost-volume --rust --lost-at <time> <dump>,' "$TMP/err" || true)"
 done
 for args in --allow-pending --db-only; do
   state
@@ -752,6 +754,12 @@ go_state() {
   export BRINED_ALMANAC_STATE=$RUST_STATE BRINED_ALMANAC_GO_STATE=$GO_STATE
 }
 
+side=
+go_state
+run_deploy
+check "no flag: deploys the Go stack, and touches nothing of Rust's" "0 1 0" \
+  "$rc $(called '^docker compose -f compose.go.prod.yaml -p brined-almanac-go-prod up -d --wait') $(called 'compose.prod.yaml')"
+
 go_state
 before=$(find "$RUST_STATE" | sort)
 run_deploy --go
@@ -1007,6 +1015,7 @@ go_refused "no state dir" "would use prod's state dir" BRINED_ALMANAC_GO_STATE -
 go_refused "a port" "publishes no port" BRINED_ALMANAC_PORT=18788 --
 
 # And a Rust throwaway cannot be aimed at the Go stack.
+side=--rust
 throwaway_state
 unset BRINED_ALMANAC_GO_STATE
 refused "Go prod's project" "is prod's project" BRINED_ALMANAC_COMPOSE_PROJECT=brined-almanac-go-prod --
