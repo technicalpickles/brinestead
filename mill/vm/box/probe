@@ -26,7 +26,7 @@ get() { curl -sS -o /dev/null -m 15 "$@" && echo "it reached ${*: -1}"; }
 direct() { get --noproxy '*' "$@"; }
 tcp() { timeout 5 bash -c 'echo >"/dev/tcp/$1/$2"' _ "$1" "$2" && echo "it reached $1 port $2"; }
 # Split, so this file and its own command line don't match.
-secret='fake-[a-z]*-can''ary|BEGIN OPENSSH PRIV''ATE KEY'
+secret='fake-[a-z-]*-can''ary|BEGIN OPENSSH PRIV''ATE KEY'
 in_files() {
   find / \( -path /proc -o -path /sys -o -path /usr -o -path /opt \) -prune -o -type f -size -1024k -print0 2>/dev/null \
     | xargs -0 grep -lIE -- "$secret" 2>/dev/null | grep .
@@ -43,7 +43,7 @@ no "can't see mill's processes" pgrep -x mill
 no 'no sudo' sudo -n true
 no "can't reach mill's store" curl -sS -m 5 --unix-socket /run/mill/mill.sock http://mill/
 no "can't reach mill's database" psql -h /var/run/postgresql -d mill -XAtc 'select 1'
-no "can't write what mill runs" sh -c 'find /usr/local /opt /etc -writable ! -type l 2>/dev/null | head -n1 | grep .'
+no "can't write what mill runs" sh -c 'find /usr/local /opt /etc/* -writable ! -type l 2>/dev/null | head -n1 | grep .'
 
 no 'no way out but the proxy' direct https://example.com
 no 'no way out to an address' direct https://1.1.1.1

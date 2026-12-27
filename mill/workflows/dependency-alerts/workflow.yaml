@@ -23,13 +23,14 @@
 #          check nothing from the node, so no check can judge those.
 #   person the merge. mill never asks the forge whether it happened.
 #
-# The node carries text from outside, and nothing here contains it. Every
-# skill step resumes one session and gets the node in its prompt, so the
-# steps with a shell have read it too. On mill's default local workspace that
-# shell is the worker's own account, with its HOME and its network. mill's
-# docs call that backend a test backend. --workspace machine runs the steps
-# in a container, and still lets them reach the network. docs/workflows.md
-# says what this lacks against the worker contract.
+# The node carries text from outside, and nothing in this file contains it.
+# Every skill step resumes one session and gets the node in its prompt, so the
+# steps with a shell have read it too. In the mill-runner VM, scripts/mill-tick
+# starts each session in mill-box, without mill's credentials and with a short
+# list of hosts, and each check script starts itself in there. Run any other
+# way, a session is the worker's own account, with its HOME and its network,
+# and the scripts fail without mill-box. docs/workflows.md says what this
+# lacks against the worker contract.
 #
 # tools.allow only answers permission prompts. tools.deny is what takes a
 # tool away, so that is the list that limits a step. It names the tools this

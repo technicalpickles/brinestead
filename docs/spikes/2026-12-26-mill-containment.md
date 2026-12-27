@@ -112,6 +112,8 @@ It would need a switch on `mill-box` and a mill workflow for reports.
 
 ## What the build has to do
 
+Built since: [the runbook](../runbooks/mill-runner.md#the-box) describes it.
+
 - Install `mill-box`, its two sockets, squid and the sidecar stand-in in `scripts/mill-vm-bootstrap`.
 - Run `mill run` with `--gateway --gateway-listen 127.0.0.1:8080`.
 - Give the gateway a `claude setup-token`, as `claude-oauth` beside the forge token. It doesn't read the Claude login that mill uses today.
