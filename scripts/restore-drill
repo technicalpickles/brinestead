@@ -36,7 +36,8 @@ if [[ $stack == go ]]; then
   # The services that keep running while almanac, backup and db stop.
   others=(skift)
 else
-  port=$(reserve_port 18788)
+  reserve_port 18788 8
+  port=$reserved_port
   export BRINED_ALMANAC_COMPOSE_FILE=compose.throwaway.yaml BRINED_ALMANAC_PORT=$port
   others=(puller skift)
 fi
@@ -90,7 +91,6 @@ cleanup() {
     [[ -z $image ]] || timeout 60 docker rmi "$image"
   done < <(drill_images)
   rm -rf "${work:?}"
-  [[ -z ${port:-} ]] || release_port "$port"
   local left
   left=$(leftovers)
   if [[ -n $left || -e $work ]]; then

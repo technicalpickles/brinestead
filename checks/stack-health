@@ -7,14 +7,15 @@ set -euo pipefail
 # and Rust's almanac must not run at all. While Rust is, Go's may, as a read-only dry run.
 rust_project=${STACK_PROJECT:-brined-almanac-prod}
 go_project=${STACK_GO_PROJECT:-brined-almanac-go-prod}
-# shellcheck source=scripts/stacks.sh
-source "${BASH_SOURCE[0]%/*}/../scripts/stacks.sh"
 live_file=${BRINED_ALMANAC_STATE:-$HOME/.local/share/brined-almanac}/live-stack
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "STACK UNKNOWN - docker not found"
   exit 3
 fi
+self=$(readlink -f "${BASH_SOURCE[0]}")
+# shellcheck source=scripts/stacks.sh
+source "${self%/*}/../scripts/stacks.sh"
 
 containers() {
   docker ps -a --filter "label=com.docker.compose.project=$1" --filter label=com.docker.compose.oneoff=False \

@@ -82,4 +82,12 @@ rm -f "$TMP"/backups/almanac-*.sql
 run 2026-12-01 - >/dev/null
 check "prune keeps recent and pinned, drops old" "almanac-2026-11-30.sql almanac-2026-12-01.sql pinned-pre-migration-2020-01-01.sql " "$(names '*.sql')"
 
+# The healthcheck, which the dump that a switch makes must not keep green.
+yq -r '.services.backup.healthcheck.test[1]' compose.prod.yaml | sed -e 's/\$\$/$/g' -e "s#/backups#$TMP/backups#g" >"$TMP/health.sh"
+health() { if sh "$TMP/health.sh"; then echo healthy; else echo unhealthy; fi; }
+check "healthcheck: today's dump" healthy "$(health)"
+touch -t 202001010000 "$TMP"/backups/almanac-*.sql
+: >"$TMP/backups/almanac-switch-20261201t010203z.sql"
+check "healthcheck: old daily dumps beside a switch's new one" unhealthy "$(health)"
+
 exit $((fails > 0))

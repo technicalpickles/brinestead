@@ -14,7 +14,8 @@
 #      same table names and different columns. A pinned-<name> with other bytes is never overwritten.
 #      lost-volume: the dump's mtime is before --lost-at.
 #      When scripts/switch made this stack the live one, the dump is from after that switch. An
-#      older one does not hold what the other side filed.
+#      older one does not hold what the other side filed. No switch or live deploy runs from this
+#      check until the restore ends.
 #   2. Stop almanac and backup (backup dumps as soon as it starts, if today has no dump).
 #   3. db is running. After a lost volume it may be gone; `mise run deploy -- --db-only` starts it alone.
 #   4. Copy the dump to $STATE/backups/pinned-<name>, outside backup's 14-day prune.
@@ -198,6 +199,7 @@ fi
 # own state dir set never looks at the Rust stack's default one.
 rust_state=${BRINED_ALMANAC_STATE:-$HOME/.local/share/brined-almanac}
 ((!override)) || rust_state=${BRINED_ALMANAC_STATE:-$STATE}
+take_switch_lock "$rust_state" || die "$(switch_lock_refusal), so nothing was stopped or dropped; run this again once that is sorted out"
 live='' switched='' before=''
 [[ ! -e $rust_state/live-stack ]] || read -r live switched before <"$rust_state/live-stack" || true
 case $live in

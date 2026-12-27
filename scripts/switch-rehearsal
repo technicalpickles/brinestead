@@ -45,8 +45,10 @@ rust=$name-rust go=$name-go
 work=$(cd "$(mktemp -d)" && pwd -P)
 skift_image=ghcr.io/steading-ai/skift:0.5.5
 relay_image=alpine/socat:1.8.0.3
-rust_port=$(reserve_port 18790)
-skift_port=$(reserve_port 18990)
+reserve_port 18790 7
+rust_port=$reserved_port
+reserve_port 18990 8
+skift_port=$reserved_port
 
 export BRINED_ALMANAC_SWITCH_RUST_PROJECT=$rust BRINED_ALMANAC_SWITCH_RUST_FILE=$work/rust.yaml BRINED_ALMANAC_SWITCH_RUST_PORT=$rust_port
 export BRINED_ALMANAC_SWITCH_GO_PROJECT=$go BRINED_ALMANAC_SWITCH_GO_FILE=$work/go.yaml
@@ -107,8 +109,6 @@ cleanup() {
   docker network rm "$name-skift" >/dev/null
   docker rmi "brined-almanac:$rust-old" "brined-almanac-puller:$rust-old" "brined-almanac-puller:$rust-kept" "brined-almanac-go:$go-old" >/dev/null 2>&1
   rm -rf "${work:?}"
-  release_port "$rust_port"
-  release_port "$skift_port"
   left=$(ours)
   if [[ -n $left ]]; then
     echo "rehearsal: teardown left these behind: $left" >&2
@@ -315,7 +315,7 @@ arrived() {
   check "$what: of $from's $(wc -l <"$work/from.facts" | tr -d ' ') rows, missing or different on $to" 0 "$(missing "$work/from.facts" "$work/to.facts")"
   (($(sequence "$to") >= $(sequence "$from") + 1000)) || fail "$what: run_seq $(sequence "$to") is not past $(sequence "$from")"
   check "$what: no half-built database is left" 0 "$(psql_in go -d postgres -c "SELECT count(*) FROM pg_database WHERE datname LIKE '%_next'" </dev/null)"
-  check "$what: no lock is left" "" "$(find "$work/rust" -name '*.lock')"
+  check "$what: nothing it started still has the lock" free "$(take_switch_lock "$work/rust" && echo free)"
 }
 
 log "== build: $name"

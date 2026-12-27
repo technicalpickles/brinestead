@@ -395,7 +395,8 @@ fi
 if ((!db_only)); then
   if ((throwaway)); then
     echo "deploy: using the tiers.toml in $STATE"
-  elif waiting "op to fetch tiers.toml from 1Password" && ! (umask 077; OP_SERVICE_ACCOUNT_TOKEN=$BRINED_ALMANAC_OP_TOKEN op document get tiers.toml --vault brined-almanac --out-file "$STATE/tiers.toml" --force); then
+  # op leaves a daemon running with every descriptor it was given. 9 is the switch lock.
+  elif waiting "op to fetch tiers.toml from 1Password" && ! (umask 077; OP_SERVICE_ACCOUNT_TOKEN=$BRINED_ALMANAC_OP_TOKEN op document get tiers.toml --vault brined-almanac --out-file "$STATE/tiers.toml" --force 9>&-); then
     echo "deploy: could not fetch tiers.toml from the brined-almanac vault; see $runbook" >&2
     exit 1
   else
@@ -452,7 +453,7 @@ save_daemon_logs() {
     return 0
   fi
   waiting "docker compose logs, for ${limit}s at most, to save them"
-  compose logs --no-color --timestamps >>"$file" 2>&1 &
+  compose logs --no-color --timestamps >>"$file" 2>&1 9>&- &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     if ((polls++ >= limit * 5)); then

@@ -176,7 +176,8 @@ While Go is live, the dump has to be from after the switch to it. An older one
 doesn't hold what Rust filed, so starting on it would file all of that again. The
 script refuses it, and lists the dumps that are new enough. The switch itself
 leaves the first of them, `almanac-switch-<time>.sql`, since that day's own dump
-is usually from before it.
+is usually from before it. It also refuses while a [switch](#switch) or a live
+deploy runs, and neither starts until it ends.
 
 It refuses a dump of the Rust store, and the Rust restore refuses a dump of this
 one, before either stops anything. It stops `almanac` and `backup`, never
@@ -225,6 +226,9 @@ and starts it. Nothing files for the few minutes that takes.
 The old side's `almanac` container is removed, so nothing can start it by hand
 and have both file. Its log goes to `logs/` in its state dir, and its build to
 `build-rust` or `build-go` in the Rust state dir, where the way back finds it.
+That is an image and its tag, such as `brined-almanac:<sha>`. If a rebuild took
+the tag of the build that ran, the switch gives that one a new tag,
+`kept-<image id>`, and notes that.
 Keep that image: with no container on it, a `docker image prune -a` takes it. If
 it's gone, the switch back says so before it stops anything, and how to build it.
 
@@ -233,9 +237,12 @@ Which side is live is in `live-stack` in the Rust state dir: `rust`, `go`, or
 `rust`. Only the script writes it, and both deploys, `scripts/restore`, `go:prod`
 and `stack-health` read it.
 
-One switch runs at a time, and no live deploy brings a stack up during it. The
-second one refuses and names the process it would have to wait for. A killed
-run's lock doesn't block the next one.
+One switch runs at a time. During it no live deploy brings a stack up, and
+`scripts/restore` doesn't run. The second one refuses and names the process that
+is in the way. Wait for that one instead of killing it: a `docker compose up` it
+started can live on, and keeps the lock until it is done. The refusal prints an
+`lsof` command that lists what still has it. Leave `switch.flock` where it is.
+It stays there between runs, and deleting it can let two run at once.
 
 ### To Go
 
@@ -256,7 +263,8 @@ run's lock doesn't block the next one.
    mise run switch -- --to go
    ```
 
-4. Do it. The last step is a deploy, so Automic Vault may ask:
+4. Do it. The last step is a deploy, so Automic Vault may ask for its token. It
+   asks before anything is stopped:
 
    ```sh
    mise run switch -- --to go --apply
@@ -283,6 +291,15 @@ stays on the build it has now.
 Then delete the two lines from `$GO_STATE/prod.env`, and `mise run deploy -- --go`
 brings the read-only dry run back if you want it.
 
+If it says there is no build noted for Rust, or that the noted one has no tag of
+its own, write the note yourself. A deploy can't fix that, since it refuses while
+Go is live:
+
+```sh
+docker images brined-almanac
+echo brined-almanac:<sha> >"${BRINED_ALMANAC_STATE:-$HOME/.local/share/brined-almanac}/build-rust"
+```
+
 ### When it stops partway
 
 Run the same command again. It picks up the same switch, and ends as if nothing
@@ -293,6 +310,9 @@ to.
 
 While a switch is unfinished nothing files. `stack-health` allows that for 30
 minutes and then goes critical.
+
+A run that was killed may leave a docker command at work, and then the next one
+refuses until that is done.
 
 If it says that the new side did not come up, the state is already there. Fix
 what deploy complained about and run it again, or switch back. It's done once the
@@ -339,7 +359,7 @@ run well for a couple of weeks.
 
 `backups/almanac-switch-<time>.sql` in the new side's state dir is the oldest
 dump that side can be [restored](#restore) from. `backup` prunes it after 14
-days, like its own.
+days, like its own, but its healthcheck counts only its own.
 
 A switch to Go also keeps the Go database that was there, as
 `brined_almanac_go_before_<time>`:

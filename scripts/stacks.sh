@@ -74,74 +74,66 @@ live_go() {
   done
 }
 
-# take_lock LINK: for as long as this script runs, or until drop_lock LINK. It fails when another
-# process has it, with that pid in $lock_holder.
+# take_lock FILE FD: this script has the lock for as long as it, or anything it started, has FD open.
+# It fails when another process has it, with that one's pid in $lock_holder.
 #
-# The lock is a symlink whose target is the holder's pid and start time, so a killed run's lock is
-# known to be stale, even when its pid is in use again.
-process_id() { echo "$1 $(TZ=UTC LC_ALL=C ps -o lstart= -p "$1" | xargs)"; }
+# The lock is a flock on the open file, which the kernel frees when the last process that has it open
+# is gone. So a killed run leaves none behind, but a docker command it started keeps it until that is
+# done too. A script that inherits FD has the lock already. The file stays: deleting it would let two
+# processes lock two files of that name. macOS has no flock command, so this goes through perl.
+#
+# Whatever is meant to outlive the script has to be started with FD closed.
+lock_fd() {
+  # Exits 3 when FD is not open on FILE.
+  perl -e 'use Fcntl ":flock";
+    my ($file, $fd, $pid) = @ARGV;
+    open(my $lock, ">>&=", $fd) or exit 3;
+    my @open = stat $lock; my @named = stat $file;
+    exit 3 unless @named && "@open[0, 1]" eq "@named[0, 1]";
+    flock($lock, LOCK_EX | LOCK_NB) or exit 1;
+    truncate $lock, 0; syswrite $lock, "$pid\n"; exit 0' "$1" "$2" $$
+}
 take_lock() {
-  local link=$1 holder tries
+  local rc=0
   lock_holder=''
-  lock_id=$(process_id $$)
-  # With no start time in it, the lock would look held for good once this is gone.
-  [[ $lock_id == *' '?* ]] || return 1
-  for ((tries = 0; tries < 5; tries++)); do
-    ! ln -s "$lock_id" "$link" 2>/dev/null || return 0
-    holder=$(readlink "$link") || continue
-    if [[ $(process_id "${holder%% *}" 2>/dev/null) == "$holder" ]]; then
-      lock_holder=${holder%% *}
-      return 1
-    fi
-    # Moved aside and looked at, since another run may have cleared the stale one and locked by now.
-    mv "$link" "$link.$$" 2>/dev/null || continue
-    [[ $(readlink "$link.$$") == "$holder" ]] || ln -s "$(readlink "$link.$$")" "$link"
-    rm -f "$link.$$"
-  done
+  lock_fd "$1" "$2" || rc=$?
+  if ((rc == 3)); then
+    eval "exec $2>>\"\$1\"" || return 1
+    rc=0
+    lock_fd "$1" "$2" || rc=$?
+  fi
+  ((rc)) || return 0
+  [[ $rc != 1 ]] || lock_holder=$(<"$1") lock_holder=${lock_holder:-unknown}
   return 1
 }
-drop_lock() { [[ $(readlink "$1") != "$(process_id $$)" ]] || rm -f "$1"; }
 
-# take_switch_lock RUST-STATE-DIR: held by a switch, and by a live deploy from its last look at the
-# other stack until its almanac is up, so neither acts on what the other is changing. It goes when
-# this script exits. scripts/switch gives the deploy it calls its own lock_id, in
-# BRINED_ALMANAC_SWITCH_LOCK, and that deploy takes the lock over from it.
+# take_switch_lock RUST-STATE-DIR: held by a switch, by a restore, and by a live deploy from its last
+# look at the other stack until it ends, so none acts on what another is changing. It is on descriptor
+# 9, which the deploy that scripts/switch calls inherits.
 take_switch_lock() {
-  switch_lock=$1/switch.lock lock_holder=''
-  trap 'drop_lock "$switch_lock"' EXIT
-  if [[ -n ${BRINED_ALMANAC_SWITCH_LOCK:-} && $(readlink "$switch_lock") == "$BRINED_ALMANAC_SWITCH_LOCK" ]]; then
-    ln -s "$(process_id $$)" "$switch_lock.$$" || return 1
-    mv -f "$switch_lock.$$" "$switch_lock"
-    return
-  fi
-  take_lock "$switch_lock"
+  switch_lock=$1/switch.flock
+  take_lock "$switch_lock" 9
 }
 switch_lock_refusal() {
   if [[ -n $lock_holder ]]; then
-    echo "a switch or another live deploy is running, as process $lock_holder"
+    echo "a switch, a restore or another live deploy is running, as process $lock_holder or, if that is gone, as a command it started, which lsof $switch_lock lists"
   else
     echo "could not take the lock $switch_lock"
   fi
 }
 
-# reserve_port FIRST: prints the first loopback port from there on that is free and that no other
-# rehearsal or drill on this machine has reserved, since they bind theirs only after a build. It is
-# this script's until release_port. The lock is in /tmp, because TMPDIR can differ between sessions.
-port_lock() { echo "${port_locks:-/tmp}/brined-almanac-port-$1.lock"; }
+# reserve_port FIRST FD: sets reserved_port to the first loopback port from there on that is free and
+# that no other rehearsal or drill on this machine has reserved, since they bind theirs only after a
+# build. It is this script's until it ends. The lock is in /tmp, because TMPDIR can differ between
+# sessions.
 reserve_port() {
-  local port
-  for ((port = $1; port < $1 + 100; port++)); do
-    take_lock "$(port_lock "$port")" || continue
-    if ! nc -z 127.0.0.1 "$port" 2>/dev/null; then
-      echo "$port"
-      return
-    fi
-    release_port "$port"
+  for ((reserved_port = $1; reserved_port < $1 + 100; reserved_port++)); do
+    take_lock "${port_locks:-/tmp}/brined-almanac-port-$reserved_port.flock" "$2" || continue
+    nc -z 127.0.0.1 "$reserved_port" 2>/dev/null || return 0
   done
-  echo "no free port from $1 to $((port - 1))" >&2
+  echo "no free port from $1 to $((reserved_port - 1))" >&2
   return 1
 }
-release_port() { drop_lock "$(port_lock "$1")"; }
 
 # shares_rust_state DIR RUST_DIR...: the Go state dir DIR, or its backups dir, is one of these Rust
 # state dirs or its backups dir, or is inside one. Both stacks name a day's dump almanac-<date>.sql,

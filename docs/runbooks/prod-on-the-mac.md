@@ -1078,7 +1078,7 @@ The `backup` service wakes every minute and writes
 `$STATE/backups/almanac-<date>.sql` (UTC date) when none exists for today, so
 once a day, shortly after UTC midnight, or within a minute of waking when the
 Mac slept through it. A restart finds today's dump and leaves it. It deletes
-dumps older than 14 days. Its healthcheck fails when no dump is
+dumps older than 14 days. Its healthcheck fails when no `almanac-<date>.sql` is
 younger than 25 hours. The dumps hold event payloads, which carry transcript
 text, so they stay in the state directory, outside the repo, like the
 transcripts themselves.
@@ -1119,6 +1119,8 @@ with exit 1 and a line that says what to do next.
 After [a switch back from Go](go-prod.md#switch), neither case can use a dump
 from before it: that one doesn't hold what Go filed, so all of it would be filed
 again. The switch leaves `almanac-switch-<time>.sql` as the first good one.
+`scripts/restore` refuses while a switch or a deploy is bringing a stack up, and
+neither can start one until it ends.
 
 Go by the time each file was written, which `ls -l "$STATE/backups"` shows in
 local time. The date in an `almanac-<date>.sql` name is in UTC. A dump written

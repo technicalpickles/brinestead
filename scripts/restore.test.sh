@@ -24,6 +24,8 @@ cat >"$TMP/bin/docker" <<STUB
 line="docker \$(printf '%s ' "\$@" | tr '\n' ' ')"
 echo "\$line" >>"$LOG"
 echo "\$line" >>"$ALL"
+# Whether a switch could start at this moment.
+if (exec 9>&-; source "$here/stacks.sh"; take_switch_lock "\${BRINED_ALMANAC_STATE:-$TMP/go-state}"); then echo free; else echo held; fi >>"$TMP/lock-at-docker"
 case "\$line" in
   *" stop almanac backup "*) [ -z "\${STOP_FAIL:-}" ] || { echo "stub: stop failed" >&2; exit 1; } ;;
   *" ps -q --status running db "*) [ -z "\${DB_ID-db123}" ] || echo "\${DB_ID-db123}" ;;
@@ -46,7 +48,13 @@ case "\$line" in
 esac
 exit 0
 STUB
-chmod +x "$TMP/bin/docker"
+# The real perl, which takes the lock, with BEFORE_LOCK run first.
+cat >"$TMP/bin/perl" <<STUB
+#!/usr/bin/env bash
+[ -z "\${BEFORE_LOCK:-}" ] || eval "\$BEFORE_LOCK"
+exec $(command -v perl) "\$@"
+STUB
+chmod +x "$TMP/bin/docker" "$TMP/bin/perl"
 export PATH="$TMP/bin:$PATH"
 # The default state dirs are under HOME, so the real ones are never looked at.
 export HOME=$TMP/home
@@ -72,6 +80,9 @@ printf 'CREATE FUNCTION f() RETURNS void LANGUAGE sql AS\n$$\nCOMMIT;\n$$;\n%s' 
 touch -d 2026-12-01T03:00:00 "$D"/*.sql
 GOOD=$D/almanac-2026-12-01.sql
 LOST=2026-12-09T08:00:00
+
+# shellcheck source=scripts/stacks.sh
+source "$here/stacks.sh"
 
 fails=0
 check() {
@@ -388,12 +399,22 @@ for s in rust go; do
   check "$s is still the live store mid-switch: a dump since it became that restores" "0" "$rc"
   after $s "switching-to-$other $now $before" $s
   check "$s is still the live store mid-switch: one from before that is refused" "1 0" "$rc $(calls)"
+  # A switch to this stack ends just before the restore has the lock.
+  export BEFORE_LOCK="echo $s $now >'$STATE/live-stack'"
+  after $s "$other $before" $s
+  check "$s, switched to just before this has the lock: a dump from before that is refused" "1 0" "$rc $(calls)"
+  unset BEFORE_LOCK
+  take_switch_lock "$STATE"
+  after $s $s "$s-now" 9>&-
+  check "$s, a switch is running: refused before docker, and says what has the lock" "1 0 1" "$rc $(calls) $(said "is running, as process $$ or.*, so nothing was stopped" err)"
+  exec 9>&-
   for line in "$other $now" "switching-to-$s $now" "switching-to-$other $now" $s; do
     after $s "$line" $s
     check "$s, live-stack [$line]: any dump of it restores" "0" "$rc"
   done
   rm "$dir/backups/almanac-switch-$now.sql"
 done
+check "every docker call of a restore is made with the lock" held "$(sort -u "$TMP/lock-at-docker")"
 # A throwaway that names only its own state dir does not look at the Rust stack's default one.
 echo "go $now" >"$RUST_DEFAULT/live-stack"
 export BRINED_ALMANAC_COMPOSE_FILE=other.yaml BRINED_ALMANAC_COMPOSE_PROJECT=proj

@@ -77,12 +77,11 @@ case "\$*" in
     [ -z "\${BUILD_RUNS:-}" ] || eval "\$BUILD_RUNS"
     exit "\${BUILD_EXIT:-0}" ;;
   *" up -d --wait"*)
-    # The deploy that runs this holds the lock, or took it over from the switch that called it.
-    lock=\$(readlink "\$BRINED_ALMANAC_STATE/switch.lock")
-    if [ -z "\$lock" ]; then echo free
-    elif [ "\$lock" = "\${BRINED_ALMANAC_SWITCH_LOCK:-}" ]; then echo "still the caller's"
-    elif [ -n "\${BRINED_ALMANAC_SWITCH_LOCK:-}" ]; then echo taken over
-    else echo held; fi >"$TMP/lock-at-up"
+    # Who has the lock: nobody, or the deploy, and then this has to have it too, to outlive it.
+    source "$here/stacks.sh"
+    if [ ! -e "\$BRINED_ALMANAC_STATE/switch.flock" ] || (exec 9>&-; take_switch_lock "\$BRINED_ALMANAC_STATE"); then echo free
+    elif (take_switch_lock "\$BRINED_ALMANAC_STATE"); then echo held
+    else echo "held, but not by up"; fi >"$TMP/lock-at-up"
     [ -z "\${UP_FAIL:-}" ] || exit 1 ;;
   "image inspect --format {{.Id}} brined-almanac:prod") [ -n "\${PROD_ID:-}" ] || exit 1; echo "\$PROD_ID" ;;
   "image inspect --format {{.Id}} brined-almanac-puller:"*)
@@ -104,6 +103,8 @@ cat >"$TMP/bin/op" <<STUB
 printf 'op %s\n' "\$*" >>"$LOG"
 case "\$1" in
   document)
+    # The real one leaves a daemon running, with every descriptor that op was started with.
+    if { : >&9; } 2>/dev/null; then touch "$TMP/op-has-the-lock"; fi
     out=
     while [ \$# -gt 0 ]; do [ "\$1" = --out-file ] && out=\$2; shift; done
     echo 'tiers = []' >"\$out" ;;
@@ -136,6 +137,12 @@ name=\${2#+}
 shift 3
 export "\$name=stub-token"
 exec "\$@"
+STUB
+# The real perl, which takes the lock, with BEFORE_LOCK run first.
+cat >"$TMP/bin/perl" <<STUB
+#!/usr/bin/env bash
+[ -z "\${BEFORE_LOCK:-}" ] || eval "\$BEFORE_LOCK"
+exec $(command -v perl) "\$@"
 STUB
 chmod +x "$TMP/bin"/*
 
@@ -267,36 +274,33 @@ unset BUILD_RUNS
 # shellcheck source=scripts/stacks.sh
 source "$here/stacks.sh"
 held_during_up() { cat "$TMP/lock-at-up" 2>/dev/null; rm -f "$TMP/lock-at-up"; }
+# lock_in DIR: free, or held by a process that this test did not hand its own lock to.
+lock_in() { (exec 9>&-; take_switch_lock "$1" && echo free || echo held); }
 state
 run_deploy
-check "lock: held while up waits on op, and gone afterwards" "0 held no" "$rc $(held_during_up) $([ -L "$STATE_DIR/switch.lock" ] && echo yes || echo no)"
+check "lock: held while up waits on op, and free afterwards" "0 held free" "$rc $(held_during_up) $(lock_in "$STATE_DIR")"
 state
 export UP_FAIL=1
 run_deploy
-check "lock: gone after a deploy that failed" "1 no" "$rc $([ -L "$STATE_DIR/switch.lock" ] && echo yes || echo no)"
+check "lock: free after a deploy that failed" "1 free" "$rc $(lock_in "$STATE_DIR")"
 unset UP_FAIL
 state
-ln -s "$(process_id $$)" "$STATE_DIR/switch.lock"
+export BEFORE_LOCK="echo go 20261228t010203z >'$STATE_DIR/live-stack'"
 run_deploy
-check "lock: a switch is running: refused before up, and its lock stays" "1 0 1 yes" \
-  "$rc $(called ' up -d') $(grep -c "is running, as process $$, so nothing was started" "$TMP/err" || true) $([ -L "$STATE_DIR/switch.lock" ] && echo yes || echo no)"
-run_deploy --db-only
-check "lock: a switch is running: the db alone still comes up" "0" "$rc"
-BRINED_ALMANAC_SWITCH_LOCK=$(process_id $$)
-export BRINED_ALMANAC_SWITCH_LOCK
-run_deploy --rollback abc1234
-check "lock: the switch's own deploy takes it over, so a killed switch does not free it under this one" "0 taken over no" \
-  "$rc $(held_during_up) $([ -L "$STATE_DIR/switch.lock" ] && echo yes || echo no)"
+check "lock: a switch to go that ends just before this has it: refused before up" "1 0" "$rc $(called ' up -d')"
+unset BEFORE_LOCK
 state
-ln -s "1 Sat Dec 26 00:00:00 2020" "$STATE_DIR/switch.lock"
-run_deploy
-check "lock: a killed run's does not block, and neither does an old BRINED_ALMANAC_SWITCH_LOCK" "0" "$rc"
-ln -s "$(process_id $$)" "$STATE_DIR/switch.lock"
-BRINED_ALMANAC_SWITCH_LOCK="1 Sat Dec 26 00:00:00 2020"
-run_deploy
-check "lock: only the caller's own is taken over" "1 0" "$rc $(called ' up -d')"
-rm "$STATE_DIR/switch.lock"
-unset BRINED_ALMANAC_SWITCH_LOCK
+take_switch_lock "$STATE_DIR"
+run_deploy 9>&-
+check "lock: a switch is running: refused before up" "1 0 1" \
+  "$rc $(called ' up -d') $(grep -c "is running, as process $$ or.*, so nothing was started" "$TMP/err" || true)"
+run_deploy --db-only 9>&-
+check "lock: a switch is running: the db alone still comes up" "0" "$rc"
+rm -f "$TMP/op-has-the-lock"
+run_deploy --rollback abc1234
+check "lock: the switch's own deploy has it too, and op's daemon does not" "0 held no" \
+  "$rc $(held_during_up) $([ -e "$TMP/op-has-the-lock" ] && echo yes || echo no)"
+exec 9>&-
 rm -f "$TMP/lock-at-up"
 
 # deploy-promote-after-healthy
@@ -788,11 +792,16 @@ run_deploy --go
 check "go: live needs both settings, and says so" "0 1 0" "$rc $(grep -c 'deploy: LIVE' "$TMP/out" || true) $(grep -c 'read-only dry run' "$TMP/out" || true)"
 check "go live: asked whether Rust's almanac runs, before the build and before up" "2" \
   "$(called '^docker ps -q --filter label=com.docker.compose.project=brined-almanac-prod --filter label=com.docker.compose.service=almanac ')"
-check "go live: holds the switch lock while up runs, and drops it" "held no" "$(held_during_up) $([ -L "$RUST_STATE/switch.lock" ] && echo yes || echo no)"
-ln -s "$(process_id $$)" "$RUST_STATE/switch.lock"
-run_deploy --go
+check "go live: holds the switch lock while up runs, and drops it" "held free" "$(held_during_up) $(lock_in "$RUST_STATE")"
+take_switch_lock "$RUST_STATE"
+run_deploy --go 9>&-
 check "go live while a switch runs: refused before up" "1 0" "$rc $(called ' up -d')"
-rm "$RUST_STATE/switch.lock"
+exec 9>&-
+export BEFORE_LOCK="echo rust 20261228t010203z >'$RUST_STATE/live-stack'"
+run_deploy --go
+check "go live, a switch to rust that ends just before this has the lock: refused before up" "1 0" "$rc $(called ' up -d')"
+unset BEFORE_LOCK
+echo go >"$RUST_STATE/live-stack"
 export RUST_RUNNING=1
 run_deploy --go
 check "go live beside a running Rust almanac: refused before a build" "1 0 1" "$rc $(called '^docker build') $(grep -c 'file everything twice' "$TMP/err" || true)"

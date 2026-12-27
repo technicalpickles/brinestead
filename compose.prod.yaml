@@ -121,8 +121,8 @@ services:
           sleep 60
         done
     healthcheck:
-      # Unhealthy when no dump is younger than 25 hours.
-      test: ["CMD-SHELL", "test -n \"$$(find /backups -name 'almanac-*.sql' -mmin -1500)\""]
+      # Unhealthy when no daily dump is younger than 25 hours. One that scripts/switch made doesn't count.
+      test: ["CMD-SHELL", "test -n \"$$(find /backups -name 'almanac-????-??-??.sql' -mmin -1500)\""]
       interval: 5m
       timeout: 5s
       retries: 3

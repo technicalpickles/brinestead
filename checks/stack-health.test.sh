@@ -160,6 +160,11 @@ run_check
 check "an empty live-stack file: unknown, not rust" "3 STACK UNKNOWN - live-stack is neither rust, go nor switching" "$rc $out"
 rm "$TMP/state/live-stack"
 
+printf '%s\n' "$healthy" >"$TMP/ps.txt"
+ln -s "$here/stack-health" "$TMP/link"
+check "called through a symlink" "STACK OK - 4 services healthy" "$("$TMP/link" 2>&1)"
+check "called as bash stack-health, from its own directory" "STACK OK - 4 services healthy" "$(cd "$here" && bash stack-health 2>&1)"
+
 touch "$TMP/fail"
 run_check
 check "docker fails" "3 STACK UNKNOWN - docker not reachable" "$rc $out"

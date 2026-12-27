@@ -20,7 +20,9 @@ echo "deploy $* [live-stack=$(cut -d ' ' -f 1 "$BRINED_ALMANAC_STATE/live-stack"
 side=rust
 [ "${1:-}" != --go ] || side=go
 [ ! -e "$W/deploy-fails" ] || { echo restarting >"$W/$side.almanac"; exit 1; }
-[ "$(readlink "$BRINED_ALMANAC_STATE/switch.lock")" = "$BRINED_ALMANAC_SWITCH_LOCK" ] || { echo "the deploy cannot tell the lock is its caller's" >&2; exit 1; }
+source "$(dirname "$0")/stacks.sh"
+take_switch_lock "$BRINED_ALMANAC_STATE" || { echo "the deploy cannot take over its caller's lock" >&2; exit 1; }
+[ -n "$BRINED_ALMANAC_OP_TOKEN" ] || [ -n "${BRINED_ALMANAC_COMPOSE_PROJECT:-}" ] || { echo "the deploy would ask av while nothing files" >&2; exit 1; }
 echo running >"$W/$side.almanac"
 STUB
 
@@ -49,6 +51,7 @@ case "$*" in
   "rm ${side}123") case $state in running | restarting) exit 1 ;; none) exit 1 ;; *) echo none >"$W/$side.almanac" ;; esac ;;
   "inspect --format "*"NetworkSettings"*) echo "net " ;;
   "inspect --format "*) ! grep -q READ_ONLY=0 "$W/$side.env" || echo xx ;;
+  "image inspect --format {{.Id}} "*) echo sha256:e6ad9e3ee15d0123456789 ;;
   "image inspect "*) [ ! -e "$W/$side.noimage" ] ;;
   "volume inspect "*) [ ! -e "$W/$side.novolume" ] ;;
   "run "*sha256sum*) case "$*" in *"cd /go;"*) f=go ;; *) f=rust ;; esac; cat "$W/$f.files" ;;
@@ -67,7 +70,7 @@ case "$*" in
   *" pg_dump "*)
     echo "-- $side"
     [ ! -e "$W/$side.loaded" ] || sed -n "s/^COMMENT ON TABLE runs/COMMENT ON TABLE public.runs/p" "$W/$side.loaded"
-    echo "-- PostgreSQL database dump complete" ;;
+    [ -e "$W/$side.cut" ] || echo "-- PostgreSQL database dump complete" ;;
   *"information_schema.columns"*) cat "$W/$side.schema" ;;
   *"FROM pending"*) cat "$W/$side.unfinished" ;;
   *"pg_stat_activity"*) cat "$W/$side.clients" 2>/dev/null || true ;;
@@ -93,17 +96,33 @@ case "$*" in
     [ ! -e "$W/starts" ] || echo running >"$W/$(cat "$W/starts").almanac" ;;
 esac
 STUB
-printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/caffeinate"
-# The real ln, except that $W/before-lock is a script that runs once before a lock is made.
-cat >"$TMP/bin/ln" <<STUB
+# It outlives the switch, by a moment.
+cat >"$TMP/bin/caffeinate" <<'STUB'
+#!/usr/bin/env bash
+if { : >&9; } 2>/dev/null; then touch "$W/caffeinate-has-the-lock"; fi
+STUB
+cat >"$TMP/bin/av" <<'STUB'
+#!/usr/bin/env bash
+echo "av $*" >>"$LOG"
+[ ! -e "$W/av-fails" ] || exit 1
+shift 3
+export BRINED_ALMANAC_OP_TOKEN=stub
+exec "$@"
+STUB
+# The real perl, which takes the locks, except that $W/before-lock is a script that runs once first.
+cat >"$TMP/bin/perl" <<STUB
 #!/usr/bin/env bash
 if [ -e "\$W/before-lock" ]; then mv "\$W/before-lock" "\$W/ran"; . "\$W/ran"; fi
-exec $(command -v ln) "\$@"
+exec $(command -v perl) "\$@"
 STUB
-chmod +x "$TMP/bin/docker" "$TMP/bin/ln" "$TMP/bin/caffeinate" "$REPO/scripts/deploy"
+chmod +x "$TMP/bin/"* "$REPO/scripts/deploy"
+unset BRINED_ALMANAC_OP_TOKEN BRINED_ALMANAC_AV_REEXEC
 export PATH="$TMP/bin:$PATH" HOME=$TMP/home
 export BRINED_ALMANAC_STATE=$TMP/rust-state BRINED_ALMANAC_GO_STATE=$TMP/go-state BRINED_ALMANAC_SWITCH_DRAIN_SECONDS=0
 RUST=$BRINED_ALMANAC_STATE
+
+# shellcheck source=scripts/stacks.sh
+source "$here/stacks.sh"
 
 fails=0
 check() {
@@ -139,6 +158,8 @@ run_switch() {
 state_of() { if [ "$1" = rust ]; then echo "$RUST"; else echo "$BRINED_ALMANAC_GO_STATE"; fi; }
 said() { grep -c -- "$1" "$TMP/out" "$TMP/err" | awk -F: '{ n += $2 } END { print n }'; }
 called() { grep -c -- "$1" "$LOG" || true; }
+# lock_is: free, or held by a process that this test did not hand its own lock to.
+lock_is() { (exec 9>&-; take_switch_lock "$RUST" && echo free || echo held); }
 marker() { if [ -e "$RUST/live-stack" ]; then cut -d ' ' -f 1 "$RUST/live-stack"; else echo none; fi; }
 # Calls that change a stack, whatever the script says it did.
 changed() { grep -cE '^deploy |^docker (compose .* (stop|start|up) |run .*(cp -a| check)|compose .*(CREATE|DROP|ALTER) DATABASE)' "$LOG" || true; }
@@ -166,9 +187,18 @@ refused() {
   check "$name: so does --apply" "1 0 1 $was" "$rc $(changed) $(said "$want") $(marker)"
 }
 world rust; echo none >"$W/go.almanac"
-refused "go was never deployed" "no almanac container, so there is no build" go
+refused "go was never deployed" "If it was never deployed, do that first" go
 world rust; echo brined-almanac-go:prod >"$W/go.image"
 refused "go's container names :prod, which moves" "tag of its own" go
+# What it says to do has to work while the other side is live, so not a deploy.
+world go; rm "$RUST/build-rust"
+refused "rust's build was never noted" "has no almanac container and no build noted" rust
+sed -n "s/.*with: \(echo .*\)<tag>\( >.*\)/\1abc1234\2/p" "$TMP/err" >"$TMP/name-one"
+bash "$TMP/name-one"
+run_switch --to rust --apply
+check "rust's build, named as it says: the way back works" "0 rust 1" "$rc $(marker) $(called '^deploy --keep-puller --rollback abc1234')"
+world go; echo e6ad9e3ee15d >"$RUST/build-rust"
+refused "rust's noted build is a bare id" "Remove its container if it has one, with docker rm -f brined-almanac-prod-almanac-1, and name one" rust
 world rust; touch "$W/go.noimage"
 refused "go's image is gone" "there is no image" go
 world rust; sed -i.bak /READ_ONLY/d "$W/go.env"
@@ -213,13 +243,38 @@ for to in go rust; do
   check "to $to: both sides dumped" "2 2" "$(find "$RUST/switches" -name '*.sql' | wc -l | tr -d ' ') $(find "$RUST/switches" -name '*.tar' | wc -l | tr -d ' ')"
   check "to $to: nobody else can read the dumps" "" "$(find "$RUST/switches" -type f -perm +077)"
   check "to $to: only $to's store is loaded" "no yes" "$([ -e "$W/$from.loaded" ] && echo yes || echo no) $([ -e "$W/$to.loaded" ] && echo yes || echo no)"
-  check "to $to: no lock is left" "" "$(find "$RUST" -name '*lock*')"
+  check "to $to: asks av for the token before it changes anything, and once" "1 0" \
+    "$(called '^av ') $(sed '/^av /,$d' "$LOG" | grep -cE '^docker (compose .* (stop|start) |tag |rm )' || true)"
+  check "to $to: the lock is free, and caffeinate never had it" "free no" "$(lock_is) $([ -e "$W/caffeinate-has-the-lock" ] && echo yes || echo no)"
   # Only Go records that a run failed, and only Go would have tried it again.
   lost=1
   [ $from = rust ] || lost=2
   check "to $to: says what was never filed" "1 $lost" "$(said "^switch: $lost finding(s) that $from failed to file") $(cat "$RUST"/switches/*/left-behind.tsv | wc -l | tr -d ' ')"
   run_switch --to $to --apply
   check "to $to, again: nothing to do" "0 0" "$rc $(changed)"
+done
+
+world rust; touch "$W/av-fails"
+run_switch --to go --apply
+check "av hands over no token: nothing was changed" "1 0 none running" "$rc $(changed) $(marker) $(cat "$W/rust.almanac")"
+
+# Docker names a container's image by its id once the tag has moved to another build.
+for case in "rust go e6ad9e3ee15d brined-almanac" "go rust brined-almanac-go:prod brined-almanac-go"; do
+  read -r from to image name <<<"$case"
+  world "$from"; echo "$image" >"$W/$from.image"
+  run_switch --to "$to" --apply
+  check "$from ran as $image: that build gets a tag of its own before its container goes" "0 $name:kept-e6ad9e3ee15d docker tag docker rm" \
+    "$rc $(cat "$RUST/build-$from") $(grep -oE "^docker (tag $image $name:kept-e6ad9e3ee15d|rm)" "$LOG" | cut -d ' ' -f 1,2 | xargs)"
+  rm "$W/$from.image"
+  run_switch --to "$from" --apply
+  check "$from ran as $image: the way back brings that build" "0 $from 1" "$rc $(marker) $(called '^deploy .*--rollback kept-e6ad9e3ee15d')"
+done
+
+for side in rust go; do
+  world rust; touch "$W/$side.cut"
+  run_switch --to go --apply
+  check "the dump of $side is cut short: stops before copying, and keeps no dump of it" "1 switching-to-go 0 1 0" \
+    "$rc $(marker) $(called ' cp -a ') $(said "the dump of the $side store is cut short") $(find "$RUST/switches" -name "$side.sql" | wc -l | tr -d ' ')"
 done
 
 world rust; echo '0 waiting, 0 running, 2 not delivered' >"$W/rust.unfinished"
@@ -326,18 +381,47 @@ world rust; : >"$RUST/live-stack"
 run_switch --to go --apply
 check "an empty live-stack is not taken for rust" "1 0 1" "$rc $(changed) $(said 'live-stack says unreadable')"
 
-# The lock. Its target is the holder's pid and start time.
-# shellcheck source=scripts/stacks.sh
-source "$here/stacks.sh"
-world rust; ln -s "$(process_id $$)" "$RUST/switch.lock"
+# The lock.
+world rust
+take_switch_lock "$RUST"
+run_switch --to go --apply 9>&-
+check "another switch is running: refused before it looks at anything" "1 0 1" "$rc $(wc -l <"$LOG" | tr -d ' ') $(said "is running, as process $$ or")"
+exec 9>&-
 run_switch --to go --apply
-check "another switch is running: refused before it looks at anything" "1 0 1" "$rc $(wc -l <"$LOG" | tr -d ' ') $(said "is running, as process $$")"
-sleep 0 & dead=$!; wait $dead
-for stale in "$dead Sat Dec 26 00:00:00 2026" "$$ Sat Dec 26 00:00:00 2020" "$dead"; do
-  world rust; ln -s "$stale" "$RUST/switch.lock"
-  run_switch --to go --apply
-  check "the lock [${stale#* }] of a killed run, whose pid may be in use again, does not block" "0 go 0" "$rc $(marker) $(find "$RUST" -name '*.lock*' | wc -l | tr -d ' ')"
-done
+check "that one is done, and its lock file is still there: goes" "0 go" "$rc $(marker)"
+
+# Killed with what it started still at work, as a docker command is.
+world rust
+cat >"$TMP/killed" <<'EOF'
+source "$1/stacks.sh"
+take_switch_lock "$2" || exit 1
+sleep 60 &
+echo $! >"$3"
+kill -9 $$
+EOF
+bash "$TMP/killed" "$here" "$RUST" "$TMP/child" 2>/dev/null || true
+run_switch --to go --apply
+check "a killed run's command is still at work: refused, and says how to find it" "1 0 1" "$rc $(changed) $(said "lsof .*rust-state/switch.flock lists")"
+kill "$(cat "$TMP/child")"
+for _ in $(seq 50); do [ "$(lock_is)" = held ] || break; sleep 0.1; done
+run_switch --to go --apply
+check "and once that is gone: goes" "0 go" "$rc $(marker)"
+
+# Many at once, on what a killed run left. Each keeps what it got until all have tried.
+world rust
+echo 1 >"$RUST/switch.flock"
+ln -s "1 Sat Dec 26 00:00:00 2020" "$RUST/switch.lock"
+mkdir "$TMP/takers"
+cat >"$TMP/taker" <<'EOF'
+source "$1/stacks.sh"
+until [ -e "$3/go" ]; do :; done
+if take_switch_lock "$2"; then echo got; else echo refused; fi >"$3/$$"
+until [ "$(find "$3" -name '[0-9]*' -size +0 | wc -l)" -eq 8 ]; do sleep 0.1; done
+EOF
+for _ in 1 2 3 4 5 6 7 8; do bash "$TMP/taker" "$here" "$RUST" "$TMP/takers" & done
+touch "$TMP/takers/go"
+wait
+check "eight at once: one gets it" "1 got 7 refused" "$(cat "$TMP/takers"/[0-9]* | sort | uniq -c | xargs)"
 world rust
 # The other switch commits just before this one gets the lock.
 cat >"$W/before-lock" <<'EOF'
@@ -352,22 +436,21 @@ mkdir "$TMP/ports"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\n[ "$3" = 18702 ]\n' >"$TMP/bin/nc"
 chmod +x "$TMP/bin/nc"
-ln -s "$dead Sat Dec 26 00:00:00 2020" "$TMP/ports/brined-almanac-port-18703.lock"
 cat >"$TMP/reserve" <<'EOF'
 source "$1/stacks.sh"
 port_locks=$2/ports
-port=$(reserve_port 18700)
-echo "$port" >"$2/ports/$$"
+reserve_port 18700 8
+echo "$reserved_port" >"$2/ports/$$"
 until [ -e "$2/ports/all" ]; do sleep 0.1; done
-release_port "$port"
 EOF
 for _ in 1 2 3 4 5 6; do bash "$TMP/reserve" "$here" "$TMP" & done
-for _ in $(seq 100); do [ "$(find "$TMP/ports" -type f | wc -l)" -lt 6 ] || break; sleep 0.1; done
-check "six rehearsals at once: a port each, past the one in use, and a killed run's is free again" \
+for _ in $(seq 100); do [ "$(find "$TMP/ports" -name '[0-9]*' -size +0 | wc -l)" -lt 6 ] || break; sleep 0.1; done
+check "six rehearsals at once: a port each, past the one in use" \
   "18700 18701 18703 18704 18705 18706" "$(cat "$TMP"/ports/[0-9]* | sort | xargs)"
 touch "$TMP/ports/all"
 wait
-check "six rehearsals at once: every port is released" 0 "$(find "$TMP/ports" -name '*.lock*' | wc -l | tr -d ' ')"
+bash "$TMP/reserve" "$here" "$TMP"
+check "six rehearsals at once: their ports are free again" 2 "$(grep -lx 18700 "$TMP"/ports/[0-9]* | wc -l | tr -d ' ')"
 
 # A throwaway run names everything, and nothing of prod's.
 touch "$REPO/compose.prod.yaml" "$REPO/compose.go.prod.yaml" "$REPO/t.yaml"
@@ -398,6 +481,7 @@ unset BRINED_ALMANAC_SWITCH_DIE_AT
 
 # One docker call fails, each in turn. No run may go on as if it had been answered, and the next one
 # has to end where an undisturbed one does. Eight lanes, each in a world of its own, to save time.
+export BRINED_ALMANAC_OP_TOKEN=stub
 lane() {
   local to=$1 from=$2 n=$3
   TMP=$TMP/$to-$n

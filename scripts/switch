@@ -16,7 +16,8 @@
 # section Switch, for what becomes of them.
 #
 # The side that stops loses its almanac container, so nothing can start it by hand. Its build is
-# noted in build-<side> in the Rust state dir, which is where the way back finds it.
+# noted in build-<side> in the Rust state dir, which is where the way back finds it. A build whose
+# tag has moved to another one, or that ran as :prod, first gets a tag of its own, kept-<image id>.
 #
 # Steps with --apply. Every one can be stopped and the same command run again:
 #   begin       live-stack in the Rust state dir says switching-to-<side>, and neither may deploy live
@@ -52,7 +53,7 @@ die() {
   exit 1
 }
 
-to='' apply=0
+to='' apply=0 args=("$@")
 while [[ $# -gt 0 ]]; do
   case $1 in
     --to)
@@ -81,6 +82,7 @@ case $to in
     ;;
 esac
 
+self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # mise's dev project name would override the one in the compose files.
 unset COMPOSE_PROJECT_NAME
@@ -173,6 +175,8 @@ build_of() {
   [[ -n $image || ! -e $rust_state/build-$1 ]] || image=$(<"$rust_state/build-$1")
   echo "$image"
 }
+# own_tag SIDE IMAGE: it names a build of the side's by a tag that deploy --rollback takes.
+own_tag() { [[ $2 == "$(of "$1" image)":* && ${2##*:} != prod ]]; }
 running() {
   local all
   all=$(containers "$1") || return 1
@@ -283,9 +287,15 @@ fi
 setting() { compose "$1" config --format json almanac | jq -r --arg n "$2" '.services.almanac.environment[$n] // empty'; }
 
 preflight() {
-  local side address
-  [[ -n $to_image ]] || problem "the $to stack has no almanac container, so there is no build to start; deploy it once first"
-  [[ -z $to_image || ($to_image == "$(of "$to" image)":* && $to_tag != prod) ]] || problem "the $to almanac was made from $to_image, not a $(of "$to" image) build with a tag of its own"
+  local side address image name_one
+  image=$(of "$to" image)
+  # Not a deploy, which refuses while the other side is live.
+  name_one="name one that docker images $image lists, with: echo $image:<tag> >'$rust_state/build-$to'"
+  if [[ -z $to_image ]]; then
+    problem "the $to stack has no almanac container and no build noted for it, so there is no build to start. If it was never deployed, do that first. Otherwise $name_one"
+  elif ! own_tag "$to" "$to_image"; then
+    problem "the $to almanac was made from $to_image, not a $image build with a tag of its own. Remove its container if it has one, with docker rm -f $(of "$to" project)-almanac-1, and $name_one"
+  fi
   [[ -z $to_image ]] || docker image inspect "$to_image" >/dev/null 2>&1 ||
     problem "there is no image $to_image on this Mac; build it from that commit, with docker build -f $(of "$to" containerfile) -t $to_image ."
 
@@ -374,8 +384,17 @@ fi
 
 # --- Changes ---
 
+# The deploy at the end needs the token, and asks av for it when there is none. Here a refusal or a
+# locked Mac changes nothing, and that deploy gets the lock whether or not av passes descriptors on.
+if ((!throwaway)) && [[ $action != cancel && -z ${BRINED_ALMANAC_OP_TOKEN:-} ]]; then
+  [[ -z ${BRINED_ALMANAC_AV_REEXEC:-} ]] || die "av inject ran but set no BRINED_ALMANAC_OP_TOKEN, so nothing was changed"
+  export BRINED_ALMANAC_AV_REEXEC=1
+  log "waiting on av to hand over BRINED_ALMANAC_OP_TOKEN (approve the Automic Vault prompt if one shows)"
+  exec av inject +BRINED_ALMANAC_OP_TOKEN -- "$self" "${args[@]}"
+fi
+
 # OrbStack pauses its VM when the Mac sleeps.
-if ((!throwaway)) && command -v caffeinate >/dev/null; then caffeinate -di -w $$ & fi
+if ((!throwaway)) && command -v caffeinate >/dev/null; then caffeinate -di -w $$ 9>&- & fi
 
 step() {
   if ((throwaway)) && [[ ${BRINED_ALMANAC_SWITCH_DIE_AT:-} == "$1" ]]; then
@@ -577,7 +596,8 @@ EOF
   [[ $sums == "$(state_sums "$to")" ]] || die "the episodes file or the Bugsink cursor differs between the sides"
   grep -q ' bugsink/cursor$' <<<"$sums" || log "$from has no Bugsink cursor, so $to sends the transcripts' history again, which Bugsink drops"
   # In a file of its own: backup makes one dump a day, so today's can be from before the switch, and
-  # the next is a day away. The name is one that backup prunes after 14 days and its healthcheck counts.
+  # the next is a day away. The name is one that backup prunes after 14 days, and that its healthcheck
+  # does not take for a daily one.
   backups=$(of "$to" state)/backups
   fresh=$backups/almanac-switch-$id.sql
   mkdir -p "$backups"
@@ -598,6 +618,12 @@ step start "bringing the $to stack up on its build $to_tag, with scripts/deploy 
 if [[ $from == go ]]; then old=$(live_go "$go_project" -a); else old=$(containers rust | awk '{ print $3 }'); fi
 if [[ -n $old ]]; then
   old_image=$(build_of "$from")
+  if [[ -n $old_image ]] && ! own_tag "$from" "$old_image"; then
+    kept=$(docker image inspect --format '{{.Id}}' "$old_image")
+    kept=$(of "$from" image):kept-$(cut -c 8-19 <<<"$kept")
+    docker tag "$old_image" "$kept"
+    old_image=$kept
+  fi
   [[ -z $old_image ]] || replace "$rust_state/build-$from" "$old_image"
   logs=$(of "$from" state)/logs
   mkdir -p "$logs"
@@ -615,7 +641,6 @@ if ((throwaway)); then
 fi
 # Go has no puller. Rust's ran all along, and its image may be newer than this build, or gone.
 if [[ $to == go ]]; then flag=--go; else flag=--keep-puller; fi
-export BRINED_ALMANAC_SWITCH_LOCK=$lock_id
 scripts/deploy "$flag" --rollback "$to_tag" ||
   die "the state is on $to, but its almanac did not come up, so nothing files. Fix what deploy said and run this again, or go back with scripts/switch --to $from --apply"
 [[ -n $(running "$to") ]] || die "deploy finished, but no $to almanac is running"
