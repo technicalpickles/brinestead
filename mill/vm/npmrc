@@ -1,0 +1,7 @@
+# npm's settings for every account in the mill-runner VM. scripts/mill-vm-bootstrap copies this to
+# /etc/npmrc and links node's own global npmrc to it, so user mill can't change it.
+#
+# npm picks no version published less than 7 days ago, so that a hijacked release has time to be
+# found (docs/adrs/0006-mill-takes-security-findings.md). It still installs one that a lockfile
+# already names. The fix-alerts skill says when a run may take a newer one, and how.
+min-release-age=7

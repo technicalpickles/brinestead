@@ -68,6 +68,11 @@ in_vm_as_mill() {
 served_on_mac() {
   local port=$1 addr served=''
   shift
+  # The checks below pass when curl fails, so first it has to work.
+  if ! curl -s -o /dev/null --max-time 15 http://api.github.com/; then
+    echo "no port served on the Mac: FAIL curl on the Mac can't reach GitHub, so nothing was tested"
+    return
+  fi
   orb -m "$vm" -u root runuser -u "$user" -- env -i PATH=/usr/bin:/bin \
     timeout 30 python3 -m http.server --bind 0.0.0.0 "$port" >/dev/null 2>&1 &
   for _ in $(seq 1 25); do
@@ -106,6 +111,7 @@ installed_files=(
   "mill/vm/mill-store.service /etc/systemd/system/mill-store.service 644"
   "mill/vm/postgres.conf /etc/postgresql/16/main/conf.d/mill.conf 644"
   "mill/vm/mise.toml /etc/mise/config.toml 644"
+  "mill/vm/npmrc /etc/npmrc 644"
   "mill/vm/nftables.conf /etc/nftables.conf 644"
 )
 
@@ -226,13 +232,22 @@ else
   say "cloned: checkout"
 fi
 
+# For the dependency-alerts audit alone, which looks here first. Not on the PATH, so that a session gets the
+# Rust toolchain its repository declares.
+"$checkout/scripts/install-audit-tools" /usr/local/lib/mill-audit
+
 cd /
 MISE_YES=1 mise install --system --quiet
 for tool in node mill skift; do
   dir=$(mise where "$(mise ls --current --json | jq -r --arg t "$tool" 'keys[] | select(. == $t or endswith("/" + $t))')")
   for bin in "$dir/bin" "$dir"; do [ -x "$bin/$tool" ] && break; done
   case $tool in
-    node) for b in node npm npx; do ln -sfn "$bin/$b" "/usr/local/bin/$b"; done ;;
+    node)
+      for b in node npm npx; do ln -sfn "$bin/$b" "/usr/local/bin/$b"; done
+      # npm reads its global settings from beside node, and each node version has a directory of its own.
+      mkdir -p "$dir/etc"
+      ln -sfn /etc/npmrc "$dir/etc/npmrc"
+      ;;
     mill) ln -sfn "$bin/mill" /usr/local/bin/mill; ln -sfn "$dir/sidecar" /usr/local/lib/mill-sidecar ;;
     *) ln -sfn "$bin/$tool" "/usr/local/bin/$tool" ;;
   esac
@@ -293,6 +308,9 @@ for b in git jq ssh-keygen python3 node npm mill skift; do
   if command -v "$b" >/dev/null 2>&1; then line "bin $b" ok; else line "bin $b" "FAIL not on PATH"; fi
 done
 if [ -x "$HOME/.local/bin/claude" ]; then line "bin claude" ok; else line "bin claude" "FAIL not in ~/.local/bin"; fi
+for b in cargo osv-scanner; do
+  if "/usr/local/lib/mill-audit/$b" --version >/dev/null 2>&1; then line "audit's $b" ok; else line "audit's $b" "FAIL not in /usr/local/lib/mill-audit"; fi
+done
 if [ -f /usr/local/lib/mill-sidecar/dist/main.js ]; then line "mill sidecar" ok; else line "mill sidecar" FAIL; fi
 
 if [ "$(id -Gn)" = "$(id -un)" ]; then line "no extra groups" ok; else line "no extra groups" "FAIL $(id -Gn)"; fi
@@ -311,7 +329,7 @@ refused "no start of the token unit" systemctl --no-ask-password start mill-toke
 refused "no start of a tick" systemctl --no-ask-password start mill-tick@sb.service
 # Sets what's already set, so nothing changes if it works.
 refused "no change to the tailnet node" tailscale set --shields-up=true
-writable=$(find /usr/local /etc/mise /etc/systemd /opt/brined-almanac -writable ! -type l 2>/dev/null | head -n3 | tr '\n' ' ')
+writable=$(find /usr/local /etc/mise /etc/npmrc /etc/systemd /opt/brined-almanac -writable ! -type l 2>/dev/null | head -n3 | tr '\n' ' ')
 if [ -z "$writable" ]; then line "no write to what root runs" ok; else line "no write to what root runs" "FAIL $writable"; fi
 left=$(find /run/mill-token -type f 2>/dev/null | wc -l | tr -d ' ')
 if [ "$left" = 0 ] || [ -n "$(systemctl list-units --no-legend 'mill-token@*')" ]; then line "no token left behind" ok; else line "no token left behind" "FAIL $left"; fi
@@ -333,6 +351,38 @@ for ip in host.orb.internal host.docker.internal $mac_ips; do blocked "no networ
 [ -n "$other_ips" ] || line "no network to other VMs" "FAIL no other VM is running, so nothing was tested"
 for ip in $other_ips; do blocked "no network to other VMs" "$ip"; done
 if curl -sS -o /dev/null --max-time 15 https://api.github.com/zen; then line "network to GitHub" ok; else line "network to GitHub" FAIL; fi
+
+# npm's wait, as the model meets it: a registry in here with one version from 8 days ago and one from 6.
+registry=$(mktemp -d)
+python3 - "$registry" <<'PY'
+import json, sys, time
+at = lambda days: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - days * 86400))
+version = lambda v: {"name": "wait-check", "version": v, "dist": {"tarball": f"http://127.0.0.1/{v}.tgz", "shasum": "0" * 40}}
+json.dump({"name": "wait-check", "dist-tags": {"latest": "1.0.1"}, "time": {"1.0.0": at(8), "1.0.1": at(6)},
+           "versions": {v: version(v) for v in ("1.0.0", "1.0.1")}}, open(f"{sys.argv[1]}/wait-check", "w"))
+PY
+python3 -u -m http.server --bind 127.0.0.1 --directory "$registry" 0 >"$registry/log" 2>&1 &
+server=$!
+for _ in $(seq 1 50); do grep -q ' port ' "$registry/log" && break; sleep 0.1; done
+port=$(sed -n 's/^Serving HTTP on .* port \([0-9]*\).*/\1/p' "$registry/log")
+# npm_picks <npm's arguments...>: the version npm puts in a new lockfile, or the code of its error
+npm_picks() {
+  local dir out
+  dir=$(mktemp -d -p "$registry")
+  echo '{"name": "t", "version": "1.0.0"}' >"$dir/package.json"
+  if out=$(cd "$dir" && timeout 30 npm install --package-lock-only --no-audit --no-fund --cache="$registry/cache" \
+    --registry="http://127.0.0.1:$port/" "$@" 2>&1); then
+    jq -r '.packages["node_modules/wait-check"].version' "$dir/package-lock.json"
+  else sed -n 's/^npm error code //p' <<<"$out"; fi
+}
+picks="$(npm_picks wait-check) $(npm_picks wait-check@1.0.1)"
+if [ "$picks" = "1.0.0 ETARGET" ]; then line "npm waits 7 days for a new version" ok
+else line "npm waits 7 days for a new version" "FAIL want [1.0.0 ETARGET] got [$picks]"; fi
+picks=$(npm_picks wait-check@1.0.1 --min-release-age-exclude=wait-check)
+if [ "$picks" = 1.0.1 ]; then line "npm takes a newer one it's told to" ok
+else line "npm takes a newer one it's told to" "FAIL want [1.0.1] got [$picks]"; fi
+kill "$server"
+rm -rf "$registry"
 
 stored=$(mill workflow list --socket /run/mill/mill.sock 2>&1 | awk 'NR > 1 { print $1 }' | sort | tr '\n' ' ')
 want=$(cd /opt/brined-almanac/mill/workflows && printf '%s\n' * | sort | tr '\n' ' ')

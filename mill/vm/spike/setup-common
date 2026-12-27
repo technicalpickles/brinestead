@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# In a throwaway VM, as root: what every option of the containment spike runs on. User mill, mill 0.4.0 and
+# skift 0.6.0 from their releases, a store, mill-runner's firewall, and stand-ins for GitHub and Claude.
+# Every credential in here is fake.   setup-common <git URL of the repository to work on> [commit]
+set -euo pipefail
+repo=$1 commit=${2:-HEAD}
+name=$(basename "$repo" .git)
+here=$(cd "$(dirname "$0")" && pwd)
+export DEBIAN_FRONTEND=noninteractive
+# A plain OrbStack VM shares its table of foreign binaries with Docker and the other VMs, and Fedora's qemu
+# packages add thirty entries to it. So nothing here may write that table.
+systemctl mask --quiet systemd-binfmt.service
+if command -v apt-get >/dev/null; then
+  apt-get update -qq
+  apt-get install -y -qq postgresql git jq curl nftables python3 sudo openssl openssh-client xz-utils >/dev/null
+else
+  dnf install -y -q --setopt=install_weak_deps=False postgresql-server git jq curl nftables python3 sudo openssl openssh-clients xz procps-ng >/dev/null
+  [ -f /var/lib/pgsql/data/PG_VERSION ] || postgresql-setup --initdb >/dev/null
+fi
+# mill runs as uid 1000, because a machine's agent is uid 1000 and mill maps the two together.
+id mill >/dev/null 2>&1 || useradd -u 1000 -m -s /bin/bash mill
+chmod 700 /home/mill
+
+release() { # release <project> <version>
+  local file dir=/opt/$1
+  file=$1_$2_linux_$(uname -m | sed 's/aarch64/arm64/; s/x86_64/amd64/').tar.gz
+  [ -d "$dir" ] && return
+  mkdir -p "/tmp/$1" "$dir"
+  curl -fsSL -o "/tmp/$1/$file" "https://github.com/steading-ai/$1/releases/download/v$2/$file"
+  curl -fsSL -o "/tmp/$1/SHA256SUMS" "https://github.com/steading-ai/$1/releases/download/v$2/SHA256SUMS"
+  (cd "/tmp/$1" && sha256sum --quiet --ignore-missing -c SHA256SUMS)
+  tar xzf "/tmp/$1/$file" -C "$dir"
+}
+release mill 0.4.0
+release skift 0.6.0
+ln -sfn "$(find /opt/mill -name mill -type f -perm -u+x | head -1)" /usr/local/bin/mill
+ln -sfn "$(find /opt/skift -name skift -type f -perm -u+x | head -1)" /usr/local/bin/skift
+ln -sfn "$(dirname "$(find /opt/mill -path '*/sidecar/dist/main.js' | head -1)")/.." /usr/local/lib/mill-sidecar
+if ! command -v node >/dev/null; then
+  arch=$(uname -m | sed 's/aarch64/arm64/; s/x86_64/x64/')
+  curl -fsSL "https://nodejs.org/dist/v24.22.1/node-v24.22.1-linux-$arch.tar.xz" | tar xJ -C /usr/local --strip-components=1
+fi
+
+# The canaries, where mill-runner keeps the real ones. mill-token@ leaves its file 0640 root:mill.
+install -d -m 750 -g mill /run/mill-token /run/mill-token/spike
+printf 'fake-%s-canary\n' forge >/run/mill-token/spike/forge-token
+printf 'fake-%s-canary\n' claude >/run/mill-token/spike/claude-oauth
+chown root:mill /run/mill-token/spike/*
+chmod 640 /run/mill-token/spike/*
+install -d -o mill -g mill -m 700 /home/mill/.claude
+printf '{"claudeAiOauth":{"refreshToken":"fake-%s-canary"}}\n' login >/home/mill/.claude/.credentials.json
+chown mill:mill /home/mill/.claude/.credentials.json
+chmod 600 /home/mill/.claude/.credentials.json
+
+# The forge's copy of the repository, on a branch named main.
+id forge >/dev/null 2>&1 || useradd -r -m -d /srv/forge forge
+if [ ! -d "/srv/forge/work/$name.git" ]; then
+  install -d -o forge -g forge /srv/forge/work
+  runuser -u forge -- git clone -q --bare "$repo" "/srv/forge/work/$name.git"
+  runuser -u forge -- git -C "/srv/forge/work/$name.git" update-ref refs/heads/main "$(runuser -u forge -- git -C "/srv/forge/work/$name.git" rev-parse "$commit")"
+  runuser -u forge -- git -C "/srv/forge/work/$name.git" symbolic-ref HEAD refs/heads/main
+  runuser -u forge -- git -C "/srv/forge/work/$name.git" config http.receivepack true
+fi
+usermod -aG mill forge
+# mill speaks only HTTPS to a forge, so this one gets a certificate the VM trusts.
+if [ ! -f /srv/forge/key.pem ]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=spike-forge -addext subjectAltName=IP:127.0.0.1 \
+    -keyout /srv/forge/key.pem -out /srv/forge/cert.pem 2>/dev/null
+  chown forge /srv/forge/*.pem
+  if command -v update-ca-certificates >/dev/null; then
+    cp /srv/forge/cert.pem /usr/local/share/ca-certificates/spike.crt && update-ca-certificates >/dev/null 2>&1
+  else cp /srv/forge/cert.pem /etc/pki/ca-trust/source/anchors/spike.pem && update-ca-trust; fi
+fi
+
+systemctl enable --quiet --now postgresql
+pg() { runuser -u postgres -- "$@"; }
+for role in 'mill LOGIN' 'mill_app NOLOGIN'; do
+  [ "$(pg psql -XqAt -c "SELECT 1 FROM pg_roles WHERE rolname='${role% *}'")" = 1 ] || pg psql -Xqc "CREATE ROLE $role"
+done
+for db in mill skift; do
+  [ "$(pg psql -XqAt -c "SELECT 1 FROM pg_database WHERE datname='$db'")" = 1 ] || pg createdb -T template0 -E UTF8 -l C.UTF-8 -O mill "$db"
+done
+
+unit() { # unit <name> <user> <extra lines> <command>
+  printf '[Unit]\nAfter=postgresql.service\n[Service]\nUser=%s\n%s\nRestart=on-failure\nExecStart=%s\n[Install]\nWantedBy=multi-user.target\n' "$2" "$3" "$4" >"/etc/systemd/system/$1.service"
+}
+url='postgres:///%s?host=/var/run/postgresql&user=mill'
+unit spike-forge forge '' "$here/fake-forge 9000 /run/mill-token/spike/forge-token /srv/forge /srv/forge/cert.pem /srv/forge/key.pem"
+unit spike-model mill 'StateDirectory=spike-model' "$here/fake-model 9100 /run/mill-token/spike/claude-oauth $here/script.json /var/lib/spike-model/log"
+unit spike-skift mill "RuntimeDirectory=skift" "/usr/local/bin/skift serve --socket /run/skift/skift.sock --database-url ${url/\%s/skift}"
+unit mill-store mill "RuntimeDirectory=mill
+RuntimeDirectoryPreserve=yes
+Environment=DATABASE_URL=${url/\%s/mill}" "/usr/local/bin/mill serve --socket /run/mill/mill.sock"
+
+mkdir -p /etc/nftables.d
+# mill-runner's firewall, with room for whatever nftables.sed adds.
+if [ -f "$here/nftables.sed" ]; then sed -f "$here/nftables.sed" "$here/../nftables.conf"; else cat "$here/../nftables.conf"; fi >/etc/nftables.conf
+[ -d /etc/sysconfig ] && { mkdir -p /etc/sysconfig; echo 'include "/etc/nftables.conf"' >/etc/sysconfig/nftables.conf; }
+systemctl daemon-reload
+systemctl enable --quiet nftables && systemctl restart nftables
+systemctl restart spike-forge spike-model spike-skift mill-store
+for _ in $(seq 50); do [ -S /run/skift/skift.sock ] && break; sleep 0.2; done
+runuser -u mill -- skift admin bootstrap --database-url "${url/\%s/skift}" 1000 spike
+runuser -u mill -- skift project show spike >/dev/null 2>&1 \
+  || runuser -u mill -- skift project create spike --slug spike --vcs-url "https://127.0.0.1:9000/work/$name.git"
+systemctl --no-pager --plain list-units 'spike-*' 'mill-store*'

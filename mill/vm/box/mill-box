@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Run a command where mill's model may be: in this run's checkout, with mill's own account hidden from it.
+#   mill-box <command> [arguments]      (as mill, in a run's checkout)
+#
+# The command sees the system read-only, the checkout, a home of the run's own, and mill's workspace
+# socket. It has its own processes and its own network, whose only ways out are the two sockets in
+# $sockets: the proxy, which knows a list of hosts, and mill's model gateway. mill's home, its tokens,
+# its store and the rest of /run aren't there. When the command ends, so does all it started.
+set -euo pipefail
+sockets=/run/mill-box
+checkout=$(realpath "$PWD")
+run=$(dirname "$checkout")
+# Only a run's checkout: this directory is about to be writable by the model.
+[[ $checkout == */workspaces/*/* ]] || { echo "mill-box: $checkout isn't a run's checkout" >&2; exit 78; }
+[ $# -gt 0 ] || { echo "usage: mill-box <command> [arguments]" >&2; exit 64; }
+
+home=$run/box-home
+mkdir -p "$home"
+# The home is mounted before the checkout, which mill keeps under its own home. /proc/sys is read-only
+# because OrbStack's kernel lets a user namespace's root open core_pattern to write.
+args=(
+  --unshare-all --unshare-user --die-with-parent --new-session --disable-userns --cap-drop ALL --hostname mill-box
+  --proc /proc --ro-bind /proc/sys /proc/sys --dev /dev --tmpfs /tmp --tmpfs /run --tmpfs /home --tmpfs /var --dir /var/tmp
+  --ro-bind /usr /usr --ro-bind-try /opt /opt
+  --symlink usr/bin /bin --symlink usr/sbin /sbin --symlink usr/lib /lib --symlink usr/lib64 /lib64
+  --bind "$home" "$HOME" --bind "$checkout" "$checkout"
+  --ro-bind "$sockets" "$sockets" --chdir "$checkout"
+  --setenv HTTPS_PROXY http://127.0.0.1:3128 --setenv NO_PROXY '127.0.0.1,localhost'
+)
+# Of /etc, what programs need to run and to check a certificate.
+for name in alternatives ca-certificates group hosts ld.so.cache ld.so.conf ld.so.conf.d localtime mise nsswitch.conf passwd pki ssl; do
+  args+=(--ro-bind-try "/etc/$name" "/etc/$name")
+done
+[ -z "${WORKSPACE_SOCKET:-}" ] || args+=(--bind "$WORKSPACE_SOCKET" "$WORKSPACE_SOCKET")
+[ -z "${TMPDIR:-}" ] || args+=(--dir "$TMPDIR")
+# A git config that mill wrote for the run, which holds no credential.
+[ ! -f "${GIT_CONFIG_GLOBAL:-/dev/null/none}" ] || args+=(--ro-bind "$GIT_CONFIG_GLOBAL" "$GIT_CONFIG_GLOBAL")
+
+# shellcheck disable=SC2016
+exec bwrap "${args[@]}" -- /bin/bash -c '
+  for port in 3128 8080; do
+    socat "TCP-LISTEN:$port,bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:'"$sockets"'/$port.sock" &
+  done
+  for port in 3128 8080; do
+    for _ in {1..50}; do (: <"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break; sleep 0.02; done
+  done
+  "$@"' mill-box "$@"

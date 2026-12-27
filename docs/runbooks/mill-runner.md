@@ -1,6 +1,6 @@
 # Runbook: the mill-runner VM
 
-mill works on real repositories in an OrbStack VM on the Mac. The alerts it reads carry text from outside, so assume its model can be tricked. The VM and the Linux user `mill` are the boundary: a tricked model shouldn't reach the Mac, my GitHub login, the GitHub App's private key, or farmhand's credentials. [What this doesn't protect against](#what-this-doesnt-protect-against) is the rest of the story.
+mill works on real repositories in an OrbStack VM on the Mac. It reads text from outside and runs other people's packages ([what, and from whom](../adrs/0006-mill-takes-security-findings.md#context)), so assume its model can be tricked. The VM and the Linux user `mill` are the boundary: a tricked model shouldn't reach the Mac, my GitHub login, the GitHub App's private key, or farmhand's credentials. [What this doesn't protect against](#what-this-doesnt-protect-against) is the rest of the story.
 
 How far to take this follows mill's own [threat model](https://github.com/steading-ai/mill/blob/main/SECURITY.md): contain a session that goes wrong (a mistake, a bad instruction, something it read and believed). Stopping someone who is deliberately steering it is out of scope, so prefer a cheap setting on the repository over a new gate that costs me a step every time.
 
@@ -20,6 +20,7 @@ Why mill gets a VM and a GitHub App apart from farmhand's is [ADR 0004](../adrs/
 | `/var/lib/mill-budget/mac.jsonl` | root | An empty file. Its time is when Claude was last used on the Mac, which the tick's budget rule reads. `scripts/mill-start` on the Mac sets it before each tick. |
 | `tailscaled` | root | The VM's own node on the tailnet, tagged `tag:mill`. It's who [skift](#skift) takes mill for. |
 | `/etc/mill-tick/skift.env` | root, 0644 | skift's address, which the tick and mill read from. The bootstrap writes it. |
+| `/etc/npmrc` | root, 0644 | npm's settings for every account, linked from node's own directory. npm picks no version published less than 7 days ago ([ADR 0006](../adrs/0006-mill-takes-security-findings.md#decision)). |
 | `/etc/mill-token/op-token` | root, 0600 | The 1Password service account token. It reads the `mill-runner` vault, which holds the App's key. |
 | `/opt/brined-almanac` | root | A clone of `main`. mill reads its scripts and workflow from here and can't change them. |
 | `~mill/.local/state/mill/workspaces/signing` | `mill` | mill's commit signing key, made in the VM. |
@@ -371,7 +372,7 @@ In this order. The ones marked **Josh** need his accounts. An agent can do the r
 2. **Josh:** [one-time steps](#one-time-steps) 1 to 4, the 1Password token and the Claude login. Check: `--check-app` says `App permissions: ok`, and `--verify` has no `pending` but the ones for skift.
 3. **[skift](#skift):** give the VM a tailnet node and an `agent` principal. It needs mill 0.4.0 and skift 0.6.0, and steps 5 to 7 wait for it. Check: `--verify` has no `pending`, and says `can't answer skift's gates: ok`.
 4. **Josh:** [one-time steps](#one-time-steps) 5 to 7, which lock the repository and install the App. Check: `--try-app sb` says `reaches: technicalpickles/sb` and `token removed`.
-5. **Josh decides, an agent can open the pull request:** opt `sb` in, with `fair_game = ["mill"]` in `tiers.toml`, and `untrusted_input = ["mill"]` too if mill may take security findings. [What that accepts](../mill-tick.md#what-it-doesnt-protect-against) comes first. Once it's merged, run `scripts/mill-vm-bootstrap`, because the tick reads the VM's checkout. Check: this prints `sb`'s entry with `fair_game`.
+5. **Josh decides, an agent can open the pull request:** opt `sb` in, with `fair_game = ["mill"]` in `tiers.toml`, and `untrusted_input = ["mill"]` too if mill may take security findings. [What that accepts](../mill-tick.md#what-it-doesnt-protect-against) comes first. Once it's merged, run `scripts/mill-vm-bootstrap`, because the tick reads the VM's checkout. Check: this prints `sb`'s entry with what you declared, and for findings `--verify` says `npm waits 7 days for a new version: ok`.
 
    ```bash
    orb -m mill-runner -u root grep -A 5 '"technicalpickles/sb"' /opt/brined-almanac/tiers.toml
@@ -493,4 +494,4 @@ There's no sandbox inside the VM, by choice. Everything `mill` can do, a tricked
 - CPU, memory and disk have no limits, so a runaway build can starve the Mac. `orb config set machine.mill-runner.memory_mib 8192` sets one.
 - The firewall lists OrbStack's addresses as they are in 2.2.5. Run `--verify` after an OrbStack update.
 
-**Supply chain:** the bootstrap trusts Ubuntu, 1Password, mise, Tailscale and Anthropic's installer, and a build of the repository runs its dependencies' install scripts as `mill`.
+**Supply chain:** the bootstrap trusts Ubuntu, 1Password, mise, Tailscale and Anthropic's installer. Cargo and `osv-scanner`, for [the audit](../workflows.md#mill), are pinned by hash in `scripts/install-audit-tools`. And a build of the repository runs its dependencies' install scripts as `mill`.

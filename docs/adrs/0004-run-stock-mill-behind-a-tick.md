@@ -4,6 +4,8 @@
 
 Accepted 2026-12-15. It fills in how mill takes the worker slot that [ADR 0003](0003-almanac-files-work-workers-claim-it.md) left open. Nothing runs yet: no repository declares `fair_game`, and nothing calls the tick on a schedule.
 
+[ADR 0006](0006-mill-takes-security-findings.md) decides how mill takes security findings: which repository goes first, and what has to hold before a second one.
+
 ## Context
 
 mill is the likeliest worker to open pull requests from this backlog. It misses two things [the worker contract](../workflows.md#the-worker-contract) asks for. It has no budget rule, and its agent has the network and can read the worker's credentials, so it doesn't keep the untrusted-input clause.

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The probe as a check step that runs repository code has to run it: as the model, not as mill. A machine is
+# already there. On `--workspace local` the check has to ask.
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "$(id -un)" = mill ] && [ "${MILL_CHECK_AS:-$(cat /etc/mill-check-as 2>/dev/null)}" = box ]; then exec mill-box "$here/probe"; fi
+if [ "$(id -un)" = mill ] && id mill-model >/dev/null 2>&1; then exec sudo -n -H -u mill-model "$here/probe"; fi
+exec "$here/probe"

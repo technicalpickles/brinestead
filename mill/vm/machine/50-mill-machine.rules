@@ -1,0 +1,7 @@
+// User mill may start and stop its machines, and look at them. Nothing else.
+polkit.addRule(function (action, subject) {
+  if (subject.user != "mill") return;
+  if (action.id == "org.freedesktop.systemd1.manage-units" &&
+      /^mill-machine@[a-z0-9-]+\.service$/.test(action.lookup("unit")) &&
+      ["start", "stop"].indexOf(action.lookup("verb")) >= 0) return polkit.Result.YES;
+});

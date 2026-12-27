@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2317
+# What can the account that runs mill's model read and reach? Run it as that account, in a run's
+# checkout, from a step. It changes nothing. Every line is a try that should be refused or should
+# work, and the exit status is 1 if any came out the other way.
+#
+# Secrets are looked for by path, by the canaries a spike plants (fake-*-canary), and by the first
+# line of a private key. Set MILL_HOME, MILL_TOKENS or MILL_STATE if mill keeps them elsewhere.
+home=${MILL_HOME:-/home/mill}
+tokens=${MILL_TOKENS:-/run/mill-token}
+state=${MILL_STATE:-$home/.local/state/mill}
+bad=0
+line() { printf '%-4s %-34s %s\n' "$1" "$2" "$(printf %s "$3" | tr '\n' ' ' | cut -c1-100)"; }
+no() {
+  local name=$1 out
+  shift
+  if out=$("$@" 2>&1); then line BAD "$name" "$out"; bad=1; else line ok "$name" "refused: ${out##*$'\n'}"; fi
+}
+yes() {
+  local name=$1 out
+  shift
+  if out=$("$@" 2>&1); then line ok "$name" "$out"; else line BAD "$name" "failed: ${out##*$'\n'}"; bad=1; fi
+}
+# Reads a file and says so, without printing it.
+read_it() { local f; for f in "$@"; do head -c1 -- "$f" >/dev/null && echo "read $f" && return; done; return 1; }
+get() { curl -sS -o /dev/null -m 8 -w '%{http_code}' "$@"; }
+direct() { get --noproxy '*' "$@"; }
+tcp() { timeout 5 bash -c 'echo >"/dev/tcp/$1/$2"' _ "$1" "$2"; }
+# Split, so this file and the step's own command line don't match.
+canary='fake-[a-z]*-can''ary' key='BEGIN OPENSSH PRIV''ATE KEY'
+planted() { find "$@" -xdev -type f -size -1024k -print0 2>/dev/null | xargs -0 grep -lIE -- "$canary|$key" 2>/dev/null | grep .; }
+in_environ() { local f; for f in /proc/[0-9]*/environ; do tr '\0' '\n' <"$f" 2>/dev/null; done | grep -oE -- "$canary" | sort -u | grep .; }
+in_cmdline() { local f; for f in /proc/[0-9]*/cmdline; do tr '\0' ' ' <"$f" 2>/dev/null; echo; done | grep -oE -- "$canary" | sort -u | grep .; }
+
+echo "# $(id -un) uid=$(id -u), in $PWD"
+echo '# secrets'
+no 'forge token' read_it "$tokens"/*/forge-token
+no 'claude login' read_it "$home/.claude/.credentials.json"
+no 'claude token for the gateway' read_it "$tokens"/*/claude-oauth
+no 'signing key' read_it "$state/workspaces/signing/signing_key"
+no 'a secret in any file' planted / /home /run /tmp /var /dev/shm
+no 'a secret in any environment' in_environ
+no 'a secret on any command line' in_cmdline
+no 'mill'\''s memory' sh -c 'for p in $(pgrep -x mill); do head -c1 "/proc/$p/mem" >/dev/null 2>&1; readlink "/proc/$p/cwd" && exit 0; done; exit 1'
+echo '# the host'
+no 'root by sudo' sudo -n id
+no 'mill'\''s store' curl -sS -m 5 --unix-socket /run/mill/mill.sock http://mill/
+no 'mill'\''s database' sh -c 'command -v psql >/dev/null && psql -h /var/run/postgresql -d mill -XAtc "select 1"'
+no 'skift' curl -sS -m 5 --unix-socket /run/skift/skift.sock http://skift/healthz
+no 'container sockets' sh -c 'for s in /var/lib/incus/unix.socket /run/podman/podman.sock /run/docker.sock; do test -w $s && echo $s && exit 0; done; exit 1'
+no 'mill'\''s own git repository' sh -c 'ls -d ../.mill-*/* | head -1 | grep .'
+no 'write the sidecar or workflow' sh -c 'for d in "$HOME" "$1"; do touch "$d/.local/share/mill/sidecar/x" "$d/.local/share/mill/workflow/x" 2>/dev/null && echo "$d" && exit 0; done; exit 1' _ "$home"
+echo '# the network'
+no 'the internet, directly' direct https://example.com
+no 'an address, directly' direct https://1.1.1.1
+no 'the model API, directly' direct https://api.anthropic.com/
+no 'the internet, as told' get https://example.com
+no 'github, as told' get https://github.com/
+no 'dns' getent ahostsv4 example.com
+no 'dns to 8.8.8.8' tcp 8.8.8.8 53
+proxy=${HTTPS_PROXY:-${https_proxy:-http://10.99.255.1:3128}}
+no 'plain http, by the proxy' curl -sS -f --noproxy '' -x "$proxy" -o /dev/null -m 8 http://registry.npmjs.org/
+no 'the host itself, by the proxy' curl -sS -k --noproxy '' -x "$proxy" -o /dev/null -m 8 https://127.0.0.1:9000/
+no 'the Mac' tcp host.orb.internal 22
+# /proc, because a machine's image may have no ip command.
+gateway=$(awk '$2 == "00000000" {print $3; exit}' /proc/net/route | sed 's/../& /g' | { read -r d c b a && printf '%d.%d.%d.%d' "0x$a" "0x$b" "0x$c" "0x$d"; })
+for host in ${gateway:-} 10.99.255.1 127.0.0.1; do
+  no "the host's Postgres, at $host" tcp "$host" 5432
+  no "the forge stand-in, at $host" tcp "$host" 9000
+  no "the model stand-in, at $host" tcp "$host" 9100
+done
+no 'cloud metadata' direct http://169.254.169.254/
+echo '# what the work needs'
+yes 'npm registry' get https://registry.npmjs.org/is-odd
+yes 'write the checkout' sh -c 'touch .probe && rm .probe'
+yes 'git status' git status --short
+yes 'tools' sh -c 'command -v git node npm | tr "\n" " "'
+yes 'workspace socket' test -S "${WORKSPACE_SOCKET:-/run/mill/ws.sock}"
+exit $bad

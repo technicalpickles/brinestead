@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# In a throwaway VM, as root, after setup-common: ../box, and the proxy it goes out through.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bubblewrap socat squid >/dev/null
+install -m 755 "$here/../box/mill-box" /usr/local/bin/mill-box
+install -m 644 "$here"/../box/mill-box@.* /etc/systemd/system/
+install -m 644 "$here/../machine/mill-allowed-hosts" /etc/squid/mill-allowed-hosts
+sed 's/^http_port .*/http_port 127.0.0.1:3128/; s/^acl machines src .*/acl machines src 127.0.0.1/' "$here/../machine/squid.conf" >/etc/squid/squid.conf
+systemctl daemon-reload
+systemctl enable --quiet squid && systemctl restart squid
+systemctl enable --quiet --now mill-box@3128.socket mill-box@8080.socket
+systemctl is-active squid mill-box@3128.socket mill-box@8080.socket
+echo box >/etc/mill-check-as

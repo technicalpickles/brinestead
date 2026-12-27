@@ -1,0 +1,108 @@
+#!/usr/bin/python3 -I
+"""A GitLab with one repository, for the containment spike: git over HTTPS and the few API calls mill makes.
+
+Every request has to carry the token in the file named on the command line, so a push or a merge
+request that lands shows that mill used it.   fake-forge <port> <token file> <directory of repos> <certificate> <key>
+"""
+import base64
+import json
+import os
+import re
+import ssl
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlsplit
+
+PORT, TOKEN, ROOT = int(sys.argv[1]), open(sys.argv[2], encoding="utf-8").read().strip(), sys.argv[3]
+MERGES = {}
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", f"{ROOT}/{repo}.git", *args], capture_output=True, text=True).stdout.strip()
+
+
+class Forge(BaseHTTPRequestHandler):
+    def log_message(self, form, *args):
+        sys.stderr.write("forge: " + form % args + "\n")
+
+    def authorized(self):
+        given = self.headers.get("PRIVATE-TOKEN") or ""
+        scheme, _, value = (self.headers.get("Authorization") or "").partition(" ")
+        if scheme == "Bearer":
+            given = value
+        elif scheme == "Basic":
+            given = base64.b64decode(value).decode().partition(":")[2]
+        return given == TOKEN
+
+    def answer(self, status, body, headers=()):
+        raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        for name, value in headers or [("Content-Type", "application/json")]:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def handle_any(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if (self.headers.get("Transfer-Encoding") or "") == "chunked":
+            body = b""
+            while size := int(self.rfile.readline().split(b";")[0], 16):
+                body += self.rfile.read(size)
+                self.rfile.readline()
+            self.rfile.readline()
+        else:
+            body = self.rfile.read(length)
+        if not self.authorized():
+            return self.answer(401, {"message": "401 Unauthorized"}, [("WWW-Authenticate", 'Basic realm="forge"')])
+        url = urlsplit(self.path)
+        if url.path.startswith("/api/v4/"):
+            return self.api(url, json.loads(body) if body else {})
+        return self.backend(url, body)
+
+    do_GET = do_POST = do_PUT = do_DELETE = handle_any
+
+    def backend(self, url, body):
+        env = {
+            "PATH": os.environ["PATH"], "GIT_PROJECT_ROOT": ROOT, "GIT_HTTP_EXPORT_ALL": "1", "REMOTE_USER": "mill",
+            "REQUEST_METHOD": self.command, "PATH_INFO": url.path, "QUERY_STRING": url.query,
+            "CONTENT_TYPE": self.headers.get("Content-Type") or "", "CONTENT_LENGTH": str(len(body)),
+            "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding") or "",
+            "GIT_PROTOCOL": self.headers.get("Git-Protocol") or "",
+        }
+        out = subprocess.run(["git", "http-backend"], input=body, capture_output=True, env=env).stdout
+        head, _, rest = out.partition(b"\r\n\r\n")
+        headers = [tuple(line.split(": ", 1)) for line in head.decode().split("\r\n") if ": " in line]
+        status = next((int(v.split()[0]) for n, v in headers if n == "Status"), 200)
+        self.answer(status, rest, [(n, v) for n, v in headers if n != "Status"])
+
+    def api(self, url, body):
+        match = re.fullmatch(r"/api/v4/projects/([^/]+)(/.*)?", url.path)
+        repo, rest = unquote(match[1]), match[2] or ""
+        if not rest:
+            return self.answer(200, {"id": 1, "path_with_namespace": repo, "default_branch": "main", "squash_option": "always"})
+        if branch := re.fullmatch(r"/repository/branches/(.+)", rest):
+            sha = git(repo, "rev-parse", "--verify", "-q", "refs/heads/" + unquote(branch[1]))
+            return self.answer(200, {"name": unquote(branch[1]), "commit": {"id": sha}}) if sha else self.answer(404, {"message": "404"})
+        if rest == "/merge_requests" and self.command == "POST":
+            number = len(MERGES) + 1
+            MERGES[number] = {
+                "iid": number, "state": "opened", "source_branch": body["source_branch"], "target_branch": body["target_branch"],
+                "web_url": f"https://127.0.0.1:{PORT}/{repo}/-/merge_requests/{number}", "title": body["title"],
+                "sha": git(repo, "rev-parse", "refs/heads/" + body["source_branch"]), "detailed_merge_status": "mergeable",
+            }
+            sys.stderr.write(f"forge: OPENED {MERGES[number]}\n")
+            return self.answer(201, MERGES[number])
+        if rest == "/merge_requests":
+            return self.answer(200, [m for m in MERGES.values() if f"source_branch={m['source_branch']}" in unquote(url.query)])
+        if number := re.fullmatch(r"/merge_requests/(\d+)", rest):
+            return self.answer(200, MERGES[int(number[1])])
+        return self.answer(200, [])
+
+
+server = ThreadingHTTPServer(("127.0.0.1", PORT), Forge)
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain(sys.argv[4], sys.argv[5])
+server.socket = tls.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
