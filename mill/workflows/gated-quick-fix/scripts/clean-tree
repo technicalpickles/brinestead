@@ -6,6 +6,9 @@
 # (docs/domain-model.md §"Capability set"). Diagnostics go to stderr, which
 # is what the session sees as the next prompt when this fails.
 set -euo pipefail
+# mill runs a check as itself, beside its credentials, and the session wrote what this reads. So it runs in
+# mill-box, and nowhere if there is none (docs/runbooks/mill-runner.md#the-box).
+[ "${1:-}" = --boxed ] || exec mill-box "$0" --boxed
 
 dirty=$(git status --porcelain)
 if [ -n "$dirty" ]; then

@@ -20,6 +20,9 @@
 #
 # The report is under .git so that writing it leaves the tree clean.
 set -euo pipefail
+# mill runs a check as itself, beside its credentials, and the session wrote what this reads. So it runs in
+# mill-box, and nowhere if there is none (docs/runbooks/mill-runner.md#the-box).
+[ "${1:-}" = --boxed ] || exec mill-box "$0" --boxed
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$(git rev-parse --show-toplevel)"

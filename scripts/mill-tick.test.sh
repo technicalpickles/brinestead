@@ -24,12 +24,16 @@ R=$TMP/repo
 mkdir -p "$R/scripts" "$TMP/bin"
 cp "$repo_root/budget.toml" "$R/budget.toml"
 TOKEN=ghs_stubtokenvalue
+CLAUDE_TOKEN=sk-ant-stubclaudetoken
+SIDECAR=mill/vm/box/sidecar/dist/main.js
 ADDRESS=http://skift.test:7777
 export ALMANAC_MILL_LOG_DIR=$TMP/log ALMANAC_BUDGET_TRANSCRIPTS=$TMP/transcripts
-export MILL_SIDECAR=$TMP/sidecar.js SKIFT_ADDRESS=$ADDRESS CREDENTIALS_DIRECTORY=$TMP/creds
-unset SKIFT_SOCKET SKIFT_CONFIG SKIFT_PROJECT
+export XDG_STATE_HOME=$TMP/state SKIFT_ADDRESS=$ADDRESS CREDENTIALS_DIRECTORY=$TMP/creds
+unset MILL_SIDECAR SKIFT_SOCKET SKIFT_CONFIG SKIFT_PROJECT
 mkdir -p "$ALMANAC_BUDGET_TRANSCRIPTS"
-: >"$MILL_SIDECAR"
+# The tick only asks whether mill-box is there. mill's sessions and checks start it.
+printf '#!/bin/sh\nexit 1\n' >"$TMP/bin/mill-box"
+chmod +x "$TMP/bin/mill-box"
 
 # npm, as far as the tick asks it: how many days it waits for a new version, for the HOME mill gets.
 cat >"$TMP/bin/npm" <<STUB
@@ -57,8 +61,8 @@ TMP = Path("$TMP")
 STUB
 cat >>"$TMP/bin/mill" <<'STUB'
 VALUED = {"--project", "--workflow", "--workflow-dir", "--origin", "--skift-socket", "--skift-address", "--socket",
-          "--env-mode"}
-SWITCHES = {"--no-ask", "--dry-run"}
+          "--env-mode", "--sidecar", "--gateway-listen"}
+SWITCHES = {"--no-ask", "--dry-run", "--gateway"}
 
 def die(why):
     sys.exit(f"mill: {why}")
@@ -225,12 +229,15 @@ reset() {
   local pid
   for pid in $(cat "$TMP/pids" 2>/dev/null || true); do kill -KILL "$pid" 2>/dev/null || true; done
   rm -rf "$TMP/log" "$R/local" "$R/mill"
-  rm -rf "$TMP/creds"
+  rm -rf "$TMP/creds" "$TMP/state"
   rm -f "$TMP"/{calls,skift-calls,pids,dry-running,out,err} "$TMP"/{worker,budget,raw,dry-run,mill}-* \
     "$TMP"/{skift-fails,page2.json,page3.json,seen.json,step-up,overlap}
   # Where root's unit delivers the token: mill-token@<repo>.service.
   mkdir -p "$TMP/creds"
   echo "$TOKEN" >"$TMP/creds/forge-token"
+  echo "$CLAUDE_TOKEN" >"$TMP/creds/claude-oauth"
+  mkdir -p "$R/${SIDECAR%/*}"
+  : >"$R/$SIDECAR"
   cp "$here/mill-tick" "$tick"
   : >"$TMP/calls"
   : >"$TMP/skift-calls"
@@ -418,6 +425,31 @@ STUB
   ALMANAC_BUDGET_TRANSCRIPTS=$transcripts stopped "no-transcripts [${transcripts##*/}]" "no transcripts under $transcripts"
   cat "$TMP/stub-budget-check" >"$R/scripts/budget-check"
 done
+
+# A session of mill's writes its transcripts in its run's box-home, which the Mac's know nothing of.
+own=$TMP/state/mill/workspaces/01RUN/box-home/.claude/projects
+session() { mkdir -p "$own/-checkout" && echo '{}' >"$own/-checkout/s.jsonl"; }
+reset
+alpha
+session
+try --run --repo alpha
+check "own-session-just-now" "0 no" "$rc $(there "$TMP/worker-argv")"
+has "own-session-says-why" "$TMP/out" "a session of mill's wrote a transcript 0m ago; needs 30m"
+for at in 203001010000 202001010000; do
+  touch -t "$at" "$own/-checkout/s.jsonl"
+  try
+  has "own-session-that-set-its-time [$at]" "$TMP/out" "a session of mill's wrote a transcript 0m ago; needs 30m"
+done
+try --now "$(python3 -c 'from datetime import datetime, timedelta; print((datetime.now().astimezone() + timedelta(minutes=31)).isoformat())')"
+has "own-session-a-while-ago" "$TMP/out" "decision: take alpha#3"
+# The model can leave a link in its home. The tick doesn't look where it leads.
+reset
+alpha
+mkdir -p "$TMP/state/elsewhere/projects" "${own%/.claude/projects}"
+echo '{}' >"$TMP/state/elsewhere/projects/s.jsonl"
+ln -s "$TMP/state/elsewhere" "${own%/projects}"
+try
+has "own-session-behind-a-link" "$TMP/out" "decision: take alpha#3"
 
 # --- refusals -----------------------------------------------------------------------------------
 reset
@@ -675,7 +707,8 @@ stopped "missing-tiers" "tiers.toml"
 # --- the decision ---------------------------------------------------------------------------------
 command_for() { # command_for N: the mill command for alpha#N
   echo "run alpha#$1 --project alpha --workflow dependency-alerts --workflow-dir $R/mill/workflows/dependency-alerts" \
-    "--origin https://github.com/technicalpickles/alpha.git --skift-address $ADDRESS --env-mode strict --no-ask"
+    "--origin https://github.com/technicalpickles/alpha.git --skift-address $ADDRESS --env-mode strict --no-ask" \
+    "--sidecar $R/$SIDECAR --gateway --gateway-listen 127.0.0.1:8080"
 }
 reset
 { node 1 technicalpickles/alpha true untrusted-input; node 5 technicalpickles/beta true; node 7 technicalpickles/alpha true untrusted-input; } | nodes
@@ -910,6 +943,12 @@ for said in "" "\n" "  \n\t\n"; do
 done
 reset
 alpha
+rm "$TMP/creds/claude-oauth"
+unfit "no-claude-token" "no Claude token in $TMP/creds: No such file or directory"
+echo >"$TMP/creds/claude-oauth"
+unfit "empty-claude-token" "the Claude token in $TMP/creds is empty"
+reset
+alpha
 chmod 000 "$TMP/creds/forge-token"
 unfit "unreadable-token" "no token in $TMP/creds: Permission denied"
 chmod 600 "$TMP/creds/forge-token"
@@ -949,11 +988,16 @@ work 3 alpha p2 | marked
 echo null >"$TMP/npm-wait"
 try --run --repo alpha
 check "an-ordinary-node-needs-no-wait" "0" "$rc"
-for sidecar in "" relative.js "$TMP/nope.js"; do
-  reset
-  alpha
-  MILL_SIDECAR=$sidecar unfit "no-sidecar [$sidecar]" "MILL_SIDECAR is not the absolute path"
-done
+# No session starts outside the box, whatever the environment says.
+reset
+alpha
+rm "$R/$SIDECAR"
+MILL_SIDECAR=$TMP/bin/skift unfit "no-box-sidecar" "$R/$SIDECAR is missing, so no session could start in the box"
+reset
+alpha
+mv "$TMP/bin/mill-box" "$TMP/mill-box.away"
+unfit "no-mill-box" "mill-box is not on PATH, so no session or check could start"
+mv "$TMP/mill-box.away" "$TMP/bin/mill-box"
 reset
 alpha
 node 3 technicalpickles/alpha false >"$TMP/seen.json"
@@ -965,7 +1009,7 @@ unfit "no-node-by-now" "skift printed something that is not a node"
 reset
 alpha
 mkdir -p "$TMP/bin-no-mill"
-ln -sf "$TMP/bin/skift" "$TMP/bin-no-mill/skift"
+ln -sf "$TMP/bin/skift" "$TMP/bin/mill-box" "$TMP/bin-no-mill"
 PATH="$TMP/bin-no-mill:${PATH#"$TMP/bin:"}" unfit "no-mill-on-path" "mill is not on PATH"
 check "failed-preflights-do-not-count-as-runs" "0" "$(ticks 'map(select(.event == "start")) | length')"
 
@@ -980,7 +1024,10 @@ lacks "mills-dry-run-gets-no-token" "$TMP/dry-run-env" "CREDENTIALS_DIRECTORY"
 check "mill-reads-the-delivered-token" "$TMP/creds/forge-token $TOKEN" "$(cat "$TMP/worker-file") $(cat "$TMP/worker-token")"
 check "the-tick-leaves-roots-token-alone" "$TOKEN" "$(cat "$TMP/creds/forge-token")"
 check "mill-has-no-stdin" "null" "$(cat "$TMP/worker-stdin")"
-for f in worker-argv worker-env out err log/ticks.jsonl; do lacks "token-not-in-$f" "$TMP/$f" "$TOKEN"; done
+for f in worker-argv worker-env out err log/ticks.jsonl; do
+  lacks "token-not-in-$f" "$TMP/$f" "$TOKEN"
+  lacks "claude-token-not-in-$f" "$TMP/$f" "$CLAUDE_TOKEN"
+done
 check "run-is-logged" "tick start outcome" "$(ticks 'map(.event) | join(" ")')"
 check "run-log-lines-share-an-id" "1" "$(ticks 'map(.tick) | unique | length')"
 check "run-logs-the-outcome" "alpha#3 technicalpickles/alpha done 0 the node is done" \
@@ -990,9 +1037,9 @@ check "run-logs-the-outcome" "alpha#3 technicalpickles/alpha done 0 the node is 
 reset
 alpha
 GH_TOKEN=secret1 GITHUB_TOKEN=secret2 OP_SERVICE_ACCOUNT_TOKEN=secret3 SOME_NEW_TOKEN=secret4 MILL_FORGE_TOKEN=secret5 \
-  SKIFT_PROJECT=beta SKIFT_SOCKET=/nope SKIFT_CONFIG=/nope MILL_CONFIG=/some/mill.toml try --run --repo alpha
+  SKIFT_PROJECT=beta SKIFT_SOCKET=/nope SKIFT_CONFIG=/nope MILL_CONFIG=/some/mill.toml MILL_SIDECAR=/some/main.js try --run --repo alpha
 check "run-with-an-ambient-skift-socket-and-config" "0" "$rc"
-check "mill-environment-is-an-allowlist" "CREDENTIALS_DIRECTORY MILL_CONFIG MILL_SIDECAR" \
+check "mill-environment-is-an-allowlist" "CREDENTIALS_DIRECTORY MILL_CONFIG" \
   "$(cut -d= -f1 "$TMP/worker-env" | grep -vxE 'HOME|LANG|LC_ALL|LC_CTYPE|LOGNAME|PATH|SHELL|TERM|TMPDIR|TZ|USER|XDG_RUNTIME_DIR|XDG_CONFIG_HOME|XDG_STATE_HOME|DBUS_SESSION_BUS_ADDRESS|MILL_SOCKET|PWD|SHLVL|_|__CF.*' | sort | paste -sd' ' -)"
 lacks "ambient-credentials-stay-out" "$TMP/worker-env" "secret"
 has "mill-keeps-path" "$TMP/worker-env" "PATH=$PATH"
@@ -1483,7 +1530,7 @@ if [ -z "$skip_reason" ]; then
   # A short HOME: mill refuses a workspace whose socket path would be too long.
   home=$(mktemp -d /tmp/mtick.XXXXXX)
   sockets=(--skift-socket /nonexistent/skift.sock --socket /nonexistent/mill.sock)
-  real_mill() { env -i HOME="$home" PATH="$PATH" "$real" "$@" 2>&1 || true; }
+  real_mill() { env -i HOME="$home" PATH="$PATH" CREDENTIALS_DIRECTORY="$TMP/creds" "$real" "$@" 2>&1 || true; }
   # Arguments are fine when real mill gets as far as asking skift for the node.
   for argv in "" "run" "walk alpha#3 --project alpha" "run alpha#3" "run alpha#3 --project=" "run alpha#3 --project" \
     "run alpha#3 beta#1 --project alpha" "run alpha#3 --project alpha --bogus" "run alpha#3 --project alpha --env-mode loose" \
@@ -1500,7 +1547,7 @@ if [ -z "$skip_reason" ]; then
   alpha
   try
   # Nothing listens on port 9 here, so real mill gets as far as dialing skift's address.
-  read -ra words <<<"$(sed -n "s|^would run: mill ||; s|$ADDRESS|http://127.0.0.1:9|p" "$TMP/out")"
+  read -ra words <<<"$(sed -n "s|^would run: mill ||; s|--gateway-listen 127.0.0.1:8080|--gateway-listen 127.0.0.1:0|; s|$ADDRESS|http://127.0.0.1:9|p" "$TMP/out")"
   real_mill "${words[@]}" >"$TMP/real-mill-out"
   has "real-mill-takes-the-ticks-command" "$TMP/real-mill-out" "get node alpha#3: unavailable: dial tcp 127.0.0.1:9"
   # The tick refuses the addresses real mill refuses, and takes the ones it takes.

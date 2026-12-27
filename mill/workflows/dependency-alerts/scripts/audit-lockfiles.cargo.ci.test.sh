@@ -21,6 +21,11 @@ fail() {
 
 # The versions the mill-runner VM gets, kept between runs, and a rustc that fails and records any use but being asked its version,
 # because a build script would be compiled with it. The mill-runner VM has no rustc.
+# In place of the VM's box: it only runs the command.
+mkdir "$TMP/box"
+printf '#!/bin/sh\nexec "$@"\n' >"$TMP/box/mill-box"
+chmod +x "$TMP/box/mill-box"
+export PATH=$TMP/box:$PATH
 mkdir "$TMP/bin"
 tools=${XDG_CACHE_HOME:-$HOME/.cache}/brinestead-audit-tools
 "$here/../../../../scripts/install-audit-tools" "$tools"
@@ -360,7 +365,7 @@ hasnt 'Cleared by'
 saved=$PATH
 for tool in cargo osv-scanner; do
   mkdir "$TMP/no-$tool"
-  for other in node npm git cargo osv-scanner; do
+  for other in node npm git cargo osv-scanner mill-box; do
     [[ $other == "$tool" ]] || ln -s "$(command -v "$other")" "$TMP/no-$tool/$other"
   done
   PATH=$TMP/no-$tool:/usr/bin:/bin

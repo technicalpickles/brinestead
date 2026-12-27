@@ -20,6 +20,11 @@ fail() {
 }
 
 # minimist below 1.2.6 has GHSA-xvch-5gv4-984h. 9.9.9 is made up, and has a made-up advisory.
+# In place of the VM's box: it only runs the command.
+mkdir "$TMP/box"
+printf '#!/bin/sh\nexec "$@"\n' >"$TMP/box/mill-box"
+chmod +x "$TMP/box/mill-box"
+export PATH=$TMP/box:$PATH
 mkdir "$TMP/bin"
 touch "$TMP/forgotten"
 {

@@ -16,6 +16,7 @@ sidecar=$(realpath /usr/local/lib/mill-sidecar)/dist/main.js
 case ${1:-} in
   second-account | box-sidecar)
     sidecar=$here/$1/dist/main.js
+    [ "$1" = second-account ] || sidecar=$here/../box/sidecar/dist/main.js
     # The box works in mill's own workspace directory. The second account can't get into mill's home.
     where=()
     [ "$1" = box-sidecar ] || where=(--workspace-dir /srv/mill-work)

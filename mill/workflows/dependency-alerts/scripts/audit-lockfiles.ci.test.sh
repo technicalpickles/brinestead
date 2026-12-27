@@ -29,6 +29,11 @@ registry=http://127.0.0.1:$(cat "$TMP/port")/
 touch "$TMP/user.npmrc" "$TMP/global.npmrc"
 
 # npm waits up to a minute between retries of a download that fails, so the tests run npm without them.
+# In place of the VM's box: it only runs the command.
+mkdir "$TMP/box"
+printf '#!/bin/sh\nexec "$@"\n' >"$TMP/box/mill-box"
+chmod +x "$TMP/box/mill-box"
+export PATH=$TMP/box:$PATH
 mkdir "$TMP/bin"
 printf '#!/bin/sh\nexec "%s" "$@" --fetch-retries=0\n' "$(command -v npm)" >"$TMP/bin/npm"
 chmod +x "$TMP/bin/npm"

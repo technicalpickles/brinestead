@@ -98,10 +98,21 @@ for want in User=mill "ExecStart=/opt/brined-almanac/scripts/mill-tick --run --r
   TimeoutStartSec=6h5min TimeoutStopSec=2min EnvironmentFile=/etc/mill-tick/skift.env \
   Environment=CREDENTIALS_DIRECTORY=/run/mill-token/%i Environment=HOME=/ Type=oneshot \
   Environment=PATH=/usr/local/bin:/usr/bin:/bin \
-  Environment=MILL_SIDECAR=/usr/local/lib/mill-sidecar/dist/main.js \
   Environment=ALMANAC_BUDGET_TRANSCRIPTS=/var/lib/mill-budget; do
   check "the tick's unit has $want" "$want" "$(awk -v key="${want%=*}=" 'index($0, key) == 1' "$unit")"
 done
+
+# The box, and that it's up before anything can need it.
+for file in "mill-box /usr/local/bin/mill-box 755" "mill-box@.socket /etc/systemd/system/mill-box@.socket 644" \
+  "mill-box@.service /etc/systemd/system/mill-box@.service 644" "squid.conf /etc/squid/squid.conf 644" \
+  "allowed-hosts /etc/squid/mill-allowed-hosts 644"; do
+  check "installs ${file#* }" "yes" \
+    "$(grep -qxF "${file#* } $(base64 <"$here/../mill/vm/box/${file%% *}" | tr -d '\n')" "$TMP/last-args" && echo yes || echo no)"
+done
+check "starts the box's sockets, now and at boot" "systemctl enable --quiet --now mill-box@3128.socket mill-box@8080.socket" \
+  "$(grep -E '^systemctl.*mill-box@' "$TMP/scripts")"
+check "only mill can use the box's sockets" "SocketUser=mill SocketMode=0600" \
+  "$(grep -E '^Socket(User|Mode)=' "$here/../mill/vm/box/mill-box@.socket" | tr '\n' ' ' | sed 's/ $//')"
 
 # mill's store: installed, and started without stopping a run that uses it.
 for file in "mill-store.service /etc/systemd/system/mill-store.service" "postgres.conf /etc/postgresql/16/main/conf.d/mill.conf"; do

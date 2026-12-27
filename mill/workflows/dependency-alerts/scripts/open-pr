@@ -10,15 +10,45 @@
 # It refuses text that seems to mention a secret alert, before anything is
 # pushed. That is a list of words, not a proof.
 #
-# The session can write the checkout's git config, and this step holds a
-# token. So the commits are read with rev-list, which runs no program from
-# that config, and git may not fetch a missing object, which can run one.
+# mill runs a check as itself, beside its credentials, and the session wrote the
+# text and the checkout. So everything that reads those runs in mill-box, without
+# this step's token or mill's socket, and prints the request to open the pull
+# request with. All that happens out here is the two calls to mill, which has the
+# GitHub token (docs/runbooks/mill-runner.md#the-box).
+#
+# The session can write the checkout's git config. So the commits are read with
+# rev-list, which runs no program from that config, and git may not fetch a
+# missing object, which can run one: a program could change what gets checked.
 # Replacement refs are ignored, since a push sends the real commits.
 set -euo pipefail
+file=.git/dependency-pr.md
+
+# verb NAME posts stdin to one of the workspace's verbs. The forge or the network can be away for a moment.
+verb() {
+  local request out pause
+  request=$(cat)
+  for pause in 5 20 0; do
+    if out=$(curl -q -sS --fail-with-body --max-time 300 --unix-socket "$WORKSPACE_SOCKET" \
+      -H "Authorization: Bearer $STEP_TOKEN" -H 'Content-Type: application/json' \
+      --data @- "http://mill/v1/$1" <<<"$request" 2>&1); then
+      return 0
+    fi
+    sleep "$pause"
+  done
+  printf '%s failed three times. The text passed, so leave %s as it is.\n%s\n' "$1" "$file" "$out" >&2
+  return 1
+}
+
+if [[ ${1:-} != --boxed ]]; then
+  request=$(env -u WORKSPACE_SOCKET -u STEP_TOKEN mill-box "$0" --boxed)
+  verb git.push <<<'{}'
+  verb forge.pr <<<"$request"
+  exit
+fi
+
 export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
 
 cd "$(git rev-parse --show-toplevel)"
-file=.git/dependency-pr.md
 
 refuse() {
   echo "Nothing was pushed. $1" >&2
@@ -77,22 +107,5 @@ messages=$(git rev-list --format=%B --encoding=UTF-8 "$base..HEAD") || refuse "g
 audited=$(sed -n 's/^Compared base .* with .\([0-9a-f]\{40,\}\).*/\1/p' .git/dependency-audit.md 2>/dev/null) || true
 [[ -z $audited || $audited == "$(git rev-parse HEAD)" ]] || refuse "the commit here is not the one that was audited, $audited."
 
-# verb NAME posts stdin to one of the workspace's verbs. The forge or the network can be away for a moment.
-verb() {
-  local request out pause
-  request=$(cat)
-  for pause in 5 20 0; do
-    if out=$(curl -q -sS --fail-with-body --max-time 300 --unix-socket "$WORKSPACE_SOCKET" \
-      -H "Authorization: Bearer $STEP_TOKEN" -H 'Content-Type: application/json' \
-      --data @- "http://mill/v1/$1" <<<"$request" 2>&1); then
-      return 0
-    fi
-    sleep "$pause"
-  done
-  printf '%s failed three times. The text passed, so leave %s as it is.\n%s\n' "$1" "$file" "$out" >&2
-  return 1
-}
-
-verb git.push <<<'{}'
 body=$(tail -n +2 "$file" | sed '/./,$!d')
-verb forge.pr <<<"{\"title\": $(printf %s "$title" | quote), \"description\": $(printf %s "$body" | quote), \"target\": \"\"}"
+echo "{\"title\": $(printf %s "$title" | quote), \"description\": $(printf %s "$body" | quote), \"target\": \"\"}"

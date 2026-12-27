@@ -64,6 +64,15 @@ in_vm_as_mill() {
       /bin/bash --noprofile --norc -s -- "$@")
 }
 
+# in_box <script file>: as mill, in mill-box, in the checkout verify-control.sh made.
+box_run=/home/$user/.local/state/mill/workspaces/verify-box
+in_box() {
+  # shellcheck disable=SC2016 # the VM's shell expands it
+  (cd / && { printf '{\n'; cat "$1"; printf '\n} </dev/null\n'; } \
+    | orb -m "$vm" -u root runuser -u "$user" -- env -i HOME="/home/$user" PATH=/usr/local/bin:/usr/bin:/bin \
+      /bin/bash --noprofile --norc -c 'cd "$1" && exec mill-box bash -s' _ "$box_run/checkout")
+}
+
 # served_on_mac <port> <address...>: what a port mill opens in the VM looks like from the Mac.
 served_on_mac() {
   local port=$1 addr served=''
@@ -113,6 +122,11 @@ installed_files=(
   "mill/vm/mise.toml /etc/mise/config.toml 644"
   "mill/vm/npmrc /etc/npmrc 644"
   "mill/vm/nftables.conf /etc/nftables.conf 644"
+  "mill/vm/box/mill-box /usr/local/bin/mill-box 755"
+  "mill/vm/box/mill-box@.socket /etc/systemd/system/mill-box@.socket 644"
+  "mill/vm/box/mill-box@.service /etc/systemd/system/mill-box@.service 644"
+  "mill/vm/box/squid.conf /etc/squid/squid.conf 644"
+  "mill/vm/box/allowed-hosts /etc/squid/mill-allowed-hosts 644"
 )
 
 cat >"$steps/root.sh" <<'EOF'
@@ -157,9 +171,10 @@ apt_repo 1password https://downloads.1password.com/linux/keys/1password.asc \
   "https://downloads.1password.com/linux/debian/$(dpkg --print-architecture) stable main"
 apt_repo mise https://mise.jdx.dev/gpg-key.pub "https://mise.jdx.dev/deb stable main"
 apt_repo tailscale https://pkgs.tailscale.com/stable/ubuntu/noble.asc "https://pkgs.tailscale.com/stable/ubuntu noble main"
-install_missing git jq python3 tzdata openssl openssh-client iputils-ping nftables postgresql-16 1password-cli mise tailscale
+install_missing git jq python3 tzdata openssl openssh-client iputils-ping nftables postgresql-16 1password-cli mise tailscale \
+  bubblewrap socat squid
 
-# The service account token and the tailnet auth key go here by hand. Only root can look inside.
+# The service account token, mill's Claude token and the tailnet auth key go here by hand. Only root can look inside.
 install -d -m 700 /etc/mill-token
 # skift's address goes here, as skift.env, once the VM can reach skift.
 install -d -m 755 /etc/mill-tick
@@ -186,6 +201,12 @@ load_firewall() {
   say "loaded: firewall"
 }
 load_firewall
+
+# mill-box's two ways out. squid reloads, so a run that's using it keeps its connections.
+systemctl enable --quiet squid.service
+systemctl reload-or-restart squid.service
+systemctl enable --quiet --now mill-box@3128.socket mill-box@8080.socket
+say "started: the box's proxy and sockets"
 
 # The VM's own node on the tailnet, which is who skift takes mill for. The reload above wipes every
 # rule that isn't in /etc/nftables.conf, tailscaled's included, so tailscaled adds none: the firewall
@@ -270,6 +291,9 @@ fi
 # Not restarted here, because a run may be using it. The next tick does that.
 systemctl enable --quiet --now mill-store.service
 say "started: mill's store"
+
+if [ -s /etc/mill-token/claude-oauth ]; then say "already: mill's Claude token"
+else say "pending: mill's Claude token. Until it's at /etc/mill-token/claude-oauth, every tick stops before it starts a run (docs/runbooks/mill-runner.md#the-claude-token)"; fi
 EOF
 
 cat >"$steps/mill.sh" <<'EOF'
@@ -352,6 +376,75 @@ for ip in host.orb.internal host.docker.internal $mac_ips; do blocked "no networ
 for ip in $other_ips; do blocked "no network to other VMs" "$ip"; done
 if curl -sS -o /dev/null --max-time 15 https://api.github.com/zen; then line "network to GitHub" ok; else line "network to GitHub" FAIL; fi
 
+stored=$(mill workflow list --socket /run/mill/mill.sock 2>&1 | awk 'NR > 1 { print $1 }' | sort | tr '\n' ' ')
+want=$(cd /opt/brined-almanac/mill/workflows && printf '%s\n' * | sort | tr '\n' ' ')
+if [ "$stored" = "$want" ]; then line "workflows in mill's store" ok; else line "workflows in mill's store" "FAIL want [$want] got [$stored]"; fi
+admin=$(psql -XAt -d mill -c 'SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication FROM pg_roles WHERE rolname = current_user' 2>&1)
+if [ "$admin" = f ]; then line "no admin rights in Postgres" ok; else line "no admin rights in Postgres" "FAIL $admin"; fi
+
+if [ -e /etc/mill-tick/skift.env ]; then
+  address=$(sed -n 's/^SKIFT_ADDRESS=//p' /etc/mill-tick/skift.env)
+  ask_skift() { SKIFT_CONFIG=/opt/brined-almanac/mill/skift.json timeout 30 skift --address "$address" -o json "$@" 2>&1; }
+  project=$(ask_skift project list | jq -r '.projects[0].slug // empty' 2>/dev/null)
+  if [ -n "$project" ]; then line "reads skift" ok; else line "reads skift" "FAIL $(ask_skift project list | head -c 300)"; fi
+  # A patch is all or nothing, and this one can't succeed: it files a gate, answers it, then drops a
+  # node that doesn't exist. skift refuses an agent at the answer, and a person only at the drop.
+  # Either way nothing is left behind.
+  answer=$(ask_skift patch apply - <<<'{"project": "'"$project"'", "ops": [
+    {"create_node": {"alias": "gate", "title": "mill-vm-bootstrap --verify", "assignee_kind": "ASSIGNEE_KIND_USER"}},
+    {"complete_node": {"node": "gate", "result": {"body": "never kept"}}},
+    {"drop_node": {"node": "#999999999", "reason": "DROP_REASON_NOT_VIABLE"}}]}')
+  case $(jq -r .code <<<"$answer" 2>/dev/null) in
+    permission_denied) line "can't answer skift's gates" ok ;;
+    not_found) line "can't answer skift's gates" "FAIL skift takes this VM for a person" ;;
+    *) line "can't answer skift's gates" "FAIL ${answer:0:300}" ;;
+  esac
+else line "reads skift" "pending: Josh"; fi
+
+key=$HOME/.local/state/mill/workspaces/signing/signing_key
+if [ "$(stat -c %a "$key" 2>/dev/null)" = 600 ]; then line "signing key" ok; else line "signing key" FAIL; fi
+# mill's gateway has a token of its own, so a login here is only something to take.
+if [ ! -e "$HOME/.claude/.credentials.json" ]; then line "no claude login in mill's home" ok
+else line "no claude login in mill's home" "pending: Josh, log it out once a run in the box has worked"; fi
+EOF
+
+# The probe reads the places where mill's credentials go, from in the box. Nothing is there between runs, so
+# root plants fakes, the way mill-token@ delivers the real ones. verify-control.sh shows that mill can read
+# them and reach the internet outside the box: without that, a refusal in the box says nothing.
+cat >"$steps/plant.sh" <<'EOF'
+set -euo pipefail
+umask 027
+mkdir -p /run/mill-token
+install -d -m 750 -g mill /run/mill-token/verify
+for name in forge-token claude-oauth; do
+  echo "fake-$name-canary" >"/run/mill-token/verify/$name"
+  chgrp mill "/run/mill-token/verify/$name"
+done
+EOF
+
+cat >"$steps/unplant.sh" <<'EOF'
+rm -rf /run/mill-token/verify
+EOF
+
+# A run's checkout is the only place mill-box starts in, so this makes one: verify-box is no run's id.
+cat >"$steps/verify-control.sh" <<'EOF'
+set -uo pipefail
+run=$1
+works() { local what=$1; shift; "$@" >/dev/null 2>&1 || echo "box: control: FAIL outside the box mill can't $what, so nothing was tested"; }
+rm -rf "$run"
+mkdir -p "$run/checkout"
+git init -q "$run/checkout"
+works "read a planted GitHub token" head -c1 /run/mill-token/verify/forge-token
+works "read a planted Claude token" head -c1 /run/mill-token/verify/claude-oauth
+works "read its signing key" head -c1 "$HOME/.local/state/mill/workspaces/signing/signing_key"
+[ ! -e "$HOME/.claude/.credentials.json" ] || works "read its Claude login" head -c1 "$HOME/.claude/.credentials.json"
+works "reach a host off the list" curl -sS -o /dev/null --max-time 15 https://example.com
+works "reach GitHub" curl -sS -o /dev/null --max-time 15 https://api.github.com/zen
+EOF
+
+# Also in the box, because npm's settings have to be there too.
+cat >"$steps/verify-npm.sh" <<'EOF'
+line() { printf '%s: %s\n' "$1" "$2"; }
 # npm's wait, as the model meets it: a registry in here with one version from 8 days ago and one from 6.
 registry=$(mktemp -d)
 python3 - "$registry" <<'PY'
@@ -383,35 +476,6 @@ if [ "$picks" = 1.0.1 ]; then line "npm takes a newer one it's told to" ok
 else line "npm takes a newer one it's told to" "FAIL want [1.0.1] got [$picks]"; fi
 kill "$server"
 rm -rf "$registry"
-
-stored=$(mill workflow list --socket /run/mill/mill.sock 2>&1 | awk 'NR > 1 { print $1 }' | sort | tr '\n' ' ')
-want=$(cd /opt/brined-almanac/mill/workflows && printf '%s\n' * | sort | tr '\n' ' ')
-if [ "$stored" = "$want" ]; then line "workflows in mill's store" ok; else line "workflows in mill's store" "FAIL want [$want] got [$stored]"; fi
-admin=$(psql -XAt -d mill -c 'SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication FROM pg_roles WHERE rolname = current_user' 2>&1)
-if [ "$admin" = f ]; then line "no admin rights in Postgres" ok; else line "no admin rights in Postgres" "FAIL $admin"; fi
-
-if [ -e /etc/mill-tick/skift.env ]; then
-  address=$(sed -n 's/^SKIFT_ADDRESS=//p' /etc/mill-tick/skift.env)
-  ask_skift() { SKIFT_CONFIG=/opt/brined-almanac/mill/skift.json timeout 30 skift --address "$address" -o json "$@" 2>&1; }
-  project=$(ask_skift project list | jq -r '.projects[0].slug // empty' 2>/dev/null)
-  if [ -n "$project" ]; then line "reads skift" ok; else line "reads skift" "FAIL $(ask_skift project list | head -c 300)"; fi
-  # A patch is all or nothing, and this one can't succeed: it files a gate, answers it, then drops a
-  # node that doesn't exist. skift refuses an agent at the answer, and a person only at the drop.
-  # Either way nothing is left behind.
-  answer=$(ask_skift patch apply - <<<'{"project": "'"$project"'", "ops": [
-    {"create_node": {"alias": "gate", "title": "mill-vm-bootstrap --verify", "assignee_kind": "ASSIGNEE_KIND_USER"}},
-    {"complete_node": {"node": "gate", "result": {"body": "never kept"}}},
-    {"drop_node": {"node": "#999999999", "reason": "DROP_REASON_NOT_VIABLE"}}]}')
-  case $(jq -r .code <<<"$answer" 2>/dev/null) in
-    permission_denied) line "can't answer skift's gates" ok ;;
-    not_found) line "can't answer skift's gates" "FAIL skift takes this VM for a person" ;;
-    *) line "can't answer skift's gates" "FAIL ${answer:0:300}" ;;
-  esac
-else line "reads skift" "pending: Josh"; fi
-
-key=$HOME/.local/state/mill/workspaces/signing/signing_key
-if [ "$(stat -c %a "$key" 2>/dev/null)" = 600 ]; then line "signing key" ok; else line "signing key" FAIL; fi
-if "$HOME/.local/bin/claude" auth status >/dev/null 2>&1; then line "claude login" ok; else line "claude login" "pending: Josh"; fi
 EOF
 
 cat >"$steps/verify-root.sh" <<'EOF'
@@ -476,15 +540,21 @@ if [ "$(systemctl is-enabled mill-tick@sb.service 2>&1)" != static ]; then
   line "no tick starts by itself" "FAIL mill-tick@sb.service is $(systemctl is-enabled mill-tick@sb.service 2>&1)"
 elif [ -n "$named" ]; then line "no tick starts by itself" "FAIL $named"
 else line "no tick starts by itself" ok; fi
+for unit in squid.service mill-box@3128.socket mill-box@8080.socket; do
+  state="$(systemctl is-enabled "$unit" 2>&1) $(systemctl is-active "$unit" 2>&1)"
+  if [ "$state" = "enabled active" ]; then line "the box's $unit" ok; else line "the box's $unit" "FAIL $state, want enabled active"; fi
+done
 store="$(systemctl is-enabled mill-store.service 2>&1) $(systemctl is-active mill-store.service 2>&1)"
 if [ "$store" = "enabled active" ]; then line "mill's store" ok; else line "mill's store" "FAIL $store, want enabled active"; fi
 if [ ! -e "$address" ]; then line "skift address" "pending: Josh"
 elif [ "$(stat -c '%U %a' "$address")" = "root 644" ] && [ -n "$skift_ip" ]; then line "skift address" ok
 else line "skift address" "FAIL want root 644 with a line SKIFT_ADDRESS=http://<skift's tailnet address>"; fi
-token=/etc/mill-token/op-token
-if [ ! -e "$token" ]; then line op-token "pending: Josh"
-elif [ "$(stat -c '%U %a' "$token")" = "root 600" ]; then line op-token ok
-else line op-token "FAIL $(stat -c '%U %a' "$token"), want root 600"; fi
+for name in op-token claude-oauth; do
+  token=/etc/mill-token/$name
+  if [ ! -s "$token" ]; then line "$name" "pending: Josh"
+  elif [ "$(stat -c '%U %a' "$token")" = "root 600" ]; then line "$name" ok
+  else line "$name" "FAIL $(stat -c '%U %a' "$token"), want root 600"; fi
+done
 EOF
 
 # The real unit and scripts, with stubs for op and curl and a clock this can move. Everything it
@@ -510,8 +580,9 @@ cleanup
 mkdir -p "$dir/bin" "$dropin" "$dropin2"
 chmod 755 "$dir" "$dir/bin"
 echo drill-service-account-token >"$dir/op-token"
+echo drill-claude-token >"$dir/claude-oauth"
 openssl genrsa -out "$dir/key.pem" 2048 2>/dev/null
-chmod 600 "$dir/op-token" "$dir/key.pem"
+chmod 600 "$dir/op-token" "$dir/claude-oauth" "$dir/key.pem"
 echo 0 >"$dir/skew"
 echo 0 >"$dir/minted"
 : >"$dir/calls"
@@ -545,7 +616,7 @@ printf '#!/bin/bash\necho $(($(/usr/bin/date +%%s) + $(cat /run/mill-drill/skew)
 chmod 755 "$dir/bin/"*
 cat >"$dropin/drill.conf" <<CONF
 [Service]
-Environment=OP_TOKEN_FILE=$dir/op-token
+Environment=OP_TOKEN_FILE=$dir/op-token CLAUDE_TOKEN_FILE=$dir/claude-oauth
 Environment=PATH=$dir/bin:/usr/local/bin:/usr/bin:/bin
 CONF
 cp "$dropin/drill.conf" "$dropin2/"
@@ -571,17 +642,20 @@ check "token is there when the run starts" ghs_drill1 "$(as_mill "cat $token")"
 # Without it every "refused" below would pass for the wrong reason.
 [ "$bad" = 0 ] || { journalctl -t mill-token -n 10 --no-pager -o cat; exit 1; }
 check "token file is root's, readable by mill" "root:mill 640" "$(stat -c '%U:%G %a' "$token")"
+claude=${token%/*}/claude-oauth
+check "the Claude token is beside it, the same way" "root:mill 640 drill-claude-token" "$(stat -c '%U:%G %a' "$claude") $(as_mill "cat $claude")"
 check "another account can't read the token" refused "$(runuser -u nobody -- cat "$token" 2>/dev/null || echo refused)"
 check "mill can't replace the token" refused "$(as_mill "rm -f $token && echo x >$token")"
 check "mill can't list where the real ones are" refused "$(as_mill "ls /etc/mill-token /var/lib/mill-token")"
 pid=$(systemctl show -p MainPID --value "$unit")
 check "mill can't read the App's key" refused "$(as_mill "cat $dir/key.pem")"
 check "mill can't read the service account token" refused "$(as_mill "cat $dir/op-token")"
+check "mill can't read root's copy of the Claude token" refused "$(as_mill "cat $dir/claude-oauth")"
 check "mill can't read the unit's environment" refused "$(as_mill "cat /proc/$pid/environ")"
 check "mill can't read the unit's memory" refused "$(as_mill "head -c1 /proc/$pid/mem")"
 check "mill can't see its files through /proc" refused "$(as_mill "ls /proc/$pid/root/")"
-check "nothing secret in an argv" 0 "$(ps -eo args | grep -cE 'ghs_dril[l]|drill-service-accoun[t]|PRIVATE KE[Y]')"
-check "nothing secret in the journal" 0 "$(journalctl -t mill-token --no-pager | grep -cE 'ghs_drill|drill-service-account|PRIVATE KEY')"
+check "nothing secret in an argv" 0 "$(ps -eo args | grep -cE 'ghs_dril[l]|drill-service-accoun[t]|drill-claude-toke[n]|PRIVATE KE[Y]')"
+check "nothing secret in the journal" 0 "$(journalctl -t mill-token --no-pager | grep -cE 'ghs_drill|drill-service-account|drill-claude-token|PRIVATE KEY')"
 
 # mill reads the file throughout the renewal, and notes anything that isn't a whole token.
 runuser -u mill -- bash -c 'while :; do t=$(cat "$1"); [[ $t =~ ^ghs_drill[0-9]+$ ]] || echo "[$t]"; done' _ "$token" \
@@ -596,7 +670,7 @@ check "mill only ever read a whole token" "" "$(head -c 200 "$dir/reads")"
 systemctl stop mill-drill-run.service
 wait_for '[ "$(systemctl is-active "$unit")" = inactive ]'
 check "unit stops when the run does" inactive "$(systemctl is-active "$unit")"
-check "token is gone" no "$([ -e "$token" ] && echo yes || echo no)"
+check "both files are gone" no "$([ -e "$token" ] || [ -e "$claude" ] && echo yes || echo no)"
 check "both tokens were revoked" "revoked ghs_drill1 revoked ghs_drill2" "$(sort "$dir/calls" | tr '\n' ' ' | sed 's/ $//')"
 
 echo 0 >"$dir/skew"
@@ -725,6 +799,12 @@ case $mode in
       mac_ips=$(/sbin/ifconfig | awk '$1 == "inet" && $2 !~ /^127\./ { print $2 }' | sort -u | tr '\n' ' ')
       in_vm root verify-root.sh "$files" || echo "root checks: FAIL did not finish"
       in_vm_as_mill verify-mill.sh "$HOME" "$mac_ips" "$other_ips" || echo "mill checks: FAIL did not finish"
+      in_vm root plant.sh || echo "box: FAIL nothing was planted, so nothing was tested"
+      in_vm_as_mill verify-control.sh "$box_run" || echo "box: control: FAIL did not finish"
+      in_box "$repo_root/mill/vm/box/probe" || echo "box: FAIL a try came out wrong, or the probe did not finish"
+      in_box "$steps/verify-npm.sh" || echo "box: npm checks: FAIL did not finish"
+      in_vm root unplant.sh
+      orb -m "$vm" -u root runuser -u "$user" -- rm -rf "$box_run"
       vm_ip=$(orb info "$vm" --format json | jq -r '.ip4 // empty')
       # shellcheck disable=SC2086 # one address per word
       served_on_mac $((20000 + RANDOM % 20000)) 127.0.0.1 $mac_ips $vm_ip

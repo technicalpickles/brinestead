@@ -18,8 +18,9 @@ install -D -m 644 "$pieces/50-mill-machine.rules" /etc/polkit-1/rules.d/50-mill-
 install -m 440 "$pieces/mill-machine.sudoers" /etc/sudoers.d/mill-machine
 visudo -cqf /etc/sudoers.d/mill-machine
 install -m 644 "$pieces"/*.netdev "$pieces"/*.network /etc/systemd/network/
-install -m 644 "$pieces/squid.conf" /etc/squid/squid.conf
-install -m 644 "$pieces/mill-allowed-hosts" /etc/squid/mill-allowed-hosts
+# The box's proxy, moved to the address the machines see.
+sed 's/^http_port .*/http_port 10.99.255.1:3128/; s/^acl box src .*/acl box src 192.168.0.0\/16 172.16.0.0\/12 10.0.0.0\/8/' "$here/../box/squid.conf" >/etc/squid/squid.conf
+install -m 644 "$here/../box/allowed-hosts" /etc/squid/mill-allowed-hosts
 
 # mill's own state on a btrfs of its own, because mill deletes subvolumes as itself, which takes a mount
 # option. OrbStack's disk is btrfs too, but every VM shares it, so its options aren't this VM's to change.

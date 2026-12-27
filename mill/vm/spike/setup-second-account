@@ -12,8 +12,8 @@ visudo -cqf /etc/sudoers.d/mill-model
 # Runs live outside mill's home, so the model's account needs no way into it.
 install -d -o mill -g mill -m 700 /srv/mill-work
 setfacl -m u:mill-model:x /srv/mill-work
-install -m 644 "$here/../machine/mill-allowed-hosts" /etc/squid/mill-allowed-hosts
-sed 's/^http_port .*/http_port 127.0.0.1:3128/; s/^acl machines src .*/acl machines src 127.0.0.1/' "$here/../machine/squid.conf" >/etc/squid/squid.conf
+install -m 644 "$here/../box/allowed-hosts" /etc/squid/mill-allowed-hosts
+install -m 644 "$here/../box/squid.conf" /etc/squid/squid.conf
 systemctl enable --quiet squid && systemctl restart squid
 nft add table inet second
 nft delete table inet second

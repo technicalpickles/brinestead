@@ -8,6 +8,12 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
+# In place of the VM's box: it only runs the command.
+mkdir "$TMP/box"
+printf '#!/bin/sh\nexec "$@"\n' >"$TMP/box/mill-box"
+chmod +x "$TMP/box/mill-box"
+export PATH=$TMP/box:$PATH
+
 fail() {
   echo "FAIL: $*" >&2
   sed 's/^/  stderr: /' "$TMP/err" >&2
