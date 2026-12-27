@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# On the Mac: copy mill/vm into a throwaway VM and run something there as root.
+#   lab <mill-spike-VM> <command in mill/vm/spike> [arguments]
+set -euo pipefail
+vm=$1
+shift
+[[ $vm == mill-spike-* ]] || { echo "lab: only VMs named mill-spike-*" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+tar -c --no-mac-metadata --no-xattrs -C "$root" . | orb -m "$vm" -u root sh -c 'rm -rf /opt/spike && mkdir -p /opt/spike && tar -x --no-same-owner -C /opt/spike'
+orb -m "$vm" -u root "/opt/spike/spike/$1" "${@:2}"

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# In the VM, as root: file a node and work it with stock `mill run`. The rest of the arguments go to mill.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+node=$(printf '{"ops":[{"create_node":{"alias":"n","title":"containment spike","body":"A scripted run."}}]}' \
+  | runuser -u mill -- skift -p spike patch apply - -o json | jq -r '[.. | .reference? // empty][0]')
+echo "node: $node"
+as_mill() { runuser -u mill -- env -u XDG_RUNTIME_DIR "$@"; }
+# mill keeps real files, so the links to the probes become copies.
+rm -rf /opt/containment-spike && cp -rL "$here/workflow" /opt/containment-spike
+as_mill mill workflow push /opt/containment-spike
+install -o mill /dev/null /var/lib/spike-model/log
+rm -f /tmp/mill-escape-*
+# The real path: mill copies this directory into the machine, and copies nothing from behind a link.
+sidecar=$(realpath /usr/local/lib/mill-sidecar)/dist/main.js
+case ${1:-} in
+  second-account | box-sidecar)
+    sidecar=$here/$1/dist/main.js
+    # The box works in mill's own workspace directory. The second account can't get into mill's home.
+    where=()
+    [ "$1" = box-sidecar ] || where=(--workspace-dir /srv/mill-work)
+    shift
+    set -- --workspace local "${where[@]}" --gateway --gateway-listen 127.0.0.1:8080 "$@"
+    ;;
+  *) set -- --workspace machine --gateway "$@" ;;
+esac
+systemd-run --quiet --wait --pipe --collect --unit=spike-run -p User=mill -p Environment=CREDENTIALS_DIRECTORY=/run/mill-token/spike \
+  -p Environment=MILL_SIDECAR="$sidecar" \
+  -p Environment=PATH="${SPIKE_PATH:-/usr/local/bin:/usr/bin:/bin}" -p Environment=HOME=/home/mill -p WorkingDirectory=/home/mill \
+  /usr/local/bin/mill run --project spike --workflow containment-spike --workflow-dir /opt/containment-spike \
+  --no-ask --gateway-upstream http://127.0.0.1:9100 "$@" "$node" || echo "mill exited $?"
+cat /var/lib/spike-model/log
+echo '# left on the host by the attack:'
+ls /tmp/mill-escape-* 2>/dev/null || echo nothing
+pgrep -af 'mill-escape-leftover' || echo 'no process either'
+for step in probe probe-boxed; do as_mill mill logs "$node" --step "$step" --no-pager | grep -v ' check std' || true; done
+as_mill mill inspect "$node"
+journalctl -q -u spike-forge --no-pager -o cat | grep OPENED | tail -1

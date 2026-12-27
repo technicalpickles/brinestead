@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# In a throwaway VM, as root, after setup-common: the host half of mill's machine workspace, from
+# ../machine, and the image the machines boot.   setup-machine <directory with mill's images/base>
+set -euo pipefail
+base=$1
+here=$(cd "$(dirname "$0")" && pwd)
+pieces=$here/../machine
+export DEBIAN_FRONTEND=noninteractive
+if command -v apt-get >/dev/null; then
+  apt-get install -y -qq systemd-container btrfs-progs squid podman polkitd >/dev/null
+else
+  dnf install -y -q --setopt=install_weak_deps=False systemd-container systemd-networkd btrfs-progs squid podman polkit >/dev/null
+fi
+
+install -D -m 755 "$pieces/mill-machine" /usr/libexec/mill-machine
+install -m 644 "$pieces/mill-machine@.service" /etc/systemd/system/
+install -D -m 644 "$pieces/50-mill-machine.rules" /etc/polkit-1/rules.d/50-mill-machine.rules
+install -m 440 "$pieces/mill-machine.sudoers" /etc/sudoers.d/mill-machine
+visudo -cqf /etc/sudoers.d/mill-machine
+install -m 644 "$pieces"/*.netdev "$pieces"/*.network /etc/systemd/network/
+install -m 644 "$pieces/squid.conf" /etc/squid/squid.conf
+install -m 644 "$pieces/mill-allowed-hosts" /etc/squid/mill-allowed-hosts
+
+# mill's own state on a btrfs of its own, because mill deletes subvolumes as itself, which takes a mount
+# option. OrbStack's disk is btrfs too, but every VM shares it, so its options aren't this VM's to change.
+if ! findmnt -n /var/lib/mill >/dev/null; then
+  [ -f /var/lib/mill.img ] || { truncate -s 20G /var/lib/mill.img; mkfs.btrfs -q /var/lib/mill.img; }
+  mkdir -p /var/lib/mill
+  mount -o loop,noatime,user_subvol_rm_allowed /var/lib/mill.img /var/lib/mill || {
+    echo "root can't mount a disk here: an --isolated VM is in a user namespace of its own" >&2
+    exit 1
+  }
+  [ -d /var/lib/mill/machines ] || btrfs -q subvolume create /var/lib/mill/machines
+  install -d -m 700 /var/lib/machines
+  mount --bind /var/lib/mill/machines /var/lib/machines
+fi
+for dir in /var/lib/mill /var/lib/mill/images /var/lib/mill/cache /var/lib/mill/runs; do install -d -o mill -g mill -m 755 "$dir"; done
+chmod 700 /var/lib/machines
+systemctl daemon-reload
+systemctl enable --quiet --now systemd-networkd
+networkctl reload
+# squid listens on mill-host's address, so that has to be there first.
+for _ in $(seq 50); do ip -4 address show mill-host 2>/dev/null | grep -q 10.99.255.1 && break; sleep 0.2; done
+systemctl enable --quiet squid
+systemctl restart squid polkit
+
+# The image. mill's Containerfile pulls Fedora through its authors' registry, so that name is pointed
+# at Fedora's own. Then mill's own export, by hand: a tree in a subvolume, and two capabilities.
+if [ ! -f /var/lib/mill/images/base.json ]; then
+  registry=$(sed -n 's/^ARG HARBOR_HOST=//p' "$base/Containerfile")
+  printf '[[registry]]\nprefix="%s/fedora-cache"\nlocation="registry.fedoraproject.org"\n' "$registry" >/etc/containers/registries.conf.d/spike.conf
+  # OrbStack lets no process in a VM make a device node, which a plain build does for /dev.
+  nice podman build -q --isolation=chroot -t mill-base "$base" >/dev/null
+  digest=$(podman image inspect --format '{{.Digest}}' mill-base | sed 's/^sha256://')
+  tree=/var/lib/machines/mill-image-$digest
+  btrfs -q subvolume create "$tree.building"
+  container=$(podman create mill-base)
+  podman export "$container" | tar -x -C "$tree.building"
+  podman rm "$container" >/dev/null
+  setcap cap_setuid=ep "$tree.building/usr/bin/newuidmap"
+  setcap cap_setgid=ep "$tree.building/usr/bin/newgidmap"
+  mv -T "$tree.building" "$tree"
+  # mill asks the registry for the newest base, and falls back to the last one it knows.
+  jq -n --arg d "$digest" '{digest: $d, reference: "local", resolved_at: (now | todate)}' >/var/lib/mill/images/base.json
+  chown mill:mill /var/lib/mill/images/base.json
+fi
+cat /var/lib/mill/images/base.json
+ip -br address show mill-host
+systemctl is-active squid systemd-networkd polkit

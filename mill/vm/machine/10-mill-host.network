@@ -1,0 +1,6 @@
+[Match]
+Name=mill-host
+
+[Network]
+Address=10.99.255.1/32
+LinkLocalAddressing=no
