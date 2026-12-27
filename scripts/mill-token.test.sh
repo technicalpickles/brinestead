@@ -77,6 +77,7 @@ fi
 # a clock of its own, because a stopped script leaves its sleep behind, and that can still move a clock.
 cat >"$TMP/bin/sleep" <<STUB
 #!/usr/bin/env bash
+touch "\$CLOCK/asleep"
 until [ "\$(cat "\$CLOCK/now")" -lt "\$(cat "\$CLOCK/until")" ]; do $real_sleep 0.02; done
 echo \$((\$(cat "\$CLOCK/now") + \$1)) >"\$CLOCK/now.new" && mv "\$CLOCK/now.new" "\$CLOCK/now"
 STUB
@@ -247,9 +248,16 @@ check "  and it says why" 1 "$(grep -c "no token for dotfiles: another repositor
 check "  and the first keeps its token" ghs_stub1 "$(token)"
 drop
 
+# killed: the script, outright, once it's asleep. A command it's still running would hold the lock a moment
+# longer. In the VM, systemd kills those with it.
+killed() {
+  wait_for '[ -e "$CLOCK/asleep" ]'
+  kill -KILL "$pid"
+  ended 2>/dev/null
+}
+
 # A crash leaves nothing to clear: the kernel drops the lock with the process.
-kill -KILL "$pid"
-ended 2>/dev/null
+killed
 other dotfiles
 held dotfiles
 check "after the first is killed outright, the second gets one" running "$state"
@@ -271,8 +279,7 @@ for unit_line in "mill-tick@sb.service loaded deactivating stop-sigterm mill tic
   "mill-tick@sb.service loaded activating start mill tick on sb"; do
   start
   wait_for '[ -e "$TMP/ready" ]'
-  kill -KILL "$pid"
-  ended 2>/dev/null
+  killed
   echo "$unit_line" >"$TMP/units"
   other dotfiles
   what=${unit_line#*loaded }
