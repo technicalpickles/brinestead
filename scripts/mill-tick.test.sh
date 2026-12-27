@@ -325,11 +325,12 @@ stopped() { # stopped NAME REASON: --run is an error that started nothing, and i
   check "$1-starts-no-mill" "no" "$(there "$TMP/worker-argv")"
 }
 
-# The committed tiers.toml declares only sb fair game, takes untrusted input there only, and parses.
-check "committed-declares-only-sb-fair-game" "technicalpickles/sb" \
-  "$(awk -F'"' '/^name = /{n=$2} /^[[:space:]]*fair_game/{print n}' "$repo_root/tiers.toml")"
-check "committed-takes-untrusted-input-in-sb-only" "technicalpickles/sb" \
-  "$(awk -F'"' '/^name = /{n=$2} /^[[:space:]]*untrusted_input/{print n}' "$repo_root/tiers.toml")"
+# The committed tiers.toml opts in only the repositories Josh said yes to, and parses.
+opted_in="technicalpickles/dotfiles technicalpickles/sb"
+check "committed-fair-game" "$opted_in" \
+  "$(awk -F'"' '/^name = /{n=$2} /^[[:space:]]*fair_game/{print n}' "$repo_root/tiers.toml" | sort | xargs)"
+check "committed-untrusted-input" "$opted_in" \
+  "$(awk -F'"' '/^name = /{n=$2} /^[[:space:]]*untrusted_input/{print n}' "$repo_root/tiers.toml" | sort | xargs)"
 check "committed-npm-setting-is-the-wait-the-tick-wants" "min-release-age=$(sed -n 's/^WAIT_DAYS = //p' "$here/mill-tick")" \
   "$(grep -v '^#' "$repo_root/mill/vm/npmrc")"
 reset
