@@ -629,8 +629,8 @@ CONF
 cp "$dropin/drill.conf" "$dropin2/"
 # Ignores SIGTERM, so it takes the 10 seconds to stop. Its ExecStartPre= stands where the real one restarts
 # mill's store, and leaves a mark if it ever runs.
-for in in "$tickin" "$tickin2"; do
-  cat >"$in/drill.conf" <<CONF
+for d in "$tickin" "$tickin2"; do
+  cat >"$d/drill.conf" <<CONF
 [Service]
 EnvironmentFile=
 ExecStartPre=
