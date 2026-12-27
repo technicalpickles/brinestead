@@ -185,16 +185,31 @@ gh api repos/technicalpickles/brinestead/compare/<sha>...main --jq .status   # a
 
 Not tried: a call from another repository or from a private one, a run started by `workflow_run`, a `success` posted through the shared workflow, and a ruleset counting one. Moving `sb` over tries all but the private one.
 
-The old lock stays on until the new one is proven. One test can't run before the swap: nothing auto-merges while the old lock is on. So the swap turns the old lock off, runs that test, and turns it back on if it fails.
+A second lock, admins only, stays on until `josh-ok` is proven. One test can't run before the swap: nothing auto-merges while that lock is on. So the swap turns it off, runs that test, and turns it back on if it fails. If the repository already has an admins-only lock, set `old` to its id. If not, make a temporary one:
 
-`sb` made this move with its own copy of the script (`main-josh-ok` is active and `main-merge` is disabled, checked 2026-12-27). For another repository, change `repo`, the `mill-token@sb` unit and the old ruleset's id in what follows.
+```bash
+repo=technicalpickles/sb
+old=$(gh api -X POST "repos/$repo/rulesets" --jq .id --input - <<'JSON'
+{
+  "name": "main-admins-only",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+  "rules": [{"type": "update"}],
+  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+}
+JSON
+)
+gh api "repos/$repo/rulesets/$old" --jq '"\(.id) \(.name) \(.enforcement)"'
+```
 
-Merge the files first, with the bypass, because GitHub only runs `josh-ok.yml` from the default branch. Then run these on the Mac, in one bash shell, from a clean checkout of `sb`'s `main`, with no tick running.
+`sb` made this move with its own copy of the script. `main-josh-ok` is its lock now, and its old one, `main-merge`, is deleted (checked 2026-12-27). For another repository, change `repo` and the `mill-token@sb` unit in what follows.
+
+Merge the files next, with the bypass, because GitHub only runs `josh-ok.yml` from the default branch. Then run these on the Mac, in one bash shell, from a clean checkout of `sb`'s `main`, with no tick running.
 
 **Set up.** `app` makes one GitHub API call with mill's token, which is minted for the call and revoked after it. It first waits for the last call's token to go, because systemd refuses to start a unit that is still stopping. `ok` shows the status on a commit.
 
 ```bash
-repo=technicalpickles/sb
 app() {   # app METHOD PATH [JSON]
   orb -m mill-runner -u root bash -c '
     for _ in $(seq 30); do [ "$(systemctl is-active mill-token@sb)" = inactive ] && exit; sleep 1; done
@@ -252,10 +267,10 @@ id=$(gh pr view $theirs -R "$repo" --json id --jq .id)
 app POST graphql "{\"query\":\"mutation{enablePullRequestAutoMerge(input:{pullRequestId:\\\"$id\\\",mergeMethod:SQUASH}){pullRequest{autoMergeRequest{enabledBy{login}}}}}\"}"
 ```
 
-**The swap.** Only when all 13 pass and I've said so. `sb`'s old lock is ruleset 30477927.
+**The swap.** Only when all 13 pass and I've said so.
 
 ```bash
-gh api -X PUT "repos/$repo/rulesets/30477927" -f enforcement=disabled --jq '"\(.name) \(.enforcement)"'
+gh api -X PUT "repos/$repo/rulesets/$old" -f enforcement=disabled --jq '"\(.name) \(.enforcement)"'
 ```
 
 | # | Run | Expect |
@@ -267,7 +282,7 @@ gh api -X PUT "repos/$repo/rulesets/30477927" -f enforcement=disabled --jq '"\(.
 If 14 or 15 fails, turn the old lock back on, then look into it:
 
 ```bash
-gh api -X PUT "repos/$repo/rulesets/30477927" -f enforcement=active --jq '"\(.name) \(.enforcement)"'
+gh api -X PUT "repos/$repo/rulesets/$old" -f enforcement=active --jq '"\(.name) \(.enforcement)"'
 ```
 
 **Clean up.** Test 15 leaves `josh-ok-test-3` on `main`, so remove it in a pull request of mine, which tests auto-merge once more. Then close the App's:
@@ -280,20 +295,21 @@ gh pr merge josh-ok-test-cleanup -R "$repo" --squash --auto
 gh pr close $theirs -R "$repo" --delete-branch
 ```
 
-Once 16 passes too, delete the old lock with `gh api -X DELETE "repos/$repo/rulesets/30477927"`, and update step 1 of [Giving mill a repository](#giving-mill-a-repository) here.
+Once 16 passes too, delete the old lock with `gh api -X DELETE "repos/$repo/rulesets/$old"`.
 
 #### Moving `sb` to the shared script
 
-Not done, and it needs my go, because it changes what guards `sb`'s `main`. Do it before `main-merge` is deleted: the tests need it back on for a while.
+Not done, and it needs my go, because it changes what guards `sb`'s `main`.
 
-1. In `sb`, a pull request that replaces `.github/workflows/josh-ok.yml` with [`caller/josh-ok.yml`](../../.github/josh-ok/caller/josh-ok.yml), pinned to a commit on brinestead's `main`. The trigger file is already identical. Leave `sb`'s script and its test in place. Merge it: `sb`'s own copy still decides this one.
-2. Turn the old lock back on: `gh api -X PUT repos/technicalpickles/sb/rulesets/30477927 -f enforcement=active`.
-3. Run tests 1 to 13 above. Set `enforcement=disabled`, then run 14 and 15, and clean up.
+1. Make the temporary admins-only lock above first, so `main` is never guarded only by a lock that hasn't been tested.
+2. In `sb`, a pull request that replaces `.github/workflows/josh-ok.yml` with [`caller/josh-ok.yml`](../../.github/josh-ok/caller/josh-ok.yml), pinned to a commit on brinestead's `main`. The trigger file is already identical. Leave `sb`'s script and its test in place. Merge it with the bypass.
+3. Run tests 1 to 13 above, without the `POST` that makes `main-josh-ok`, because `sb` has it. Then do the swap, 14 and 15, and clean up.
 4. Check that the shared one answered. Its run lists brinestead at the pinned commit in `gh api repos/technicalpickles/sb/actions/runs/<id> --jq .referenced_workflows`, and `gh api repos/technicalpickles/sb/commits/<sha>/statuses --jq '.[0].avatar_url'` has `/in/15368`.
 5. A second pull request removes the copy:
    - `git rm .github/josh-ok/josh-ok.mjs`
    - in `test/josh-ok.test.ts`, keep only the `josh-ok: the repository around it` tests, and drop the import of `run` and the helpers
    - in `SECURITY.md`, replace "The script in `.github/josh-ok/` doesn't need it, but only counts once it's merged." with "The script is in brinestead, at the commit `josh-ok.yml` pins, so changing which one runs is a change to that file."
+6. After the next release goes through (test 16), delete the temporary lock.
 
 If the first pull request breaks the lock, nothing can post `success`. Revert it with `gh pr merge --squash --admin`.
 
