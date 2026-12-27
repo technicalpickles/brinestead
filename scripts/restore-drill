@@ -17,15 +17,15 @@ unset COMPOSE_PROJECT_NAME
 # shellcheck source=scripts/stacks.sh
 source scripts/stacks.sh
 case ${1:-} in
-  '') stack=rust ;;
+  '' | --rust) stack=rust ;;
   --go) stack=go ;;
   *)
-    echo "Usage: scripts/restore-drill [--go]" >&2
+    echo "Usage: scripts/restore-drill [--rust|--go]" >&2
     exit 2
     ;;
 esac
 select_stack "$stack"
-deploy=(mise run deploy -- ${stack_flag:+"$stack_flag"})
+deploy=(mise run deploy -- "$stack_flag")
 
 project=$stack_image-drill-$$
 work=$(mktemp -d)
@@ -230,7 +230,7 @@ if [[ $stack == go ]]; then
 else
   expect 1 "is the Rust stack's" scripts/restore lost-volume --go --lost-at "$lost_at" "$dump"
 fi
-expect 1 "db is not running" scripts/restore lost-volume ${stack_flag:+"$stack_flag"} --lost-at "$lost_at" "$dump"
+expect 1 "db is not running" scripts/restore lost-volume "$stack_flag" --lost-at "$lost_at" "$dump"
 check "after the refusal, almanac, backup and db are stopped" "$(with_others)" "$(running)"
 expect 0 "db is up" "${deploy[@]}" --db-only
 check "deploy --db-only starts db and neither almanac nor backup" "$(with_others db)" "$(running)"
@@ -239,10 +239,10 @@ check "the new volume's store is empty" 0 "$(sql "select count(*) from pg_tables
 # The gate, on a store that restores cleanly and is still wrong.
 awk '/^COPY / { print; copy = 1; next } copy && $0 == "\\." { copy = 0 } !copy' "$dump" >"$work/no-runs.sql"
 touch -r "$dump" "$work/no-runs.sql"
-expect 1 "STOP: the restored store holds no runs" scripts/restore lost-volume ${stack_flag:+"$stack_flag"} --lost-at "$lost_at" "$work/no-runs.sql"
+expect 1 "STOP: the restored store holds no runs" scripts/restore lost-volume "$stack_flag" --lost-at "$lost_at" "$work/no-runs.sql"
 check "after a STOP, almanac and backup stay stopped" "$(with_others db)" "$(running)"
 
-expect 0 "restore: ok" scripts/restore lost-volume ${stack_flag:+"$stack_flag"} --lost-at "$lost_at" "$dump"
+expect 0 "restore: ok" scripts/restore lost-volume "$stack_flag" --lost-at "$lost_at" "$dump"
 check "every table matches the store at the dump" "$want" "$(store_facts)"
 seq_now=$(sql 'select last_value from run_seq')
 ((seq_now > last_seq && seq_now >= $(date +%s) - 600)) || fail "run_seq is $seq_now, was $last_seq"
@@ -287,7 +287,7 @@ compose stop almanac
 migrated=$(store_facts)
 awk '$0 == "-- PostgreSQL database dump complete" { print "select 1/0;" } { print }' "$pinned" >"$work/broken.sql"
 expect 1 "psql failed restoring" \
-  scripts/restore bad-migration ${stack_flag:+"$stack_flag"} --want-migration "$good_migration" --rollback "$project-old" "$work/broken.sql"
+  scripts/restore bad-migration "$stack_flag" --want-migration "$good_migration" --rollback "$project-old" "$work/broken.sql"
 check "after the failed load the store is empty" 0 "$(sql "select count(*) from pg_tables where schemaname = 'public'")"
 sed -n 's/^  \(docker exec .*\)/\1/p' "$work/out" >"$work/put-back"
 check "the failed load prints three commands" 3 "$(wc -l <"$work/put-back" | tr -d ' ')"
@@ -295,8 +295,8 @@ bash -e "$work/put-back"
 check "they bring back every table as it was before the restore" "$migrated" "$(store_facts)"
 
 expect 1 "STOP: the store is at migration 900, past $good_migration" \
-  scripts/restore bad-migration ${stack_flag:+"$stack_flag"} --want-migration "$good_migration" --rollback "$project-old" "$dump"
-expect 0 "restore: ok" scripts/restore bad-migration ${stack_flag:+"$stack_flag"} --want-migration "$good_migration" --rollback "$project-old" "$pinned"
+  scripts/restore bad-migration "$stack_flag" --want-migration "$good_migration" --rollback "$project-old" "$dump"
+expect 0 "restore: ok" scripts/restore bad-migration "$stack_flag" --want-migration "$good_migration" --rollback "$project-old" "$pinned"
 check "every table matches the store before the migration" "$want" "$(store_facts)"
 expect 1 "1 event(s) wait" "${deploy[@]}" --rollback "$project-old"
 expect 0 "rolled back to $project-old" "${deploy[@]}" --rollback "$project-old" --allow-pending

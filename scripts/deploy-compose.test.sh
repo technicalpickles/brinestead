@@ -57,7 +57,7 @@ mode_guard() {
   { printf '%b' "$1"; printf '%b' "${2-SKIFT_ADDRESS=http://skift.invalid\n}"; } >"$tmp/state/prod.env"
   local err
   err=$(env -u BRINED_ALMANAC_TAG -u COMPOSE_PROJECT_NAME PATH="$tmp/bin:$PATH" BRINED_ALMANAC_STATE="$tmp/state" BRINED_ALMANAC_OP_TOKEN=stub \
-    scripts/deploy --rollback abc1234 2>&1 >/dev/null || true)
+    scripts/deploy --rust --rollback abc1234 2>&1 >/dev/null || true)
   if [[ $err == *ALMANAC_MODE* ]]; then
     echo refused
   elif [[ $err == *"no TASKCHAMPION_SYNC_URL or SKIFT_ADDRESS"* ]]; then
@@ -105,7 +105,7 @@ throwaway_guard() {
   local err
   err=$(env -u BRINED_ALMANAC_TAG -u BRINED_ALMANAC_OP_TOKEN PATH="$tmp/bin:$PATH" BRINED_ALMANAC_STATE="$tmp/state" \
     BRINED_ALMANAC_COMPOSE_FILE="$tmp/compose.yaml" BRINED_ALMANAC_COMPOSE_PROJECT=drill BRINED_ALMANAC_PORT=18788 \
-    scripts/deploy --rollback drill-old 2>&1 >/dev/null || true)
+    scripts/deploy --rust --rollback drill-old 2>&1 >/dev/null || true)
   if [[ $err == *"no image brined-almanac:drill-old"* ]]; then
     echo passed
   elif [[ $err == *"this is a throwaway run"* ]]; then
