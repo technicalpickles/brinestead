@@ -1,0 +1,23 @@
+# One run's machine. mill starts and stops it as user mill, through machine/50-mill-machine.rules.
+[Unit]
+Description=mill's machine for run %i
+After=network.target systemd-networkd.service
+
+[Service]
+Type=notify
+ExecStart=/usr/libexec/mill-machine %i
+ExecStop=/usr/libexec/mill-machine shutdown %i
+# nspawn's own status for a machine that halted, and for one that was told twice.
+SuccessExitStatus=133 143
+KillMode=mixed
+TimeoutStartSec=60
+TimeoutStopSec=60
+FinalKillSignal=SIGTERM
+Slice=machine.slice
+Delegate=yes
+DelegateSubgroup=supervisor
+# The devices systemd-nspawn@.service allows, less the disks.
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rwm
+DeviceAllow=char-pts rw
+DeviceAllow=/dev/fuse rwm

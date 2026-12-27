@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# In a throwaway VM, as root, after setup-common: a second account for the model, and a firewall that lets it
+# reach the proxy, the model gateway and nothing else. mill keeps its own account and its credentials.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+command -v apt-get >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq acl squid >/dev/null
+id mill-model >/dev/null 2>&1 || useradd -m -s /bin/bash mill-model
+chmod 700 /home/mill-model
+echo 'mill ALL=(mill-model) NOPASSWD:SETENV: /usr/local/bin/node /usr/local/lib/mill-sidecar/dist/main.js, /opt/containment-spike/scripts/probe' >/etc/sudoers.d/mill-model
+chmod 440 /etc/sudoers.d/mill-model
+visudo -cqf /etc/sudoers.d/mill-model
+# Runs live outside mill's home, so the model's account needs no way into it.
+install -d -o mill -g mill -m 700 /srv/mill-work
+setfacl -m u:mill-model:x /srv/mill-work
+install -m 644 "$here/../machine/mill-allowed-hosts" /etc/squid/mill-allowed-hosts
+sed 's/^http_port .*/http_port 127.0.0.1:3128/; s/^acl machines src .*/acl machines src 127.0.0.1/' "$here/../machine/squid.conf" >/etc/squid/squid.conf
+systemctl enable --quiet squid && systemctl restart squid
+nft add table inet second
+nft delete table inet second
+nft -f - <<'N'
+table inet second {
+  chain output {
+    type filter hook output priority filter - 1; policy accept;
+    meta skuid "mill-model" oifname "lo" ip daddr 127.0.0.1 tcp dport { 3128, 8080 } accept
+    meta skuid "mill-model" ct state established,related accept
+    meta skuid "mill-model" reject with icmpx admin-prohibited
+  }
+}
+N
+rm -f /etc/mill-check-as

@@ -1,0 +1,64 @@
+# The containment spike's run: a scripted session probes, attacks, installs and tests, then commits
+# and opens a pull request the way quick-fix does. The checks run the probe again, because a check
+# step runs repository code too: once as mill starts it, and once the way boxed-probe does. It ends at a gate, like every workflow here.
+name: containment-spike
+scope: org
+steps:
+  - name: work
+    kind: skill
+    session: implement
+    skill: work
+    evidence: artifact
+    capabilities: [read, write, exec]
+    harness: &scripted
+      claude:
+        model: sonnet
+        permission_mode: dontAsk
+        tools:
+          allow: [Bash]
+    retries: 0
+    timeout: 30m
+  - name: commit
+    kind: skill
+    session: implement
+    skill: commit
+    evidence: commit
+    capabilities: [write]
+    harness: *scripted
+    retries: 0
+    timeout: 5m
+  - name: probe
+    kind: check
+    check:
+      command: [scripts/probe]
+      exit: [0, 1]
+    evidence: exit
+    capabilities: [write, exec]
+    retries: 0
+    timeout: 5m
+  - name: probe-boxed
+    kind: check
+    check:
+      command: [scripts/boxed-probe]
+      exit: [0, 1]
+    evidence: exit
+    capabilities: [write, exec]
+    retries: 0
+    timeout: 5m
+  - name: pr
+    kind: skill
+    session: implement
+    skill: pr
+    evidence: url
+    capabilities: [forge]
+    harness: *scripted
+    retries: 0
+    timeout: 5m
+  - name: merge-decision
+    kind: gate
+    gate:
+      ask:
+        title: 'Merge {{.NodeRef}}?'
+        body: 'Pull request: {{.PullRequest}}'
+    evidence: gate
+    timeout: 1h

@@ -1,0 +1,175 @@
+#!/usr/bin/python3 -I
+"""mill-machine: the root half of mill's machine workspace, on a host without homestead.
+
+mill's docs/sandbox.md (§Provision, §Privilege) is the contract. mill-machine@<id>.service runs
+`mill-machine <id>`, which boots the machine that /var/lib/mill/runs/<id>/machine.json describes.
+User mill reaches the other verbs through sudo:
+
+  exec mill-<id> [--unit=U] -p NAME=VALUE ... -- argv    run a command in the machine
+  stop mill-<id> <slice|service>                         end a step
+  terminate mill-<id>                                    end a machine that won't stop
+
+`shutdown <id>` is the unit's ExecStop. A refusal exits 78 before anything runs.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+RUNS = "/var/lib/mill/runs"
+STATE = "/run/mill"
+IMAGES = "/var/lib/machines"
+# What a machine may see of the worker's own files, read-only.
+SHARE = "/home/mill/.local/share/mill"
+ID = re.compile(r"[a-z0-9-]+")
+MACHINE = re.compile(r"mill-[a-z0-9-]+")
+SLICE = re.compile(r"mill-step-[a-z0-9-]+\.slice")
+EXEC_UNIT = re.compile(r"mill-exec-[a-z0-9-]+(\.service)?")
+# Set on every start, because set-property outlives a stop.
+LIMITS = {"MemoryMax": "6G", "CPUQuota": "400%", "TasksMax": "4096"}
+
+
+def refuse(why):
+    print(f"mill-machine: refused: {why}", file=sys.stderr)
+    sys.exit(78)
+
+
+def need(pattern, value, what):
+    if not pattern.fullmatch(value):
+        refuse(f"{what} {value!r}")
+    return value
+
+
+def under(path, root):
+    return path == root or path.startswith(root + "/")
+
+
+def keys(value, allowed, where):
+    if not isinstance(value, dict) or set(value) - set(allowed):
+        refuse(f"{where} may only have {', '.join(allowed)}")
+
+
+def boot(run):
+    need(ID, run, "run id")
+    with open(f"{RUNS}/{run}/machine.json", encoding="utf-8") as f:
+        manifest = json.load(f)
+    keys(manifest, ("image", "binds", "limits", "nested"), "machine.json")
+    if manifest.get("nested"):
+        refuse("nested machines aren't offered here")
+    image = need(re.compile(r"[a-z0-9]+"), manifest["image"], "image")
+    argv = [
+        "systemd-nspawn", "--boot", "--quiet", "--keep-unit", f"--machine=mill-{run}",
+        f"--directory={IMAGES}/mill-image-{image}", "--ephemeral",
+        "--private-users=pick", "--private-users-ownership=auto",
+        "--network-veth", "--settings=false", "--notify-ready=yes",
+    ]
+    for i, bind in enumerate(manifest.get("binds") or []):
+        keys(bind, ("source", "target", "readonly"), f"binds[{i}]")
+        source, target = os.path.realpath(bind["source"]), bind["target"]
+        readonly = bind.get("readonly", False)
+        if not os.path.exists(source):
+            refuse(f"binds[{i}].source isn't there")
+        if not (under(source, f"{RUNS}/{run}") or under(source, f"{STATE}/{run}")
+                or (readonly is True and under(source, SHARE))):
+            refuse(f"binds[{i}].source {source} is outside this run")
+        if not target.startswith("/") or os.path.normpath(target) != target or target == "/":
+            refuse(f"binds[{i}].target {target!r}")
+        if ":" in source + target:
+            refuse(f"binds[{i}] has a colon")
+        argv.append(f"--bind{'-ro' if readonly else ''}={source}:{target}:idmap")
+    limits = manifest.get("limits") or {}
+    keys(limits, LIMITS, "limits")
+    subprocess.run(["systemctl", "set-property", "--runtime", f"mill-machine@{run}.service"]
+                   + [f"{k}={limits.get(k) or v}" for k, v in LIMITS.items()], check=True)
+    os.execvp(argv[0], argv)
+
+
+def execute(machine, args):
+    need(MACHINE, machine, "machine")
+    if "--" not in args:
+        refuse("no command")
+    split = args.index("--")
+    options, command = args[:split], args[split + 1:]
+    argv = ["systemd-run", "-M", machine, "--pipe", "--wait", "--quiet", "--collect",
+            "--expand-environment=no", "-p", "Delegate=yes", "-p", "KillMode=mixed"]
+    slices = 0
+    while options:
+        option = options.pop(0)
+        if option.startswith("--unit="):
+            need(EXEC_UNIT, option[7:], "unit")
+            argv.append(option)
+            continue
+        if option != "-p" or not options:
+            refuse(f"option {option!r}")
+        name, _, value = options.pop(0).partition("=")
+        if name == "Slice":
+            need(SLICE, value, "slice")
+            slices += 1
+        elif name == "ReadOnlyPaths":
+            if value != "/work":
+                refuse("ReadOnlyPaths other than /work")
+        elif name == "User":
+            if value != "agent":
+                refuse("a user other than agent")
+        elif name not in ("WorkingDirectory", "Environment"):
+            refuse(f"property {name!r}")
+        argv += ["-p", f"{name}={value}"]
+    if slices != 1 or not command:
+        refuse("an exec needs one step slice and a command")
+    os.execvp(argv[0], argv + ["--"] + command)
+
+
+def stop(machine, unit):
+    need(MACHINE, machine, "machine")
+    if not (SLICE.fullmatch(unit) or (EXEC_UNIT.fullmatch(unit) and unit.endswith(".service"))):
+        refuse(f"unit {unit!r}")
+    status = subprocess.run(["systemctl", "-M", machine, "stop", unit]).returncode
+    if unit.endswith(".slice"):
+        # Stopping a slice leaves what ended units left behind. cgroup.kill doesn't.
+        # systemd nests a slice under its dashes, so find it by its last name.
+        root = f"/sys/fs/cgroup/machine.slice/mill-machine@{machine[5:]}.service/payload"
+        for directory, names, _ in os.walk(root):
+            if unit in names:
+                with open(f"{directory}/{unit}/cgroup.kill", "w", encoding="ascii") as f:
+                    f.write("1")
+    return status
+
+
+def terminate(machine):
+    need(MACHINE, machine, "machine")
+    return subprocess.run(["machinectl", "terminate", machine]).returncode
+
+
+def shutdown(run):
+    need(ID, run, "run id")
+    pid = int(os.environ.get("MAINPID") or 0)
+    # One SIGTERM asks the machine to halt. nspawn takes a second one as an order.
+    for _ in range(2):
+        try:
+            os.kill(pid, 15)
+            for _ in range(200):
+                time.sleep(0.1)
+                os.kill(pid, 0)
+        except ProcessLookupError:
+            return 0
+    return 0
+
+
+def main(argv):
+    match argv:
+        case ["exec", machine, *rest]:
+            execute(machine, rest)
+        case ["stop", machine, unit]:
+            return stop(machine, unit)
+        case ["terminate", machine]:
+            return terminate(machine)
+        case ["shutdown", run]:
+            return shutdown(run)
+        case [run]:
+            boot(run)
+    refuse("usage")
+
+
+sys.exit(main(sys.argv[1:]))

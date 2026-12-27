@@ -1,0 +1,13 @@
+# The VM's end of each machine's link: an address for the machine, and no way through.
+[Match]
+Kind=veth
+Name=ve-mill*
+
+[Network]
+Address=0.0.0.0/28
+LinkLocalAddressing=no
+DHCPServer=yes
+IPMasquerade=no
+
+[DHCPServer]
+EmitDNS=no

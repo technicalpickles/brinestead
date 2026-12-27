@@ -1,0 +1,4 @@
+# Where a machine finds the proxy and the model gateway, whatever subnet it was given.
+[NetDev]
+Name=mill-host
+Kind=dummy

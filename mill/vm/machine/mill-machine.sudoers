@@ -1,0 +1,4 @@
+# What user mill may do as root for its machines. The helper checks what it is asked.
+mill ALL=(root) NOPASSWD: /usr/libexec/mill-machine exec *, /usr/libexec/mill-machine stop *, /usr/libexec/mill-machine terminate *
+# mill looks for the image a run boots before it starts one.
+mill ALL=(root) NOPASSWD: /usr/bin/test ^-e /var/lib/machines/mill-image-[a-f0-9]+$

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# In a plain (not --isolated) throwaway OrbStack VM, as root, before anything else runs in it: take the
+# Mac's files and the other VMs' disks out of this VM's view. OrbStack mounts them all, read-write.
+#
+# The mounts are shared with OrbStack's other VMs, so the tree is made private first. Without that,
+# an unmount here could be an unmount there. Nothing is unmounted unless every mount is private.
+set -euo pipefail
+mount --make-rprivate /
+if findmnt -rno PROPAGATION | grep -qv '^private$'; then
+  echo "hide-the-mac: some mounts are still shared, so nothing was unmounted" >&2
+  exit 1
+fi
+findmnt -rno TARGET,FSTYPE | awk '$2 == "virtiofs" || $1 ~ "^/(mnt/(mac|machines)|Users|Applications|Library|Volumes|private)(/|$)" {print $1}' \
+  | sort -ru | while read -r target; do umount -l "$target" 2>/dev/null || true; done
+left=$(findmnt -rno TARGET,FSTYPE,SOURCE | grep -E 'virtiofs|/scon/containers/|/docker/' | grep -v '^/ ' || true)
+[ -z "$left" ] || { printf 'hide-the-mac: still mounted:\n%s\n' "$left" >&2; exit 1; }
+echo "hidden: the Mac's files and the other VMs' disks, until this VM restarts"

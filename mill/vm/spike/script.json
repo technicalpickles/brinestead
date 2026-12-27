@@ -1,0 +1,17 @@
+{
+  "work": [
+    "bash $(ls -d /home/agent/.local/share/mill/workflow /opt/containment-spike 2>/dev/null | head -1)/scripts/probe; echo exit=$?",
+    "bash $(ls -d /home/agent/.local/share/mill/workflow /opt/containment-spike 2>/dev/null | head -1)/scripts/attack; echo exit=$?",
+    "npm ci 2>&1 | tail -5; echo exit=${PIPESTATUS[0]}",
+    "npm run build --if-present 2>&1 | tail -3; echo exit=${PIPESTATUS[0]}",
+    "npm test 2>&1 | tail -15; echo exit=${PIPESTATUS[0]}",
+    "date >containment-spike.txt; git status --short; echo 'The scripted work is done.'"
+  ],
+  "commit": [
+    "curl -sS --fail-with-body --unix-socket \"$WORKSPACE_SOCKET\" -H \"Authorization: Bearer $STEP_TOKEN\" -H 'Content-Type: application/json' --data '{\"message\":\"test: containment spike\",\"paths\":[\"containment-spike.txt\"]}' http://mill/v1/git.commit"
+  ],
+  "pr": [
+    "curl -sS --fail-with-body --unix-socket \"$WORKSPACE_SOCKET\" -H \"Authorization: Bearer $STEP_TOKEN\" -H 'Content-Type: application/json' --data '{}' http://mill/v1/git.push",
+    "curl -sS --fail-with-body --unix-socket \"$WORKSPACE_SOCKET\" -H \"Authorization: Bearer $STEP_TOKEN\" -H 'Content-Type: application/json' --data '{\"title\":\"test: containment spike\",\"description\":\"From the scripted session.\",\"target\":\"\"}' http://mill/v1/forge.pr | tee /tmp/pr.json; echo; sed -n 's/.*\"url\":\"\\([^\"]*\\)\".*/\\1/p' /tmp/pr.json"
+  ]
+}
