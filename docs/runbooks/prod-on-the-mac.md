@@ -885,6 +885,12 @@ checks/stack-health
 Each prints one status line. The exit code is 0 OK, 1 warning, 2 critical, 3
 unknown.
 
+`stack-health` checks the stack that is meant to be live. After
+[a switch to Go](go-prod.md#switch) that is Go's three services and this
+stack's puller, and it goes critical if this stack's `almanac` runs beside them.
+While this stack is live, it goes critical if Go's runs live beside it. A
+read-only one is fine.
+
 Run the collector by hand:
 
 ```sh
@@ -1072,7 +1078,7 @@ The `backup` service wakes every minute and writes
 `$STATE/backups/almanac-<date>.sql` (UTC date) when none exists for today, so
 once a day, shortly after UTC midnight, or within a minute of waking when the
 Mac slept through it. A restart finds today's dump and leaves it. It deletes
-dumps older than 14 days. Its healthcheck fails when no dump is
+dumps older than 14 days. Its healthcheck fails when no `almanac-<date>.sql` is
 younger than 25 hours. The dumps hold event payloads, which carry transcript
 text, so they stay in the state directory, outside the repo, like the
 transcripts themselves.
@@ -1109,6 +1115,12 @@ with exit 1 and a line that says what to do next.
 - **Bad migration.** Take `pinned-pre-migration-<date>.sql` if you took one,
   else the newest `almanac-<date>.sql` written before the bad deploy. A dump
   written after it holds the migrated store.
+
+After [a switch back from Go](go-prod.md#switch), neither case can use a dump
+from before it: that one doesn't hold what Go filed, so all of it would be filed
+again. The switch leaves `almanac-switch-<time>.sql` as the first good one.
+`scripts/restore` refuses while a switch or a deploy is bringing a stack up, and
+neither can start one until it ends.
 
 Go by the time each file was written, which `ls -l "$STATE/backups"` shows in
 local time. The date in an `almanac-<date>.sql` name is in UTC. A dump written
@@ -1147,6 +1159,8 @@ It refuses before it stops or drops anything when:
 
 - the dump is the Go store's (it creates `store_schema_version`). `--go`
   restores that one;
+- this stack was made live by a switch, and the dump is from before it. It
+  lists the dumps that are new enough;
 - the dump is missing or empty;
 - the dump does not end with `-- PostgreSQL database dump complete`. A dump
   cut short before its post-data section restores without an error but with

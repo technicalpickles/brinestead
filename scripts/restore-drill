@@ -36,8 +36,8 @@ if [[ $stack == go ]]; then
   # The services that keep running while almanac, backup and db stop.
   others=(skift)
 else
-  port=18788
-  while nc -z 127.0.0.1 "$port" 2>/dev/null; do port=$((port + 1)); done
+  reserve_port 18788 8
+  port=$reserved_port
   export BRINED_ALMANAC_COMPOSE_FILE=compose.throwaway.yaml BRINED_ALMANAC_PORT=$port
   others=(puller skift)
 fi

@@ -10,7 +10,8 @@ services:
       POSTGRES_DB: almanac
       POSTGRES_HOST_AUTH_METHOD: trust
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "almanac"]
+      # Over TCP: on a new volume a temporary server answers on the socket, then shuts down.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "almanac"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -120,8 +121,8 @@ services:
           sleep 60
         done
     healthcheck:
-      # Unhealthy when no dump is younger than 25 hours.
-      test: ["CMD-SHELL", "test -n \"$$(find /backups -name 'almanac-*.sql' -mmin -1500)\""]
+      # Unhealthy when no daily dump is younger than 25 hours. One that scripts/switch made doesn't count.
+      test: ["CMD-SHELL", "test -n \"$$(find /backups -name 'almanac-????-??-??.sql' -mmin -1500)\""]
       interval: 5m
       timeout: 5s
       retries: 3
