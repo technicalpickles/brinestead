@@ -47,7 +47,7 @@ Added 2026-12-27. [Decision 2](#decision) set the condition for a second reposit
 What's different from `sb`:
 
 - **A bad merge reaches further.** Nothing publishes from `dotfiles`, but my Macs, Claude's cloud sessions and new VMs run what's on `main`, and it holds the rules and permissions Claude works under. [Its `SECURITY.md`](https://github.com/technicalpickles/dotfiles/blob/main/SECURITY.md) lists what picks it up. That raises the cost of approving a pull request without reading it, and changes nothing about who can merge.
-- **It needs the same lock first.** `owner-approved` has to be active on `dotfiles` before the App is installed there. Declaring it in `tiers.toml` does nothing until then, because mill has no token for it and the Mac starts no tick.
+- **Its lock is admins-only, not `owner-approved`.** I push to `main` there myself, and so do agents running as me, so all it needs is to keep mill out. The `main-admins-only` ruleset does that, and has been on since 2026-12-27, before the App. What it costs is auto-merge. Declaring it in `tiers.toml` does nothing until then, because mill has no token for it and the Mac starts no tick.
 
 ## Consequences
 

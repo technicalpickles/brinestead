@@ -159,8 +159,17 @@ What the lines ask for, when one says `missing`:
 1. **A lock on the default branch,** one of these:
    - **Admins only.** A branch ruleset: restrict updates, bypass Repository admin.
    - **`owner-approved`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `owner-approved`](#moving-to-owner-approved) says how to get there. `sb` uses it, as the ruleset `main-owner-approved`.
+
+   `dotfiles` uses admins only, for good, because I push to its `main` directly.
 2. **If a release or a tag publishes or deploys:** a tag ruleset on `v*` that restricts creations, updates and deletions, bypass Repository admin, and the publishing environment limited to `v*` tags.
-3. **A `SECURITY.md`** that says who can merge, tag and publish, and what's left open.
+3. **A read-only Actions token by default.** CI runs a pull request's own code. With a write token, that code can post `owner-approved` itself, and GitHub counts it, because it comes from GitHub Actions. `dotfiles` had this until 2026-12-27.
+
+   ```bash
+   gh api -X PUT repos/<owner>/<repo>/actions/permissions/workflow -f default_workflow_permissions=read
+   ```
+
+   A workflow that sets its own `permissions` still gets what it asks for, so look for a write one that runs a pull request's code.
+4. **A `SECURITY.md`** that says who can merge, tag and publish, and what's left open.
 
 What it costs: with the admins-only lock, every merge into the default branch needs the admin bypass (the box on the web, or `gh pr merge --admin`), and nothing can auto-merge there. With `owner-approved`, my own pull requests auto-merge, and mill's and Renovate's wait for my approval.
 

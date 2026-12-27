@@ -119,6 +119,7 @@ new() {
   api rulesets '[{"id":1,"name":"main-owner-approved","target":"branch","enforcement":"active"},{"id":2,"name":"release-tags","target":"tag","enforcement":"active"}]'
   api rulesets/1 "{\"name\":\"main-owner-approved\",\"bypass_actors\":$ADMIN}"
   api rulesets/2 "{\"name\":\"release-tags\",\"bypass_actors\":$ADMIN,\"conditions\":{\"ref_name\":{\"include\":[\"refs/tags/v*\"],\"exclude\":[]}},\"rules\":[{\"type\":\"creation\"},{\"type\":\"update\"},{\"type\":\"deletion\"}]}"
+  api actions/permissions/workflow '{"default_workflow_permissions":"read","can_approve_pull_request_reviews":false}'
   api environments '{"total_count":1,"environments":[{"name":"release","deployment_branch_policy":{"custom_branch_policies":true}}]}'
   api environments/release/deployment-branch-policies '{"total_count":1,"branch_policies":[{"name":"v*","type":"tag"}]}'
 }
@@ -139,7 +140,7 @@ run
 check "complete: exit 3, for what only the App and the VM know" 3 "$rc"
 check "complete: unknown lines" "unknown trusted publisher|unknown mill's GitHub App|unknown VM checkout|" \
   "$(statuses | grep -v '^ok ' | tr '\n' '|')"
-check "complete: the other eleven are ok" 11 "$(statuses | grep -c '^ok ')"
+check "complete: the other twelve are ok" 12 "$(statuses | grep -c '^ok ')"
 check "complete: lockfiles" "  lockfiles: package-lock.json" "$(grep '^  lockfiles' <<<"$out")"
 check "complete: what sets off what" \
   "  on push to a branch: ci.yml (pull request), owner-approved-trigger.yml (pull request)|  on merge into main: ci.yml|  on tag: no workflow|  on release: publish.yml|  on another workflow: owner-approved.yml after owner-approved trigger|" \
@@ -167,6 +168,7 @@ broken "merge lock" Josh "edit rulesets/1 '.bypass_actors += [{actor_id: 9, acto
 broken "merge lock" Josh "tree \"\${FILES[@]/.github\\/workflows\\/owner-approved-trigger.yml}\""
 broken "merge lock" Josh "tree \"\${FILES[@]/.github\\/workflows\\/owner-approved.yml}\""
 broken "merge lock" Josh "api contents/.github/workflows/owner-approved-trigger.yml \$'name: owner-approved trigger\\non: [pull_request]\\njobs: {}'"
+broken "Actions token" Josh "edit actions/permissions/workflow '.default_workflow_permissions = \"write\"'"
 broken "tag lock" Josh "edit rulesets '.[1].enforcement = \"disabled\"'"
 broken "tag lock" Josh "edit rulesets/2 '.rules |= .[1:]'"
 broken "publish environment" Josh "edit environments/release/deployment-branch-policies '.branch_policies[0].type = \"branch\"'"
