@@ -43,7 +43,7 @@ umask 077
 name=brined-switch-$$
 rust=$name-rust go=$name-go
 work=$(cd "$(mktemp -d)" && pwd -P)
-skift_image=ghcr.io/steading-ai/skift:0.5.5
+skift_image=ghcr.io/steading-ai/skift:0.6.0
 relay_image=alpine/socat:1.8.0.3
 reserve_port 18790 7
 rust_port=$reserved_port
