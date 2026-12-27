@@ -408,6 +408,15 @@ def lock(repo):
     return missing("Josh", "; ".join(problems) + " (an agent can open the pull request with the owner-approved files)")
 
 
+def actions_token(repo):
+    """A pull request's own code runs in CI with this token, which can post a status as GitHub Actions."""
+    setting = gh_json(f"{repo.path}/actions/permissions/workflow")["default_workflow_permissions"]
+    if setting != "read":
+        return missing("Josh", f"workflows get a {setting} token by default: code in a pull request could post "
+                               f"{OWNER_STATUS} itself. Set it to read")
+    return ok("read-only by default")
+
+
 def tag_lock(repo):
     workflows, pipelines = publishers(repo)
     if not workflows and not pipelines:
@@ -571,6 +580,7 @@ def check(full_name, projects, tiers):
     requirements = [
         ("repository", lambda: repository(repo)),
         ("merge lock", lambda: lock(repo)),
+        ("Actions token", lambda: actions_token(repo)),
         ("tag lock", lambda: tag_lock(repo)),
         ("publish environment", lambda: publish_environment(repo)),
         ("trusted publisher", lambda: trusted_publisher(repo)),
