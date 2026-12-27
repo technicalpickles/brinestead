@@ -3,13 +3,19 @@
 set -euo pipefail
 
 # Runs scripts/mill-token with the real github-app-token and openssl, a throwaway key, stubs for op,
-# curl and systemd-notify, and a clock that each stubbed sleep moves. scripts/mill-vm-bootstrap
-# --drill runs the same script in its real unit, in the VM.
+# curl, systemctl and systemd-notify, and a clock that each stubbed sleep moves.
+# scripts/mill-vm-bootstrap --drill runs the same script in its real unit, in the VM.
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TMP=$(mktemp -d)
 pid=''
-trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+cleanup() {
+  [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+  jobs -p | xargs kill 2>/dev/null || true
+  pkill -f "$TMP/bin/sleep" 2>/dev/null || true
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
 
 mkdir -p "$TMP/bin"
 openssl genrsa -out "$TMP/key.pem" 2048 2>/dev/null
@@ -45,12 +51,33 @@ esac
 STUB
 cat >"$TMP/bin/systemd-notify" <<STUB
 #!/usr/bin/env bash
-echo "\$* \$(cat "$TMP/run/forge-token")" >>"$TMP/ready"
+echo "\$* \$(cat "\$RUNTIME_DIRECTORY/forge-token")" >>"$TMP/ready"
 STUB
+# The ticks systemd says are up: the lines of $TMP/units.
+cat >"$TMP/bin/systemctl" <<STUB
+#!/usr/bin/env bash
+case "\$*" in "list-units "*"--state=activating,active,deactivating,reloading mill-tick@*") ;; *) exit 64 ;; esac
+[ ! -e "$TMP/systemd-broken" ] || exit 1
+cat "$TMP/units" 2>/dev/null || true
+STUB
+# The VM has util-linux's flock. macOS has none, so this takes the same kernel lock on the same file.
+if ! command -v flock >/dev/null; then
+  cat >"$TMP/bin/flock" <<'STUB'
+#!/usr/bin/env python3
+import fcntl, sys
+_, flag, fd = sys.argv
+assert flag == "-n"
+try:
+    fcntl.flock(int(fd), fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(1)
+STUB
+fi
 # One stubbed sleep is worth the seconds asked for, and waits for the test to allow it. Each start has
 # a clock of its own, because a stopped script leaves its sleep behind, and that can still move a clock.
 cat >"$TMP/bin/sleep" <<STUB
 #!/usr/bin/env bash
+touch "\$CLOCK/asleep"
 until [ "\$(cat "\$CLOCK/now")" -lt "\$(cat "\$CLOCK/until")" ]; do $real_sleep 0.02; done
 echo \$((\$(cat "\$CLOCK/now") + \$1)) >"\$CLOCK/now.new" && mv "\$CLOCK/now.new" "\$CLOCK/now"
 STUB
@@ -78,15 +105,21 @@ wait_for() { for _ in $(seq 1 500); do if eval "$1"; then return 0; fi; "$real_s
 
 # start [op-broken]: run the script for one repository, with the clock stopped at 0 minutes.
 start() {
-  rm -rf "$TMP"/{run,argv,bodies,revoked,ready,op-broken,github-down,limits,mint-hangs}
+  rm -rf "$TMP"/{run,argv,bodies,revoked,ready,op-broken,github-down,limits,mint-hangs,units,systemd-broken}
   mkdir "$TMP/run"
+  mkdir -p "$TMP/state"
   [ $# -eq 0 ] || touch "$TMP/$1"
   export CLOCK
   CLOCK=$(mktemp -d "$TMP/clock.XXXXXX")
   echo 1000000 | tee "$CLOCK/now" >"$CLOCK/until"
-  (umask 027 && OP_TOKEN_FILE="$TMP/op-token" CLAUDE_TOKEN_FILE="$TMP/claude-token" RUNTIME_DIRECTORY="$TMP/run" exec "$here/mill-token" sb) \
-    >"$TMP/out" 2>&1 &
+  unit sb "$TMP/run" >"$TMP/out" 2>&1 &
   pid=$!
+}
+# unit <repo> <runtime directory>: the script as its unit starts it. Every one shares the state directory.
+unit() {
+  umask 027
+  OP_TOKEN_FILE="$TMP/op-token" CLAUDE_TOKEN_FILE="$TMP/claude-token" RUNTIME_DIRECTORY="$2" \
+    STATE_DIRECTORY="$TMP/state" exec "$here/mill-token" "$1"
 }
 # minutes <n>: let the clock run to n minutes, and the script get through what happens by then.
 minutes() {
@@ -186,6 +219,106 @@ minutes 41
 ended
 check "the file can't be written: exits 1 after one mint, file gone" "1 2 none" "$rc $(lines "$TMP/bodies") $(token)"
 check "  and every token it minted is revoked" "ghs_stub1 ghs_stub2" "$(sort "$TMP/revoked" | tr '\n' ' ' | sed 's/ $//')"
+
+# One repository at a time. Every token is readable by mill, so a second one would be in reach of the
+# first one's model.
+other_pid=''
+# other <repo>: another repository's unit, started beside whatever runs.
+other() {
+  rm -rf "$TMP/run.$1"
+  mkdir "$TMP/run.$1"
+  unit "$1" "$TMP/run.$1" >"$TMP/out.$1" 2>&1 &
+  other_pid=$!
+}
+# held <repo>: sets state to running when that unit got a token and stays up, or to how it ended.
+held() {
+  wait_for '[ -s "$TMP/run.'"$1"'/forge-token" ] || ! kill -0 "$other_pid" 2>/dev/null' || true
+  if [ -s "$TMP/run.$1/forge-token" ]; then state=running; else rc=0; wait "$other_pid" || rc=$?; state="exit $rc"; fi
+}
+drop() { kill -TERM "$other_pid" 2>/dev/null || true; echo 9999999999 >"$CLOCK/until"; wait "$other_pid" || true; other_pid=''; }
+
+start
+wait_for '[ -e "$TMP/ready" ]'
+other dotfiles
+held dotfiles
+check "a second repository while one is held: refused" "exit 1" "$state"
+check "  with no token, nothing minted and nothing said ready" "no 1 1" \
+  "$([ -e "$TMP/run.dotfiles/forge-token" ] && echo yes || echo no) $(lines "$TMP/bodies") $(lines "$TMP/ready")"
+check "  and it says why" 1 "$(grep -c "no token for dotfiles: another repository's token is held" "$TMP/out.dotfiles" || true)"
+check "  and the first keeps its token" ghs_stub1 "$(token)"
+drop
+
+# killed: the script, outright, once it's asleep. A command it's still running would hold the lock a moment
+# longer. In the VM, systemd kills those with it.
+killed() {
+  wait_for '[ -e "$CLOCK/asleep" ]'
+  kill -KILL "$pid"
+  ended 2>/dev/null
+}
+
+# A crash leaves nothing to clear: the kernel drops the lock with the process.
+killed
+other dotfiles
+held dotfiles
+check "after the first is killed outright, the second gets one" running "$state"
+drop
+
+start
+wait_for '[ -e "$TMP/ready" ]'
+kill -TERM "$pid"
+echo 9999999999 >"$CLOCK/until"
+ended
+other dotfiles
+held dotfiles
+check "after the first stops, the second gets one" running "$state"
+drop
+
+# A tick can outlive its token unit: one that dies leaves systemd to stop the tick, and the model
+# runs until that's done.
+for unit_line in "mill-tick@sb.service loaded deactivating stop-sigterm mill tick on sb" \
+  "mill-tick@sb.service loaded activating start mill tick on sb"; do
+  start
+  wait_for '[ -e "$TMP/ready" ]'
+  killed
+  echo "$unit_line" >"$TMP/units"
+  other dotfiles
+  what=${unit_line#*loaded }
+  held dotfiles
+  check "no token while another's tick is up (${what%% *})" "exit 1" "$state"
+  check "  and it names the tick" 1 "$(grep -c 'no token for dotfiles: mill-tick@sb.service is still up' "$TMP/out.dotfiles" || true)"
+  drop
+done
+other sb
+held sb
+check "its own tick being up is no reason to refuse" running "$state"
+drop
+rm "$TMP/units"
+touch "$TMP/systemd-broken"
+other dotfiles
+held dotfiles
+check "no token when systemd can't say which ticks are up" "exit 1" "$state"
+drop
+rm "$TMP/systemd-broken"
+
+# Started at the same instant, as a tick by hand beside the Mac's: one gets the token.
+for round in 1 2 3 4 5; do
+  rm -rf "$TMP"/{bodies,ready,race}
+  CLOCK=$(mktemp -d "$TMP/clock.XXXXXX")
+  export CLOCK
+  echo 1000000 | tee "$CLOCK/now" >"$CLOCK/until"
+  racers=()
+  for repo in a b c d; do
+    mkdir -p "$TMP/race/$repo"
+    unit "$repo" "$TMP/race/$repo" >"$TMP/race/$repo.out" 2>&1 &
+    racers+=($!)
+  done
+  wait_for '[ "$(cat "$TMP"/race/*.out | grep -c "another repository")" = 3 ] && [ -s "$TMP/ready" ]' || true
+  check "round $round, four at once: one token" "1 3 1" \
+    "$(find "$TMP/race" -name forge-token | wc -l | tr -d ' ') $(cat "$TMP"/race/*.out | grep -c 'another repository' || true) $(lines "$TMP/bodies")"
+  kill -TERM "${racers[@]}" 2>/dev/null || true
+  echo 9999999999 >"$CLOCK/until"
+  wait "${racers[@]}" || true
+done
 
 # github-app-token --check: says what the App is and where it's installed, and never asks for a token.
 for case in '200|[]|0 app: stub-app permissions: contents=write,metadata=read installed on: nothing ' \

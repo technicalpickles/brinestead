@@ -164,22 +164,65 @@ What it costs: with the admins-only lock, every merge into the default branch ne
 
 ### Moving to `josh-ok`
 
-The files are in `sb`, and [its `SECURITY.md`](https://github.com/technicalpickles/sb/blob/main/SECURITY.md) has the rule and the known gaps. For another repository, copy these and change the check names in the ruleset to that repository's:
+The script and the workflow that runs it are here, [`josh-ok.mjs`](../../.github/josh-ok/josh-ok.mjs) and [`josh-ok-shared.yml`](../../.github/workflows/josh-ok-shared.yml), and other repositories call them. [`sb`'s `SECURITY.md`](https://github.com/technicalpickles/sb/blob/main/SECURITY.md) has the rule and the known gaps. A repository keeps three files of its own:
 
-- `.github/workflows/josh-ok.yml` and `josh-ok-trigger.yml`
-- `.github/josh-ok/josh-ok.mjs` and its test
-- `.github/rulesets/main-josh-ok.json`
+| In the repository | Copy of |
+|---|---|
+| `.github/workflows/josh-ok-trigger.yml` | [`caller/josh-ok-trigger.yml`](../../.github/josh-ok/caller/josh-ok-trigger.yml), unchanged |
+| `.github/workflows/josh-ok.yml` | [`caller/josh-ok.yml`](../../.github/josh-ok/caller/josh-ok.yml), with `BRINESTEAD_COMMIT_SHA` replaced |
+| `.github/rulesets/main-josh-ok.json` | [`sb`'s](https://github.com/technicalpickles/sb/blob/main/.github/rulesets/main-josh-ok.json), with that repository's check names |
 
 It trusts the account that owns the repository, so it only works for one a person owns, not an organization's. It also needs the App to have checks and statuses read-only and no Workflows permission, which is how [the App is set up](#making-the-app-again).
 
-The old lock stays on until the new one is proven. One test can't run before the swap: nothing auto-merges while the old lock is on. So the swap turns the old lock off, runs that test, and turns it back on if it fails.
+**The pin.** The caller names a full commit SHA, and the script comes from that same commit. Take one from `main`, and when you move it, check that the new one is on `main` (a SHA alone doesn't show that):
 
-Merge the files first, with the bypass, because GitHub only runs `josh-ok.yml` from the default branch. Then run these on the Mac, in one bash shell, from a clean checkout of `sb`'s `main`, with no tick running.
+```bash
+gh api repos/technicalpickles/brinestead/commits/main --jq .sha
+gh api repos/technicalpickles/brinestead/compare/<sha>...main --jq .status   # ahead or identical
+```
+
+**What sharing changes,** compared with a copy of the script in each repository:
+
+- A fix reaches a repository only when its pin moves, which takes a change to its `josh-ok.yml`.
+- The lock depends on this repository staying public under this name. Actions doesn't follow a rename for a reusable workflow. If GitHub can't load it, the run doesn't start, nothing is posted, and the last status stays, a success included. That's the gap any run that doesn't happen already has.
+- The repository's Actions settings have to allow it: `gh api repos/<owner>/<repo>/actions/permissions`.
+- A pin that isn't a full SHA is refused, and a step that fails (the script can't be fetched, say) posts `pending`.
+
+**What's been tried.** On 2026-12-27, from a throwaway branch here, with a `push` trigger in place of `workflow_run` and test status names:
+
+| Run | Showed |
+|---|---|
+| [Pinned commit](https://github.com/technicalpickles/brinestead/actions/runs/52145684171) | The script came from the pinned commit, not the caller's: the status carried a name only the pinned copy had. GitHub Actions (app 15368) posted it, as on `sb`. |
+| [Script missing](https://github.com/technicalpickles/brinestead/actions/runs/52145929481) | The fetch got a 404, and an earlier `success` became `pending`. |
+| [Caller pins a branch](https://github.com/technicalpickles/brinestead/actions/runs/52146099219) | Refused, and an earlier `success` became `pending`. |
+
+Not tried: a call from another repository or from a private one, a run started by `workflow_run`, a `success` posted through the shared workflow, and a ruleset counting one. Moving `sb` over tries all but the private one.
+
+A second lock, admins only, stays on until `josh-ok` is proven. One test can't run before the swap: nothing auto-merges while that lock is on. So the swap turns it off, runs that test, and turns it back on if it fails. If the repository already has an admins-only lock, set `old` to its id. If not, make a temporary one:
+
+```bash
+repo=technicalpickles/sb
+old=$(gh api -X POST "repos/$repo/rulesets" --jq .id --input - <<'JSON'
+{
+  "name": "main-admins-only",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+  "rules": [{"type": "update"}],
+  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+}
+JSON
+)
+gh api "repos/$repo/rulesets/$old" --jq '"\(.id) \(.name) \(.enforcement)"'
+```
+
+`sb` made this move with its own copy of the script. `main-josh-ok` is its lock now, and its old one, `main-merge`, is deleted (checked 2026-12-27). For another repository, change `repo` and the `mill-token@sb` unit in what follows.
+
+Merge the files next, with the bypass, because GitHub only runs `josh-ok.yml` from the default branch. Then run these on the Mac, in one bash shell, from a clean checkout of `sb`'s `main`, with no tick running.
 
 **Set up.** `app` makes one GitHub API call with mill's token, which is minted for the call and revoked after it. It first waits for the last call's token to go, because systemd refuses to start a unit that is still stopping. `ok` shows the status on a commit.
 
 ```bash
-repo=technicalpickles/sb
 app() {   # app METHOD PATH [JSON]
   orb -m mill-runner -u root bash -c '
     for _ in $(seq 30); do [ "$(systemctl is-active mill-token@sb)" = inactive ] && exit; sleep 1; done
@@ -237,10 +280,10 @@ id=$(gh pr view $theirs -R "$repo" --json id --jq .id)
 app POST graphql "{\"query\":\"mutation{enablePullRequestAutoMerge(input:{pullRequestId:\\\"$id\\\",mergeMethod:SQUASH}){pullRequest{autoMergeRequest{enabledBy{login}}}}}\"}"
 ```
 
-**The swap.** Only when all 13 pass and I've said so. `sb`'s old lock is ruleset 30477927.
+**The swap.** Only when all 13 pass and I've said so.
 
 ```bash
-gh api -X PUT "repos/$repo/rulesets/30477927" -f enforcement=disabled --jq '"\(.name) \(.enforcement)"'
+gh api -X PUT "repos/$repo/rulesets/$old" -f enforcement=disabled --jq '"\(.name) \(.enforcement)"'
 ```
 
 | # | Run | Expect |
@@ -252,7 +295,7 @@ gh api -X PUT "repos/$repo/rulesets/30477927" -f enforcement=disabled --jq '"\(.
 If 14 or 15 fails, turn the old lock back on, then look into it:
 
 ```bash
-gh api -X PUT "repos/$repo/rulesets/30477927" -f enforcement=active --jq '"\(.name) \(.enforcement)"'
+gh api -X PUT "repos/$repo/rulesets/$old" -f enforcement=active --jq '"\(.name) \(.enforcement)"'
 ```
 
 **Clean up.** Test 15 leaves `josh-ok-test-3` on `main`, so remove it in a pull request of mine, which tests auto-merge once more. Then close the App's:
@@ -265,7 +308,23 @@ gh pr merge josh-ok-test-cleanup -R "$repo" --squash --auto
 gh pr close $theirs -R "$repo" --delete-branch
 ```
 
-Once 16 passes too, delete the old lock with `gh api -X DELETE "repos/$repo/rulesets/30477927"`, and update step 1 of [Giving mill a repository](#giving-mill-a-repository) here.
+Once 16 passes too, delete the old lock with `gh api -X DELETE "repos/$repo/rulesets/$old"`.
+
+#### Moving `sb` to the shared script
+
+Not done, and it needs my go, because it changes what guards `sb`'s `main`.
+
+1. Make the temporary admins-only lock above first, so `main` is never guarded only by a lock that hasn't been tested.
+2. In `sb`, a pull request that replaces `.github/workflows/josh-ok.yml` with [`caller/josh-ok.yml`](../../.github/josh-ok/caller/josh-ok.yml), pinned to a commit on brinestead's `main`. The trigger file is already identical. Leave `sb`'s script and its test in place. Merge it with the bypass.
+3. Run tests 1 to 13 above, without the `POST` that makes `main-josh-ok`, because `sb` has it. Then do the swap, 14 and 15, and clean up.
+4. Check that the shared one answered. Its run lists brinestead at the pinned commit in `gh api repos/technicalpickles/sb/actions/runs/<id> --jq .referenced_workflows`, and `gh api repos/technicalpickles/sb/commits/<sha>/statuses --jq '.[0].avatar_url'` has `/in/15368`.
+5. A second pull request removes the copy:
+   - `git rm .github/josh-ok/josh-ok.mjs`
+   - in `test/josh-ok.test.ts`, keep only the `josh-ok: the repository around it` tests, and drop the import of `run` and the helpers
+   - in `SECURITY.md`, replace "The script in `.github/josh-ok/` doesn't need it, but only counts once it's merged." with "The script is in brinestead, at the commit `josh-ok.yml` pins, so changing which one runs is a change to that file."
+6. After the next release goes through (test 16), delete the temporary lock.
+
+If the first pull request breaks the lock, nothing can post `success`. Revert it with `gh pr merge --squash --admin`.
 
 ### Making the App again
 
@@ -348,24 +407,28 @@ To replace it, do the same again. The next run uses the new one.
 
 `mill-tick@<repo>.service` runs `/opt/brined-almanac/scripts/mill-tick --run --repo <repo>` as `mill`, once. It names the token unit in `BindsTo=` and `After=`, so [the token](#the-token) is there before the tick starts and goes when it ends. The unit passes the tick the token's directory as `$CREDENTIALS_DIRECTORY`, and skift's address from `/etc/mill-tick/skift.env`. Without that file the unit doesn't start. The bootstrap installs the unit and never enables or starts it, and it has no `[Install]` section. `scripts/mill-start <repo>` on the Mac is what starts one.
 
+**Only one repository's tick runs at a time.** `mill` can read every token, so with two, one repository's model is in reach of the other's, and each tick restarts mill's store under any run that's using it. So `mill-token@<repo>` fails while another repository's token is held, or while another repository's tick is still stopping, and systemd then starts no tick, however you asked for it. It says so in `orb -m mill-runner -u root journalctl -t mill-token -n 50`. The lock goes with the process that holds it, so a crash leaves nothing to clear. `--try-app` on another repository, and `--drill`, fail while a tick runs for the same reason.
+
 What the tick decides and why is [docs/mill-tick.md](../mill-tick.md). Its log is `/home/mill/.local/state/brined-almanac/mill/ticks.jsonl`, and its output is in `orb -m mill-runner -u root journalctl -u mill-tick@sb`.
 
 `orb -m mill-runner -u root systemctl stop mill-tick@sb` stops a run: the tick stops mill within two minutes, then the token unit stops and revokes the token. Stopping the token unit does the same, in the same order. Only a token unit that dies, or can't renew, goes first: the token is gone, then systemd stops the tick.
 
 ### Starting a tick from the Mac
 
-The budget rule skips a tick when a Claude transcript on the Mac was written recently. The VM has no mount, so it can't see those, and mill's own transcripts don't show what I'm doing. So the Mac starts the tick and brings the one number the rule needs. `scripts/mill-start <repo>`:
+The budget rule skips a tick when a Claude transcript on the Mac was written recently. The VM has no mount, so it can't see those, and mill's own transcripts don't show what I'm doing. So the Mac starts the tick and brings the one number the rule needs. `scripts/mill-start <repo>...`:
 
 1. finds when the newest `*.jsonl` under `~/.claude/projects` was written,
 2. checks that the VM is running, because `orb -m` would start a stopped one,
 3. as root in the VM, sets that time on the empty file `/var/lib/mill-budget/mac.jsonl`,
-4. starts `mill-tick@<repo>.service`, without waiting for it.
+4. starts `mill-tick@<repo>.service`, without waiting for it, unless another repository's tick or token is up.
+
+**With several repositories** it starts at most one tick each time, and they take turns. If any tick or token is up, it starts nothing and its log says which. Otherwise it goes through them, beginning after the one it started last. For each it runs the tick's dry run in the VM, as `mill`, which needs no token and starts nothing, and it starts the first that would take a node. So a repository that has nothing to do, or waits at a gate, never uses up a turn. The turn is kept in `~/.local/share/brined-almanac/mill-start.turn`.
 
 Only the time crosses, and `mill` can't change it. `budget-check` then judges it like any transcript, by the windows in `budget.toml`. The tick holds mill's own sessions to the same wait, by the transcripts in each run's `box-home`. So a tick soon after a run is skipped.
 
 A time is good for 5 minutes after the Mac sends it. After that the unit refuses to start on it, so a plain `systemctl start mill-tick@sb` in the VM fails unless `mill-start` just ran. With no transcripts, a time in the future, a transcripts directory it can't read, or a VM that's stopped or doesn't answer, `mill-start` starts no tick, says `FAILED` and why, and exits 1.
 
-A LaunchAgent runs it every 30 minutes. If a tick is still running then, systemd leaves it alone and starts no second one. Install it last, as step 7 of [Before mill can run](#before-mill-can-run), because until then every tick fails. On the Mac, from the main checkout:
+A LaunchAgent runs it every 30 minutes. If a tick is still running then, no second one starts. Install it last, as step 7 of [Before mill can run](#before-mill-can-run), because until then every tick fails. On the Mac, from the main checkout:
 
 ```bash
 scripts/mill-vm-bootstrap                  # the VM needs the unit from this checkout
@@ -374,9 +437,16 @@ scripts/install-mill-start --print sb      # the LaunchAgent; changes nothing
 scripts/install-mill-start sb
 ```
 
-It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`. There is one agent, so installing it for another repository replaces it.
+It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`.
 
-Two places say what happened. The Mac's log has whether a tick was started, and launchd keeps the last exit status. The VM's journal has what the tick did, or why systemd didn't run it:
+There is one agent, and it serves the repositories you name, so installing again replaces the whole list. Add one only after [Giving mill a repository](#giving-mill-a-repository) is done for it, `tiers.toml` declares it, and the VM has been bootstrapped since:
+
+```bash
+scripts/install-mill-start sb dotfiles
+scripts/install-mill-start --list          # what the installed agent serves, one a line
+```
+
+Two places say what happened. The Mac's log has whether a tick was started, and launchd keeps the last exit status. The VM's journal has what the tick did, or why systemd didn't run it. With several repositories, a repository with nothing to take gets no unit, so its reason is in the Mac's log and in a `dry-run` line of `ticks.jsonl`, not in the journal:
 
 ```bash
 tail ~/.local/share/brined-almanac/mill-start.log

@@ -4,7 +4,7 @@
 
 Without `--run` it prints its decision and reads skift, nothing more. It reads skift at `$SKIFT_ADDRESS` only, so a dry run on the Mac needs that too: `SKIFT_ADDRESS=http://<skift>:<port> scripts/mill-tick`. The refusal reasons are in the script (`refusal` and `busy` for findings, `passed_over` and `occupied` for ordinary nodes).
 
-In the mill-runner VM, root starts it as `mill-tick@<repo>.service`, and `scripts/mill-start` on the Mac is what asks root to ([the runbook](runbooks/mill-runner.md#starting-a-tick-from-the-mac)). The unit runs it as user `mill` with `--run --repo <repo>`, and with the token that `mill-token@<repo>.service` keeps for that repository. The tick mints nothing. With `--repo` it refuses a finding for any other repository, because the token reaches that one only.
+In the mill-runner VM, root starts it as `mill-tick@<repo>.service`, and `scripts/mill-start` on the Mac is what asks root to ([the runbook](runbooks/mill-runner.md#starting-a-tick-from-the-mac)). With several repositories, `mill-start` asks a dry run for each which has a node to take, and only one repository's tick runs at a time. The unit runs it as user `mill` with `--run --repo <repo>`, and with the token that `mill-token@<repo>.service` keeps for that repository. The tick mints nothing. With `--repo` it refuses a finding for any other repository, because the token reaches that one only.
 
 ## Ordinary nodes
 

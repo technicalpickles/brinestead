@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """Start one tick of mill in the mill-runner VM, with the time Claude was last used on this Mac.
 
-  scripts/mill-start [--dry-run] [--transcripts DIR] <repo>
+  scripts/mill-start [--dry-run] [--transcripts DIR] <repo>...
 
 Run on the Mac, by the LaunchAgent that scripts/install-mill-start installs, or by hand. The VM has
 no mount, so the tick can't see the Mac's transcripts, and the budget rule needs to know when the
 newest one was written. This finds that time, as scripts/budget-check does, sets it on an empty file
 in the VM as root, and starts mill-tick@<repo>.service. Only the time crosses.
 
-It starts no tick unless it has just read a time and sent it, and it never starts a stopped VM. The
-last line it prints says what happened. docs/runbooks/mill-runner.md has the rest.
+It starts no tick unless it has just read a time and sent it, and it never starts a stopped VM. It
+starts none while another repository's tick or token is up.
 
-Exit status: 0 when systemd took the start, 1 when no tick was started or that isn't known, 2 for a
-usage error. What the tick then does is in the VM's journal.
+With several repositories it starts at most one tick, and they take turns. In turn, it runs
+scripts/mill-tick's dry run in the VM for each, and starts the first that would take a node. So one
+that has nothing to do, or waits at a gate, doesn't use up the turn. The last line it prints says what
+happened. docs/runbooks/mill-runner.md has the rest.
+
+Exit status: 0 when systemd took the start, or no tick was wanted: another is up, the budget rule says
+wait, or no repository has a node to take. 1 when no tick was started otherwise, or that isn't known.
+2 for a usage error. What the tick then does is in the VM's journal.
 """
 
 import argparse
@@ -22,19 +28,42 @@ import subprocess
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
 VM = "mill-runner"
 # What scripts/mill-tick takes as a repository name. It becomes part of a unit's name.
 PROJECT = re.compile(r"(?=.{1,195}\Z)[a-z0-9_-]+(\.[a-z0-9_-]+)*")
 
-# Run by root in the VM, as `bash -s -- <time> <repo>`. mill-tick@.service reads the directory as its
-# transcripts, and refuses a file that wasn't sent just before.
-START = """\
-set -eu
+# Each of these is run by root in the VM, as `bash -s -- <arguments>`.
+# <time> [<repo>]. mill-tick@.service reads the directory as its transcripts, and refuses a file that wasn't
+# sent just before. $up is the tick and token units that run, or are on their way up or down.
+UP = """\
+set -euo pipefail
 dir=/var/lib/mill-budget
 install -d -m 755 "$dir"
 touch -d "@$1" "$dir/mac.jsonl"
+up=$(systemctl list-units --plain --no-legend --state=activating,active,deactivating,reloading \\
+  'mill-tick@*' 'mill-token@*' | awk '{print $1}')
+"""
+LOOK = UP + """\
+printf '%s\\n' "$up"
+"""
+# Exits BUSY, naming them, when another repository's units are up. mill-token@ refuses the start then too,
+# but --no-block wouldn't say so.
+BUSY = 75
+START = UP + f"""\
+other=$(grep -vxF -e "mill-tick@$2.service" -e "mill-token@$2.service" <<<"$up" || true)
+if [ -n "$other" ]; then printf '%s\\n' "$other"; exit {BUSY}; fi
 systemctl start --no-block "mill-tick@$2.service"
+"""
+# <repo>. What a tick there would take, with no token and nothing started. As user mill, with the
+# environment mill-tick@.service gives the tick.
+PROBE = """\
+set -eu
+. /etc/mill-tick/skift.env
+cd /
+exec runuser -u mill -- env -i HOME=/ PATH=/usr/local/bin:/usr/bin:/bin "SKIFT_ADDRESS=$SKIFT_ADDRESS" \\
+  ALMANAC_BUDGET_TRANSCRIPTS=/var/lib/mill-budget timeout 45 /opt/brined-almanac/scripts/mill-tick --repo "$1"
 """
 
 
@@ -91,33 +120,115 @@ def check_running():
         raise Stop(f"the VM {VM} is {state}")
 
 
+def in_vm(script, *args):
+    return orb("-m", VM, "-u", "root", "bash", "-s", "--", *args, timeout=60, stdin=script)
+
+
+def say(text, to=sys.stdout):
+    print(f"{datetime.now().astimezone().isoformat(timespec='seconds')} mill-start: {text}", file=to)
+
+
+def one_at_a_time(up):
+    return f"skip: {', '.join(up.split())} is up, and only one repository's tick runs at a time"
+
+
+def turn_file():
+    """Holds the repository whose tick was started last."""
+    state = os.environ.get("BRINED_ALMANAC_STATE") or os.path.expanduser("~/.local/share/brined-almanac")
+    return Path(state) / "mill-start.turn"
+
+
+def in_turn(repos):
+    """repos, starting after the one whose tick was started last."""
+    try:
+        last = turn_file().read_text().strip()
+    except (OSError, UnicodeDecodeError):
+        last = None
+    first = repos.index(last) + 1 if last in repos else 0
+    return repos[first:] + repos[:first]
+
+
+def took_turn(repo):
+    path = turn_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new = path.with_name(f"{path.name}.{os.getpid()}")
+        new.write_text(f"{repo}\n")
+        new.replace(path)
+    except OSError as e:
+        say(f"could not keep the turn, so {repo} may go first again: {e}", sys.stderr)
+
+
+def start(newest, sent, repo):
+    """Ask systemd for the repository's tick. False when another repository's is up."""
+    rc, out, err = in_vm(START, str(newest), repo)
+    if rc == BUSY:
+        say(one_at_a_time(out))
+        return False
+    if rc != 0:
+        raise Stop(f"the VM didn't take the start (rc={rc}): {err}")
+    say(f"sent {sent}, and asked systemd to start mill-tick@{repo}.service")
+    return True
+
+
+def take_turns(newest, sent, repos):
+    """Start the tick of the first repository, in turn, whose dry run takes a node."""
+    rc, out, err = in_vm(LOOK, str(newest))
+    if rc != 0:
+        raise Stop(f"the VM didn't say what's up (rc={rc}): {err}")
+    if out.split():
+        say(one_at_a_time(out))
+        return
+    failed = []
+    for repo in in_turn(repos):
+        rc, out, err = in_vm(PROBE, repo)
+        said = dict(line.split(": ", 1) for line in out.splitlines() if line.startswith(("budget: ", "decision: ")))
+        decision = said.get("decision", "")
+        if rc == 0 and decision.startswith("take "):
+            if start(newest, sent, repo):
+                took_turn(repo)
+            return
+        if rc == 0 and decision.startswith("skip"):
+            # The budget rule, which answers the same for every repository.
+            say(f"{decision.replace('skip, ', 'skip: ')}: {said.get('budget', '').removeprefix('skip: ')}")
+            return
+        if rc == 0 and decision.startswith("nothing"):
+            say(f"{repo}: {decision}")
+        else:
+            failed.append(repo)
+            say(f"{repo}: the dry run failed (rc={rc}): {err or 'it printed no decision'}", sys.stderr)
+    if failed:
+        raise Stop(f"no dry run said to start one, and these failed: {', '.join(failed)}")
+    say("skip: no repository has a node to take")
+
+
 def main():
     p = argparse.ArgumentParser(description="Start one tick of mill in the mill-runner VM.")
-    p.add_argument("repo", help="the repository, without its owner, like sb")
+    p.add_argument("repos", nargs="+", metavar="repo", help="a repository, without its owner, like sb")
     p.add_argument("--dry-run", action="store_true", help="print the time it would send, and don't touch the VM")
     p.add_argument("--transcripts", default=os.path.expanduser("~/.claude/projects"))
     args = p.parse_args()
-    if not PROJECT.fullmatch(args.repo):
-        p.error("needs a repository name without its owner, like sb")
+    if not all(map(PROJECT.fullmatch, args.repos)):
+        p.error("needs repository names without their owner, like sb")
+    repos = list(dict.fromkeys(args.repos))
 
-    def say(text, to=sys.stdout):
-        print(f"{datetime.now().astimezone().isoformat(timespec='seconds')} mill-start: {text}", file=to)
-
-    unit = f"mill-tick@{args.repo}.service"
+    what = f"mill-tick@{repos[0]}.service" if len(repos) == 1 else "a tick"
     try:
         newest = newest_transcript(args.transcripts)
         sent = f"transcript time {newest}, {(time.time() - newest) / 60:.0f}m ago"
         if args.dry_run:
-            say(f"dry run: would send {sent}, and start {unit}")
+            which = what if len(repos) == 1 else \
+                f"a tick for the first of {', '.join(in_turn(repos))} with a node to take"
+            say(f"dry run: would send {sent}, and start {which}")
             return 0
         check_running()
-        rc, _, err = orb("-m", VM, "-u", "root", "bash", "-s", "--", str(newest), args.repo, timeout=60, stdin=START)
-        if rc != 0:
-            raise Stop(f"the VM didn't take the start (rc={rc}): {err}")
+        if len(repos) == 1:
+            start(newest, sent, repos[0])
+        else:
+            take_turns(newest, sent, repos)
     except Stop as e:
-        say(f"FAILED to start {unit}: {e}", sys.stderr)
+        say(f"FAILED to start {what}: {e}", sys.stderr)
         return 1
-    say(f"sent {sent}, and asked systemd to start {unit}")
     return 0
 
 

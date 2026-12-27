@@ -47,6 +47,9 @@ echo "launchctl $*" >>"$CASE/calls"
 exit "$(cat "$CASE/launchctl")"
 STUB
 chmod +x "$TMP/bin/"*
+# Python itself, because a mise shim refuses to run under the HOME each case makes up. Asked from here, because a
+# shim won't run in a checkout that mise doesn't trust.
+ln -s "$(cd "$TMP" && python3 -c 'import sys; print(sys.executable)')" "$TMP/bin/python3"
 export PATH="$TMP/bin:$PATH"
 
 fails=0
@@ -185,6 +188,15 @@ broken "test command" agent "api contents/package.json '{}'"
 broken "Mac starter" agent "plist other"
 broken "Mac starter" agent "rm \"\$CASE\"/home/Library/LaunchAgents/*"
 broken "Mac starter" agent "echo 113 >\"\$CASE/launchctl\""
+new
+plist other widget
+run
+check "a starter that serves several: ok" ok "$(status "Mac starter")"
+new
+plist other another
+run
+check "adding one to the starter keeps the others" 1 \
+  "$(line "Mac starter" | grep -c "install-mill-start other another widget," || true)"
 
 # A lock that is there but switched off is not a lock, and the line names it.
 new

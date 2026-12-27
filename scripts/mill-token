@@ -5,7 +5,8 @@
 # scripts/mill-vm-bootstrap installs beside github-app-token (docs/runbooks/mill-runner.md). It writes
 # to a directory that user mill can read and not write, and that systemd removes with the unit. The
 # App's key never leaves github-app-token. mill's Claude token goes beside it, from root's file, so that
-# mill can read it only while a run lasts.
+# mill can read it only while a run lasts. It holds one repository's token at a time: a second repository
+# is refused while this one's token or its tick is up.
 set -euo pipefail
 
 vault=mill-runner
@@ -21,6 +22,18 @@ die() { echo "mill-token: $*" >&2; exit 1; }
 
 [[ $# -eq 1 ]] || die "usage: mill-token <repo>"
 repo=$1
+
+# Every token is readable by mill, so with two, one repository's model is in reach of the other's. A tick
+# also restarts mill's store, under any run that's using it. This process holds the lock while it lives,
+# and the kernel drops it however the process ends.
+exec 9>>"${STATE_DIRECTORY:?the unit sets it}/lock"
+flock -n 9 || die "no token for $repo: another repository's token is held, and mill works on one at a time"
+# A token unit that dies drops the lock while systemd is still stopping its tick, model and all.
+ticks=$(systemctl list-units --plain --no-legend --state=activating,active,deactivating,reloading 'mill-tick@*') \
+  || die "no token for $repo: can't ask systemd which ticks are up"
+other=$(awk -v own="mill-tick@$repo.service" '$1 != "" && $1 != own { printf "%s ", $1 }' <<<"$ticks")
+[[ -z $other ]] || die "no token for $repo: ${other}is still up, and mill works on one repository at a time"
+
 minter=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/github-app-token
 token_file=${RUNTIME_DIRECTORY:?the unit sets it}/forge-token
 claude_file=$RUNTIME_DIRECTORY/claude-oauth
@@ -67,8 +80,9 @@ mint || die "no token for $repo"
 systemd-notify --ready
 
 while :; do
-  # In the background, so a stop doesn't wait for it.
-  sleep 30 &
+  # In the background, so a stop doesn't wait for it. Without the lock, which it would otherwise hold
+  # after this process is gone.
+  sleep 30 9>&- &
   wait $! || true
   age=$(($(date +%s) - minted))
   # A clock that went back says nothing about the token's age, so renew now and stop if that fails.

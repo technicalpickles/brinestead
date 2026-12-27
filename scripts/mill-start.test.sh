@@ -1,14 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# scripts/mill-start against a stub orb. What it sends to root in the VM runs here, with the directory
-# the tick's unit reads moved to a temporary one and a stub systemctl, and scripts/budget-check then
-# judges the file it left. Also the unit's own check that the time was sent just now.
+# scripts/mill-start against a stub orb. What it sends to root in the VM runs here, with the VM's paths
+# moved to temporary ones and a stub systemctl, and scripts/budget-check then judges the file it left.
+# With several repositories the VM also runs a dry run of each: the real scripts/mill-tick, on a fixture
+# backlog. Also the unit's own check that the time was sent just now.
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/bin" "$TMP/vm"
+# Where the turn is kept. Each case has its own.
+unset BRINED_ALMANAC_STATE
+
+# The VM's checkout: the real tick, with a budget rule that says what the case says.
+root=$TMP/root
+mkdir -p "$root/scripts" "$root/mill"
+cp "$here/mill-tick" "$root/scripts/"
+cp "$here/../mill/skift.json" "$root/mill/"
+cat >"$root/scripts/budget-check" <<'STUB'
+#!/usr/bin/env bash
+if [ -e "$CASE/budget-says-wait" ]; then
+  echo '{"decision":"skip","idle_minutes":2,"reason":"a transcript was written 2m ago"}'
+else echo '{"decision":"run","idle_minutes":90,"idle_minutes_required":30,"reason":"idle 90m"}'; fi
+STUB
+chmod +x "$root/scripts/budget-check"
+for name in alpha beta; do
+  printf '[[repo]]\nname = "technicalpickles/%s"\ntiers = ["active"]\nfair_game = ["mill"]\n\n' "$name"
+done >"$root/tiers.toml"
 
 unit=$here/../mill/vm/mill-tick@.service
 budget_dir=$(sed -n 's/^Environment=ALMANAC_BUDGET_TRANSCRIPTS=//p' "$unit")
@@ -22,15 +41,58 @@ case "\$1" in
   list) cat "\$CASE/list" ;;
   -m)
     [ ! -e "\$CASE/vm-broken" ] || { echo "connection refused" >&2; exit 1; }
-    sed "s|$budget_dir|\$CASE/budget|" | PATH="$TMP/vm:\$PATH" bash "\${@:6}" ;;
+    sed -e "s|$budget_dir|\$CASE/budget|g" -e "s|/etc/mill-tick/skift.env|$TMP/skift.env|g" \\
+      -e "s|/opt/brined-almanac|$root|g" -e "s|PATH=/usr/local/bin|PATH=$TMP/vm:/usr/local/bin|g" \\
+      | PATH="$TMP/vm:\$PATH" bash "\${@:6}" ;;
   *) exit 64 ;;
 esac
 STUB
+# $CASE/up holds the lines of the units that are up. $CASE/up-later takes its place after one look.
 cat >"$TMP/vm/systemctl" <<'STUB'
 #!/usr/bin/env bash
+if [ "$1" = list-units ]; then
+  [ "$*" = "list-units --plain --no-legend --state=activating,active,deactivating,reloading mill-tick@* mill-token@*" ] || exit 64
+  cat "$CASE/up" 2>/dev/null || true
+  [ ! -e "$CASE/up-later" ] || mv "$CASE/up-later" "$CASE/up"
+  exit
+fi
 echo "$*" >>"$CASE/started"
 [ ! -e "$CASE/no-unit" ] || { echo "Unit not found." >&2; exit 5; }
 STUB
+# root's way to run the dry run as mill. It keeps the environment it was given, and adds where this
+# case's fixtures and log are, so the tick writes nowhere else.
+cat >"$TMP/vm/runuser" <<'STUB'
+#!/usr/bin/env bash
+[ "$1 $2 $3 $4 $5" = "-u mill -- env -i" ] || exit 64
+shift 5
+echo "${!#}" >>"$CASE/probed"
+[ ! -e "$CASE/probe-fails-${!#}" ] || { echo "mill-tick: skift failed (rc=1): unavailable" >&2; exit 1; }
+exec env -i CASE="$CASE" ALMANAC_MILL_LOG_DIR="$CASE/milllog" XDG_STATE_HOME="$CASE/milllog" "$@"
+STUB
+printf '#!/bin/sh\nshift\nexec "$@"\n' >"$TMP/vm/timeout"
+# skift, as the dry run reads it: a project per repository, the marked nodes and the other open ones.
+cat >"$TMP/vm/skift" <<'STUB'
+#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+case, args = Path(os.environ["CASE"]), " ".join(sys.argv[1:])
+def nodes(name):
+    return json.loads((case / name).read_text()) if (case / name).exists() else []
+if args.startswith("project list"):
+    out = {"projects": [{"slug": s, "vcs_url": f"https://github.com/technicalpickles/{s}"} for s in ("alpha", "beta")]}
+elif args.startswith("node list -l almanac"):
+    out = {}
+elif args.startswith("node list -l mill-ready"):
+    out = {"nodes": nodes("marked.json")}
+elif args.startswith("node list -p "):
+    out = {"nodes": [n for n in nodes("marked.json") + nodes("gates.json") if n["reference"].startswith(sys.argv[4] + "#")]}
+else:
+    sys.exit(f"skift stub: not a read the tick makes: {args}")
+print(json.dumps(out if out.get("nodes", True) else {}))
+STUB
+ln -s "$(python3 -c 'import sys; print(sys.executable)')" "$TMP/vm/python3"
+echo "SKIFT_ADDRESS=http://skift.test:7777" >"$TMP/skift.env"
+chmod +x "$TMP/vm"/{runuser,timeout,skift}
 # The VM has GNU touch. macOS's has no "-d @<time>".
 if ! touch -d @1 "$TMP/probe" 2>/dev/null; then
   cat >"$TMP/vm/touch" <<'STUB'
@@ -63,7 +125,7 @@ transcript() {
 # A new case: a VM that runs and has had no time sent, and a Mac with no transcripts directory.
 bare() {
   CASE=$(mktemp -d "$TMP/case.XXXXXX")
-  export CASE
+  export CASE BRINED_ALMANAC_STATE="$CASE/state"
   echo 0 >"$CASE/status"
   printf 'other-vm running\nmill-runner running ubuntu noble arm64\n' >"$CASE/list"
 }
@@ -77,6 +139,7 @@ new() {
 run() {
   : >"$CASE/calls"
   : >"$CASE/started"
+  : >"$CASE/probed"
   rc=0
   "$here/mill-start" --transcripts "$CASE/projects" "$@" >"$CASE/out" 2>"$CASE/err" || rc=$?
 }
@@ -179,6 +242,155 @@ check "the unit takes a time just sent, however old the time" ok "$(pre 5)"
 # seconds as less than no minutes.
 sleep 1
 check "the unit refuses a time sent longer ago than its limit" refused "$(pre 0)"
+
+# --- several repositories ---------------------------------------------------------------------------
+# marked <repo>...: each repository named has one node a person marked for mill.
+marked() {
+  python3 -c 'import json, sys
+print(json.dumps([{"id": "01M9%022d" % i, "reference": name + "#1", "title": "do a thing", "status": "open",
+                   "priority": "p2", "labels": ["mill-ready"], "ready": True} for i, name in enumerate(sys.argv[1:])]))' \
+    "$@" >"$CASE/marked.json"
+}
+# waits <repo>: its node's run is at a gate, so the node is blocked and the gate is open.
+waits() {
+  python3 -c 'import json, sys
+nodes = json.load(open(sys.argv[1]))
+for n in nodes:
+    if n["reference"].startswith(sys.argv[2] + "#"):
+        n.update(ready=False, blocked=True)
+print(json.dumps(nodes))' "$CASE/marked.json" "$1" >"$CASE/marked.new"
+  mv "$CASE/marked.new" "$CASE/marked.json"
+  printf '[{"reference": "%s#2", "status": "open", "labels": ["mill-gate"]}]' "$1" >"$CASE/gates.json"
+}
+# started: the repositories whose tick was asked for, in order, over the runs since new.
+several() {
+  run alpha beta
+  sed -n 's/^start --no-block mill-tick@\(.*\)\.service$/\1/p' "$CASE/started" >>"$CASE/turns"
+}
+turns() { tr '\n' ' ' <"$CASE/turns" 2>/dev/null | sed 's/ $//'; }
+
+new
+marked alpha beta
+several
+check "both have a node: the first starts" "0 alpha" "$rc $(turns)"
+check "  after a dry run of it alone" alpha "$(tr '\n' ' ' <"$CASE/probed" | sed 's/ $//')"
+several
+several
+check "  and they take turns" "alpha beta alpha" "$(turns)"
+check "  and the Mac's time was sent" 40.0 "$(idle)"
+
+new
+marked alpha beta
+waits alpha
+several
+several
+several
+check "one waits at a gate: it never uses up the turn" "beta beta beta" "$(turns)"
+marked alpha beta
+rm "$CASE/gates.json"
+several
+check "  and has the next one once its gate is answered" "beta beta beta alpha" "$(turns)"
+
+new
+marked beta
+several
+several
+check "one is idle: the other starts every time" "beta beta" "$(turns)"
+
+new
+several
+check "neither has a node: no tick, and that's no error" "0 " "$rc $(turns)"
+check "  saying why for each" "yes yes yes" "$(says "alpha: nothing to take" out) $(says "beta: nothing to take" out) $(says "skip: no repository has a node to take" out)"
+
+# One always has work, and is running when the other's turn comes.
+new
+marked alpha beta
+several
+echo "mill-tick@alpha.service loaded activating start mill tick on alpha" >"$CASE/up"
+several
+check "a run in the first: the second's tick is skipped, cleanly" "0 alpha" "$rc $(turns)"
+check "  and the log says why" yes "$(says "skip: mill-tick@alpha.service is up, and only one repository's tick runs at a time" out)"
+check "  without a dry run" "" "$(cat "$CASE/probed")"
+several
+rm -f "$CASE/up"
+several
+check "  and once it ends, the second has the turn" "alpha beta" "$(turns)"
+
+new
+marked alpha beta
+echo "mill-token@alpha.service loaded deactivating stop-sigterm GitHub App token for mill on alpha" >"$CASE/up"
+several
+check "a token that's still going away counts as up" "0 " "$rc $(turns)"
+run beta
+check "  for one repository too" "0 0 yes" "$rc $(lines started) $(says "skip: mill-token@alpha.service is up" out)"
+run alpha
+check "  but not against itself: systemd is asked as before" "0 start --no-block mill-tick@alpha.service" \
+  "$rc $(cat "$CASE/started")"
+
+# One comes up between the look and the start.
+new
+marked alpha beta
+echo "mill-tick@beta.service loaded activating start mill tick on beta" >"$CASE/up-later"
+several
+check "a tick that appears after the look: not started" "0 " "$rc $(turns)"
+check "  and it says why" yes "$(says "skip: mill-tick@beta.service is up" out)"
+rm -f "$CASE/up"
+several
+check "  and the turn wasn't used" alpha "$(turns)"
+
+new
+marked alpha beta
+touch "$CASE/budget-says-wait"
+several
+check "the budget rule says wait: no tick" "0 " "$rc $(turns)"
+check "  after asking once, as it's the same for all" "alpha yes" \
+  "$(tr '\n' ' ' <"$CASE/probed" | sed 's/ $//') $(says "skip: the budget rule says wait: a transcript was written 2m ago" out)"
+
+new
+marked alpha beta
+touch "$CASE/probe-fails-alpha"
+several
+check "one dry run fails: the other still starts" "0 beta" "$rc $(turns)"
+check "  and the failure is logged" yes "$(says "alpha: the dry run failed (rc=1): mill-tick: skift failed" err)"
+touch "$CASE/probe-fails-beta"
+several
+check "every dry run fails: an error" "1 yes" "$rc $(says "FAILED to start a tick: no dry run said to start one" err)"
+
+new
+marked alpha beta
+touch "$CASE/no-unit"
+run alpha beta
+check "systemd refuses the start: it says so" "1 yes" "$rc $(says "Unit not found." err)"
+
+new
+marked alpha beta
+mkdir -p "$CASE/state"
+echo "gone-repository" >"$CASE/state/mill-start.turn"
+several
+check "a turn for a repository that's no longer served: the first starts" alpha "$(turns)"
+
+new
+marked alpha beta
+several
+run --dry-run alpha beta
+check "--dry-run with several says the order, and calls no orb" "0 yes 0" "$rc $(says "of beta, alpha with a node to take" out) $(lines calls)"
+run alpha alpha
+check "a repository named twice is one repository" "start --no-block mill-tick@alpha.service 0" "$(cat "$CASE/started") $(lines probed)"
+
+new
+run alpha
+check "one repository: no dry run first, and it starts with nothing to do" "0 start --no-block mill-tick@alpha.service 0" \
+  "$rc $(cat "$CASE/started") $(lines probed)"
+
+new
+run sb "x;id"
+check "every name is checked" "2 0" "$rc $(lines calls)"
+
+# The dry run gets the environment the tick's unit would, so both decide the same way.
+for want in HOME PATH ALMANAC_BUDGET_TRANSCRIPTS; do
+  value=$(sed -n "s|^Environment=$want=||p" "$unit")
+  check "the dry run has the unit's $want" 1 "$(grep -cF -- " $want=$value " "$here/mill-start")"
+done
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

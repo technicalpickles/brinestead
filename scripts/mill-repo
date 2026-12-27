@@ -508,24 +508,25 @@ def findings_lockfiles(repo):
 
 
 def starter(name):
-    """Whether this Mac starts ticks for a repository. One LaunchAgent, for one repository, today."""
+    """Whether this Mac starts ticks for a repository. One LaunchAgent serves all it names."""
     plist = Path.home() / "Library" / "LaunchAgents" / f"{STARTER_LABEL}.plist"
     if not shutil.which("launchctl"):
         return unknown("no launchctl here: run this on the Mac")
-    install = f"scripts/install-mill-start {name}, from the main checkout"
+
+    def install(*repos):
+        return f"scripts/install-mill-start {' '.join(repos)}, from the main checkout"
+
     try:
-        arguments = plistlib.loads(plist.read_bytes())["ProgramArguments"]
-        serves = arguments[1:]
+        serves = plistlib.loads(plist.read_bytes())["ProgramArguments"][1:]
     except FileNotFoundError:
-        return missing("an agent", f"no starter is installed: {install}")
+        return missing("an agent", f"no starter is installed: {install(name)}")
     except Exception as e:  # plistlib raises several kinds
         raise Unread(f"can't read {plist.name}: {type(e).__name__}") from None
     if name not in serves:
-        return missing("an agent", f"the starter serves {', '.join(serves)}, and there is only one: {install} "
-                                   "replaces it")
+        return missing("an agent", f"the starter serves {', '.join(serves)}. Name them all: {install(*serves, name)}")
     rc, _, err = run("launchctl", ["launchctl", "print", f"gui/{os.getuid()}/{STARTER_LABEL}"])
     if rc == 113:  # launchd: no such service
-        return missing("an agent", f"the starter is installed but not loaded: {install}")
+        return missing("an agent", f"the starter is installed but not loaded: {install(*serves)}")
     if rc != 0:
         raise Unread(f"launchctl print failed: {last_line(err)}")
     return ok("this Mac starts a tick for it every 30 minutes")
