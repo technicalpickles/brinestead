@@ -259,9 +259,9 @@ fi
 
 cd /
 MISE_YES=1 mise install --system --quiet
-for tool in node mill skift; do
+for tool in node mill skift shellcheck; do
   dir=$(mise where "$(mise ls --current --json | jq -r --arg t "$tool" 'keys[] | select(. == $t or endswith("/" + $t))')")
-  for bin in "$dir/bin" "$dir"; do [ -x "$bin/$tool" ] && break; done
+  for bin in "$dir/bin" "$dir" "$dir/$tool-"*; do [ -x "$bin/$tool" ] && break; done
   case $tool in
     node)
       for b in node npm npx; do ln -sfn "$bin/$b" "/usr/local/bin/$b"; done
@@ -273,7 +273,7 @@ for tool in node mill skift; do
     *) ln -sfn "$bin/$tool" "/usr/local/bin/$tool" ;;
   esac
 done
-say "tools: node $(node --version), $(mill --version), $(skift --version)"
+say "tools: node $(node --version), $(mill --version), $(skift --version), shellcheck $(shellcheck --version | sed -n 's/^version: //p')"
 
 # mill's store: a database that mill owns, with no other right in Postgres.
 pg() { runuser -u postgres -- "$@"; }

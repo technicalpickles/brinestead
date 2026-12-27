@@ -1,6 +1,6 @@
 # mill-tick
 
-`scripts/mill-tick` decides whether [mill](https://github.com/steading-ai/mill) may take one node off the backlog, a security finding or an ordinary node marked for it, and with `--run --repo <name>` it hands that one node to stock `mill run`. `sb` is the one repository in `tiers.toml` that it may take nodes from: ordinary ones since 2026-12-25, and security findings too now that it declares `untrusted_input` ([ADR 0006](adrs/0006-mill-takes-security-findings.md)). A LaunchAgent on the Mac starts a tick there every 30 minutes.
+`scripts/mill-tick` decides whether [mill](https://github.com/steading-ai/mill) may take one node off the backlog, a security finding or an ordinary node marked for it, and with `--run --repo <name>` it hands that one node to stock `mill run`. `tiers.toml` says which repositories it may take nodes from: `sb` and `dotfiles`, for ordinary nodes and security findings ([ADR 0006](adrs/0006-mill-takes-security-findings.md)). A LaunchAgent on the Mac starts a tick every 30 minutes, for the repositories it was installed with (`scripts/install-mill-start --list`).
 
 Without `--run` it prints its decision and reads skift, nothing more. It reads skift at `$SKIFT_ADDRESS` only, so a dry run on the Mac needs that too: `SKIFT_ADDRESS=http://<skift>:<port> scripts/mill-tick`. The refusal reasons are in the script (`refusal` and `busy` for findings, `passed_over` and `occupied` for ordinary nodes).
 
@@ -12,11 +12,11 @@ A security finding goes first. When none is eligible, the tick looks at the open
 
 **To mark a node,** read its title and body first. They tell mill what to build, and they can end up in the pull request. Then set the label with `skift update <node> -l mill-ready`. That replaces the node's labels, so repeat `-l` for each one it already has. Only I set it, or a session I tell to. skift doesn't enforce that, and the tick can't see who set it or whether the text changed afterwards. Leave the label on until the node is done, because the tick needs it to finish the run after you answer the gate.
 
-**Marking a node in `sb` puts it in line.** `sb` declares `fair_game`, so the next tick there may take it. Marked nodes in every other repository are passed over.
+**Marking a node puts it in line,** if its repository declares `fair_game` and the LaunchAgent serves it. The next tick there may take it. Marked nodes in every other repository are passed over.
 
 **Tests run before the pull request.** After the commit, the `test` step runs `npm ci`, the repository's `build` script if it has one, and `npm test`. If any of them fails, the output goes back to the `implement` step, which gets one more try. If it fails again, mill [parks the run](#time-limits), and there is no pull request.
 
-**The `test` step only knows npm.** In a repository with no `package.json` at the root it fails, so the run parks. Passing would open a pull request that looks tested and isn't. `sb` is the only repository opted in and it is Node, so nothing else is supported yet. Before you opt in one that isn't, teach `mill/workflows/gated-quick-fix/scripts/test` how to test it.
+**The `test` step only knows npm.** In a repository with no `package.json` at the root it fails, so the run parks. Passing would open a pull request that looks tested and isn't. `sb` and `dotfiles` both test with npm, so nothing else is supported yet. Before you opt in one that doesn't, teach `mill/workflows/gated-quick-fix/scripts/test` how to test it. Any other tool its tests need has to be in `mill/vm/mise.toml`, and linked by `scripts/mill-vm-bootstrap`, because mill doesn't install what a repository pins.
 
 **What it leaves:**
 
@@ -33,7 +33,7 @@ A security finding goes first. When none is eligible, the tick looks at the open
 
 mill's sessions and checks run in [a box](runbooks/mill-runner.md#the-box) that hides the account's credentials and most of the network. The tick starts mill no other way. [The runbook](runbooks/mill-runner.md#what-this-doesnt-protect-against) lists what the box leaves open.
 
-- **The agent has some of the network:** the package registries and advisory databases a run needs. So mill still doesn't meet the untrusted-input clause of [the worker contract](workflows.md#the-worker-contract), which asks for none. Every security finding counts as untrusted input, so mill takes a finding only in a repository that declares both `fair_game` and `untrusted_input`, and declaring the second one accepts this gap. Only `sb` does, and [ADR 0006](adrs/0006-mill-takes-security-findings.md#decision) says why it's the only one for now.
+- **The agent has some of the network:** the package registries and advisory databases a run needs. So mill still doesn't meet the untrusted-input clause of [the worker contract](workflows.md#the-worker-contract), which asks for none. Every security finding counts as untrusted input, so mill takes a finding only in a repository that declares both `fair_game` and `untrusted_input`, and declaring the second one accepts this gap. `sb` and `dotfiles` do, and [ADR 0006](adrs/0006-mill-takes-security-findings.md#dotfiles) says what the second one rests on.
 - **npm waits, and nothing else does.** npm in the VM picks no version published less than 7 days ago, which is my condition for findings. It still installs one that the lockfile already names, and the agent can turn the wait off on its own command line. That's accepted: the wait is for mistakes and hijacked releases. Cargo and the rest have no such wait here.
 - **The budget rule is asked once**, before the claim. A burst that starts during a run doesn't stop it.
 

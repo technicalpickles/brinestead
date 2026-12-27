@@ -15,9 +15,9 @@ Two optional keys on an entry say which workers may claim that repository's node
 - `fair_game = ["mill"]` lets mill claim them: the ordinary ones a person labelled `mill-ready` ([mill-tick.md](mill-tick.md#ordinary-nodes)), and with the next key security findings.
 - `untrusted_input = ["mill"]` also lets it take nodes that quote text an attacker could have written. It needs `fair_game`. mill doesn't keep the untrusted-input clause of [the worker contract](workflows.md#the-worker-contract), so declaring this accepts that gap for the repository. [mill-tick.md](mill-tick.md#what-it-doesnt-protect-against) says what the gap is.
 
-Declare these on one repository only for now: [the VM mill runs in](runbooks/mill-runner.md#what-this-doesnt-protect-against) doesn't keep one repository's token from a model working on another.
+Declare these only on a repository that has what [Giving mill a repository](runbooks/mill-runner.md#giving-mill-a-repository) asks for. `scripts/mill-repo check <repo>` says what's missing.
 
-Every security finding counts as untrusted input, so mill needs both keys before it takes one. `sb` declares both, and no other repository declares either: `fair_game` since 2026-12-25, and `untrusted_input` by [ADR 0006](adrs/0006-mill-takes-security-findings.md).
+Every security finding counts as untrusted input, so mill needs both keys before it takes one. `sb` and `dotfiles` declare both, by [ADR 0006](adrs/0006-mill-takes-security-findings.md), and no other repository declares either.
 
 Only [`scripts/mill-tick`](../scripts/mill-tick) acts on them. Almanac's own loaders just check that they're valid. farmhand doesn't use these keys: its two repositories, brineworks and pickleclaw, are written into its own scripts.
 

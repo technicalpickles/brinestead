@@ -4,7 +4,7 @@
 # mill hands a failed check's stderr to the session as its next prompt and drops stdout, so all output
 # goes to stderr. The install is here because mill skips the toolchain step on its local workspace.
 #
-# Only npm is known, because the one repository opted in is Node. Anything else fails instead of
+# Only npm is known, because the repositories opted in are tested with npm. Anything else fails instead of
 # passing untested. docs/mill-tick.md says what to do before opting such a repository in.
 set -euo pipefail
 # mill runs a check as itself, beside its credentials, and the session wrote what this reads. So it runs in

@@ -4,6 +4,8 @@
 
 Decided 2026-12-26. The same day I accepted the known gap for `sb`, and only for `sb`, on the condition that new package versions wait ([decision 1](#decision)). `brined-almanac#162` turns it on: `sb` declares `untrusted_input`, and `scripts/mill-tick` takes a finding only where npm has the wait, which `scripts/mill-vm-bootstrap` sets.
 
+Updated 2026-12-27: [`dotfiles` is the second repository](#dotfiles).
+
 This is the review [ADR 0004](0004-run-stock-mill-behind-a-tick.md) asks for before a second repository declares `untrusted_input`. The rest of 0004 stands.
 
 ## Context
@@ -38,12 +40,21 @@ Threat model: "Mill's model today is containment, not an adversary, until it has
 4. **`scripts/mill-tick` carries findings until `mill work` can.** Its finding path stays until something else does the same job. This settles the first open decision in [the plan to shrink the wrapper](../design/2026-12-26-mill-alignment.md#decisions-only-josh-can-make), which recommended removing that path first.
 5. **mill never merges a finding's pull request. A person does.** The workflow ends at a gate that only a person answers, and `scripts/check-mill-gates` fails if that changes. The gate binds mill, not a tricked model that holds the token. The lock on the default branch is what stops that model, so every repository needs the lock before the App is installed on it.
 
+## `dotfiles`
+
+Added 2026-12-27. [Decision 2](#decision) set the condition for a second repository, and it's met: sessions run in [the box](../runbooks/mill-runner.md#the-box), and `--verify` tries to read the GitHub token from in there and is refused. The VM also holds one repository's token at a time, so a run in one can't reach the other's.
+
+What's different from `sb`:
+
+- **A bad merge reaches further.** Nothing publishes from `dotfiles`, but my Macs, Claude's cloud sessions and new VMs run what's on `main`, and it holds the rules and permissions Claude works under. [Its `SECURITY.md`](https://github.com/technicalpickles/dotfiles/blob/main/SECURITY.md) lists what picks it up. That raises the cost of approving a pull request without reading it, and changes nothing about who can merge.
+- **It needs the same lock first.** `owner-approved` has to be active on `dotfiles` before the App is installed there. Declaring it in `tiers.toml` does nothing until then, because mill has no token for it and the Mac starts no tick.
+
 ## Consequences
 
 - Once it's on, a tricked model in `sb` can push to any branch the rulesets leave open, open a pull request that lies, and merge one I have already approved once its checks pass. It can't merge a commit I haven't approved.
 - A token lasts an hour at most, but the token unit replaces it every 40 minutes while a run lasts. The model can read each new one.
 - Meeting decision 2 doesn't by itself meet [the worker contract](../workflows.md#the-worker-contract), which also asks for no network. Fixing a dependency needs a package registry, so the containment has to say which addresses the model may reach.
-- Findings in other repositories still need a person, or a session a person starts.
+- Findings in repositories that aren't opted in still need a person, or a session a person starts.
 - The tick keeps the code that picks findings, and moving to `mill work` deletes less of it at first.
 - The wait covers versions a run picks. `npm ci` still installs a young version that the lockfile already names. The wait is an npm setting, so another package manager needs its own before a repository that uses it takes findings.
 - Every fix waits for me. A slow review leaves the alert open.
