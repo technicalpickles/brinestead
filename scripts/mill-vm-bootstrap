@@ -273,6 +273,12 @@ for tool in node mill skift shellcheck; do
     *) ln -sfn "$bin/$tool" "/usr/local/bin/$tool" ;;
   esac
 done
+
+# gated-quick-fix borrows quick-fix's skills from the pinned release. The skills alone: quick-fix's workflow
+# approves its own merge, and mill doesn't store a directory that has no workflow.yaml.
+release=$(dirname "$(readlink -f /usr/local/lib/mill-sidecar)")
+mkdir -p "$checkout/mill/workflows/quick-fix"
+ln -sfn "$release/workflows/quick-fix/skills" "$checkout/mill/workflows/quick-fix/skills"
 say "tools: node $(node --version), $(mill --version), $(skift --version), shellcheck $(shellcheck --version | sed -n 's/^version: //p')"
 
 # mill's store: a database that mill owns, with no other right in Postgres.
@@ -377,8 +383,17 @@ for ip in $other_ips; do blocked "no network to other VMs" "$ip"; done
 if curl -sS -o /dev/null --max-time 15 https://api.github.com/zen; then line "network to GitHub" ok; else line "network to GitHub" FAIL; fi
 
 stored=$(mill workflow list --socket /run/mill/mill.sock 2>&1 | awk 'NR > 1 { print $1 }' | sort | tr '\n' ' ')
-want=$(cd /opt/brined-almanac/mill/workflows && printf '%s\n' * | sort | tr '\n' ' ')
+want=$(cd /opt/brined-almanac/mill/workflows && for f in */workflow.yaml; do echo "${f%/*}"; done | sort | tr '\n' ' ')
 if [ "$stored" = "$want" ]; then line "workflows in mill's store" ok; else line "workflows in mill's store" "FAIL want [$want] got [$stored]"; fi
+borrowed=/opt/brined-almanac/mill/workflows/quick-fix/skills
+release=$(dirname "$(readlink -f /usr/local/lib/mill-sidecar)")/workflows/quick-fix/skills
+missing=''
+for skill in $(sed -n 's|^ *skill: quick-fix/||p' /opt/brined-almanac/mill/workflows/*/workflow.yaml); do
+  [ -f "$borrowed/$skill/SKILL.md" ] || missing+=" $skill"
+done
+if [ ! "$borrowed" -ef "$release" ]; then line "quick-fix's skills" "FAIL $borrowed isn't the pinned release's $release"
+elif [ -n "$missing" ]; then line "quick-fix's skills" "FAIL the release lacks:$missing"
+else line "quick-fix's skills" ok; fi
 admin=$(psql -XAt -d mill -c 'SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication FROM pg_roles WHERE rolname = current_user' 2>&1)
 if [ "$admin" = f ]; then line "no admin rights in Postgres" ok; else line "no admin rights in Postgres" "FAIL $admin"; fi
 

@@ -68,7 +68,7 @@ OrbStack's `--isolate-network` is on, and the firewall does the rest. From user 
 
 The service runs as `mill` because by default mill lets only the store's own account write a run, and `mill run` is that account here. The box has neither the store's socket nor Postgres's, so the model can't change it.
 
-Each start of the service stores every workflow in `/opt/brined-almanac/mill/workflows` as the newest version, so there's nothing to push by hand. A workflow mill can't load stops the start. Each tick restarts the service first, and doesn't run if that fails.
+Each start of the service stores every workflow in `/opt/brined-almanac/mill/workflows` as the newest version, so there's nothing to push by hand. `gated-quick-fix` uses `quick-fix`'s skills, which the bootstrap links from the pinned mill release into `mill/workflows/quick-fix`, so a mill version bump is what changes them. A workflow mill can't load stops the start. Each tick restarts the service first, and doesn't run if that fails.
 
 A reboot keeps the store. `orb delete mill-runner` loses it, with the history and any run that waits at a gate.
 
