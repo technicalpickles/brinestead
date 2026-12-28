@@ -60,7 +60,7 @@ A worker run spends nothing when either of these is true:
 
 The exception is capacity that is about to expire. When the window resets soon and much of it is unused, a worker may spend it, because that capacity is lost anyway. Start with simple numbers and tune them from what happens:
 
-- **In a burst** means a session I started wrote to its transcript in the last 30 minutes.
+- **In a burst** means a session I started wrote to its transcript in the last 5 minutes. It was 30 until 2026-12-27, so for now this and the working check below wait equally long.
 - **Working** means any session, mine or a worker's, wrote to its transcript in the last 5 minutes.
 - **About to expire** means more than half the window is unused and it resets in less than 90 minutes.
 - **Likely free** and **likely mine**, decided 2026-11-08, are a prior from the hour-of-day histogram of 2026-09-01 to 2026-11-08. The day has two humps: messages peak at 09:00 to 11:00 and again at 20:00 to 21:00, with a trough from 13:00 to 17:00 and nothing from 04:00 to 06:00. Weekday afternoons from 13:00 to 17:00 and every night from 23:00 to 07:00 are likely free. Mornings from 08:00 to 12:00 and evenings from 18:00 to 22:00, and weekend mornings especially, are likely mine. The prior tilts the starting numbers, so a worker run in a likely-free hour may start sooner after the last transcript write. It never overrides the burst and working checks.

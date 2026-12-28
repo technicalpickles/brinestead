@@ -12,10 +12,10 @@
 
 timezone = "America/New_York"
 
-# Waking hours: a burst may be under way, so wait out a longer quiet stretch.
+# Waking hours: the same wait as overnight for now. Raise it if runs crowd out bursts.
 [[window]]
 hours = "07-24"
-idle_minutes = 30
+idle_minutes = 5
 
 # Overnight: only an actively working session should hold a run off.
 [[window]]
