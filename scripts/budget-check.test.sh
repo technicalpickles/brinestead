@@ -46,7 +46,7 @@ noon=2026-12-07T12:00:00-05:00
 night=2026-12-07T03:00:00-05:00
 
 reset
-written "$TMP/t/proj/a.jsonl" 10 "$noon"
+written "$TMP/t/proj/a.jsonl" 2 "$noon"
 check "day-recent-skips" "skip 07-24" "$(decide "$conf" "$noon")"
 
 reset
@@ -74,8 +74,10 @@ check "no-transcripts-runs" "run null" "$(jq -r '"\(.decision) \(.idle_minutes)"
 
 # Boundary: 07:00 belongs to the day window, 06:59 to the night one.
 reset
-written "$TMP/t/a.jsonl" 10 2026-12-07T07:00:00-05:00
+written "$TMP/t/a.jsonl" 2 2026-12-07T07:00:00-05:00
 check "07:00-is-day" "skip 07-24" "$(decide "$conf" 2026-12-07T07:00:00-05:00)"
+reset
+written "$TMP/t/a.jsonl" 10 2026-12-07T06:59:00-05:00
 check "06:59-is-night" "run 00-07" "$(decide "$conf" 2026-12-07T06:59:00-05:00)"
 
 cat >"$TMP/weekend.toml" <<'TOML'
