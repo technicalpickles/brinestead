@@ -1,5 +1,5 @@
 # The Go port's image. Containerfile is Rust's, which is what production runs.
-FROM golang:1.26.4-bookworm AS build
+FROM golang:1.27.5-bookworm AS build
 
 WORKDIR /src
 
