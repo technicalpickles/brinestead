@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""mill's claim_command for brinestead: may `mill work` take work now?
+
+  scripts/mill-may-claim [--transcripts DIR] [--config FILE] [--sent-within MINUTES]
+                         [--max-load PER_CPU] [--min-free-gb GB]
+
+mill runs this before each claim (steading-ai/mill, docs/tools.md, claim_command). It reads mill's
+JSON on stdin and answers {"decision": "claim" | "wait", "reason"}. It waits when:
+
+ 1. no transcript time was sent in the last --sent-within minutes. mill's VM can't see the Mac's
+    transcripts, so an old time would read as "idle". This is mill-tick@.service's own check.
+ 2. scripts/budget-check says "skip" (budget.toml).
+ 3. the machine is busy: the 5 minute load per CPU is above --max-load, or less than --min-free-gb of
+    memory is available (Linux only).
+
+Anything it can't tell exits 1, which mill reads as "not now" and logs.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def answer(decision, reason):
+    print(json.dumps({"decision": decision, "reason": reason}))
+    return 0
+
+
+def last_sent_minutes(directory):
+    """Minutes since a transcript's time was last set or written, or None with no transcripts. The
+    ctime, because the mtime is when Claude was used and not when that was sent."""
+    changed = [os.stat(os.path.join(root, name)).st_ctime
+               for root, _, files in os.walk(directory) for name in files if name.endswith(".jsonl")]
+    return (time.time() - max(changed)) / 60 if changed else None
+
+
+def budget(config, transcripts):
+    p = subprocess.run([str(ROOT / "scripts" / "budget-check"), "--config", config, "--transcripts", transcripts],
+                       capture_output=True, text=True, timeout=20)
+    if p.returncode != 0:
+        raise RuntimeError(f"budget-check failed: {p.stderr.strip()[-200:]}")
+    return json.loads(p.stdout)
+
+
+def free_gb(meminfo="/proc/meminfo"):
+    """Available memory, or None where there is no /proc."""
+    try:
+        with open(meminfo) as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / 1024 / 1024
+    except FileNotFoundError:
+        return None
+    raise RuntimeError(f"{meminfo} has no MemAvailable")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--transcripts", default="/var/lib/mill-budget")
+    p.add_argument("--config", default=str(ROOT / "budget.toml"))
+    p.add_argument("--sent-within", type=float, default=5)
+    p.add_argument("--max-load", type=float, default=0.7)
+    p.add_argument("--min-free-gb", type=float, default=2)
+    args = p.parse_args()
+
+    # Nothing here depends on the event yet: resuming a run costs what claiming one does.
+    json.load(sys.stdin)
+
+    sent = last_sent_minutes(args.transcripts)
+    if sent is None or sent > args.sent_within:
+        seen = "none was ever sent" if sent is None else f"the last was {sent:.0f}m ago"
+        return answer("wait", f"no transcript time from the Mac in {args.sent_within:g}m: {seen}")
+
+    verdict = budget(args.config, args.transcripts)
+    if verdict["decision"] != "run":
+        return answer("wait", verdict["reason"])
+
+    load = os.getloadavg()[1] / os.cpu_count()
+    if load > args.max_load:
+        return answer("wait", f"load is {load:.2f} per CPU, above {args.max_load:g}")
+    free = free_gb()
+    if free is not None and free < args.min_free_gb:
+        return answer("wait", f"{free:.1f} GB of memory is free, under {args.min_free_gb:g}")
+
+    return answer("claim", verdict["reason"])
+
+
+if __name__ == "__main__":
+    sys.exit(main())
