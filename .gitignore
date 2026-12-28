@@ -4,6 +4,8 @@ transcripts/
 target/
 .claude/worktrees/
 .env.portool
+# The mill release's quick-fix skills, which scripts/mill-vm-bootstrap links here in the VM.
+mill/workflows/quick-fix/
 __pycache__/
 .scratch/
 dist/
