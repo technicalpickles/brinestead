@@ -16,6 +16,9 @@ scripts/mill-tick's dry run in the VM for each, and starts the first that would 
 that has nothing to do, or waits at a gate, doesn't use up the turn. The last line it prints says what
 happened. docs/runbooks/mill-runner.md has the rest.
 
+Nothing here updates the VM's checkout: scripts/mill-vm-bootstrap does. When that checkout is behind
+this one's origin/main, as last fetched, it prints a WARNING line first and carries on.
+
 Exit status: 0 when systemd took the start, or no tick was wanted: another is up, the budget rule says
 wait, or no repository has a node to take. 1 when no tick was started otherwise, or that isn't known.
 2 for a usage error. What the tick then does is in the VM's journal.
@@ -64,6 +67,10 @@ set -eu
 cd /
 exec runuser -u mill -- env -i HOME=/ PATH=/usr/local/bin:/usr/bin:/bin "SKIFT_ADDRESS=$SKIFT_ADDRESS" \\
   ALMANAC_BUDGET_TRANSCRIPTS=/var/lib/mill-budget timeout 45 /opt/brined-almanac/scripts/mill-tick --repo "$1"
+"""
+# The commit of the checkout the tick runs from.
+HEAD = """\
+git -C /opt/brined-almanac rev-parse HEAD
 """
 
 
@@ -125,7 +132,33 @@ def in_vm(script, *args):
 
 
 def say(text, to=sys.stdout):
-    print(f"{datetime.now().astimezone().isoformat(timespec='seconds')} mill-start: {text}", file=to)
+    # Flushed, so that stdout and stderr keep their order in the log, and the last line stays last.
+    print(f"{datetime.now().astimezone().isoformat(timespec='seconds')} mill-start: {text}", file=to, flush=True)
+
+
+def git(*args):
+    """git's (status, output), in the checkout this script is in."""
+    p = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent.parent), *args],
+                       capture_output=True, text=True, timeout=10)
+    return p.returncode, p.stdout.strip()
+
+
+def warn_if_stale():
+    """Say so when the VM's checkout is behind origin/main, as this checkout last fetched it. Silent when
+    it isn't, or that can't be told. It never stops a tick."""
+    try:
+        rc, head, _ = in_vm(HEAD)
+        head = head.strip()
+        if rc != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", head):
+            return
+        if git("merge-base", "--is-ancestor", head, "origin/main")[0] != 0:
+            return
+        rc, behind = git("rev-list", "--count", f"{head}..origin/main")
+        if rc == 0 and int(behind) > 0:
+            say(f"WARNING: the VM's checkout, at {head[:7]}, is {behind} behind origin/main, so merged "
+                "changes aren't in effect there. Run scripts/mill-vm-bootstrap")
+    except (Stop, OSError, subprocess.SubprocessError, ValueError):
+        return
 
 
 def one_at_a_time(up):
@@ -222,6 +255,7 @@ def main():
             say(f"dry run: would send {sent}, and start {which}")
             return 0
         check_running()
+        warn_if_stale()
         if len(repos) == 1:
             start(newest, sent, repos[0])
         else:
