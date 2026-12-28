@@ -156,7 +156,7 @@ run sb
 check "sends the newest time and starts the repository's tick" "0 start --no-block mill-tick@sb.service" \
   "$rc $(cat "$CASE/started")"
 check "as root in mill-runner, with the time and the name as arguments" \
-  "-m mill-runner -u root bash -s -- $((now - 2400)) sb" "$(grep '^-m' "$CASE/calls")"
+  "-m mill-runner -u root bash -s -- $((now - 2400)) sb" "$(grep '^-m' "$CASE/calls" | tail -1)"
 check "the file is empty" "mac.jsonl 0" "$(ls "$CASE/budget") $(wc -c <"$CASE/budget/mac.jsonl" | tr -d ' ')"
 check "the budget rule reads it, in the directory the unit names, as the Mac's idle time" 40.0 "$(idle)"
 check "says what it did" yes "$(says "asked systemd to start mill-tick@sb.service" out)"
@@ -391,6 +391,69 @@ for want in HOME PATH ALMANAC_BUDGET_TRANSCRIPTS; do
   value=$(sed -n "s|^Environment=$want=||p" "$unit")
   check "the dry run has the unit's $want" 1 "$(grep -cF -- " $want=$value " "$here/mill-start")"
 done
+
+# --- a VM checkout that's behind ---------------------------------------------------------------------
+# A Mac checkout with its own copy of mill-start, and three commits in a line: origin/main is the
+# second. The VM's checkout is then put at one of them.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+mac=$TMP/mac
+git init -q "$mac"
+mkdir "$mac/scripts"
+cp "$here/mill-start" "$mac/scripts/"
+tree=$(git -C "$mac" mktree </dev/null)
+old=$(git -C "$mac" commit-tree -m old "$tree")
+main=$(git -C "$mac" commit-tree -m main -p "$old" "$tree")
+ahead=$(git -C "$mac" commit-tree -m ahead -p "$main" "$tree")
+git -C "$mac" update-ref refs/heads/all "$ahead"
+git -C "$mac" update-ref refs/remotes/origin/main "$main"
+git init -q "$root"
+git -C "$root" fetch -q "$mac" all
+other=$(git -C "$root" commit-tree -m "only in the VM" "$tree")
+# at <commit> <repo>...: the VM's checkout is there, and mill-start runs with stderr in the same log.
+at() {
+  git -C "$root" update-ref --no-deref HEAD "$1"
+  shift
+  : >"$CASE/calls"
+  : >"$CASE/started"
+  : >"$CASE/probed"
+  rc=0
+  "$mac/scripts/mill-start" --transcripts "$CASE/projects" "$@" >"$CASE/out" 2>&1 || rc=$?
+}
+warns() { grep -c WARNING "$CASE/out" || true; }
+last() { tail -1 "$CASE/out" | sed 's/^[^ ]* mill-start: //'; }
+# ends <pattern>: yes when the last line matches, and the line otherwise.
+ends() { if last | grep -q "$1"; then echo yes; else last; fi; }
+
+new
+at "$old" sb
+check "behind origin/main: a warning, and the tick still starts" "0 1 start --no-block mill-tick@sb.service"   "$rc $(warns) $(cat "$CASE/started")"
+check "  saying how far, and what to run" yes \
+  "$(says "WARNING: the VM's checkout, at ${old:0:7}, is 1 behind origin/main" out)"
+check "  the last line still says what happened" yes \
+  "$(ends '^sent .*mill-tick@sb.service$')"
+for case in "equal $main" "ahead $ahead" "unknown $other"; do
+  new
+  at "${case#* }" sb
+  check "${case% *}: no warning" "0 0 1" "$rc $(warns) $(lines started)"
+done
+new
+git -C "$mac" update-ref -d refs/remotes/origin/main
+at "$old" sb
+git -C "$mac" update-ref refs/remotes/origin/main "$main"
+check "no origin/main here: no warning" "0 0 1" "$rc $(warns) $(lines started)"
+new
+touch "$CASE/no-unit"
+at "$old" sb
+check "behind, and the start fails: the failure is the last line" "1 1 yes" \
+  "$rc $(warns) $(ends '^FAILED to start')"
+new
+marked alpha beta
+touch "$CASE/budget-says-wait"
+at "$old" alpha beta
+check "behind, and the budget rule says wait: warned, and the skip is last" "0 1 yes" \
+  "$rc $(warns) $(ends '^skip: the budget rule')"
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

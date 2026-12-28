@@ -28,6 +28,8 @@ Use `skift:skift` and `skift:epic` for skift, and the `mill` skill for mill's to
 
 ## Watch
 
+Read the end of `~/.local/share/brined-almanac/mill-start.log` first. A `mill-start: WARNING` line there means the VM's checkout is behind `main`, so tell Josh that merged changes aren't in effect until `scripts/mill-vm-bootstrap` runs.
+
 Call `status` with `view: "full"` once, then again when something happens. For the real mill, have Monitor run `skift events -p <project>`: a filed gate and a closed node both show up there. The sandbox's events don't, so call its `status` when Josh asks.
 
 On an event, say in a sentence or two which node it is, by title, which step ended, and what it produced.

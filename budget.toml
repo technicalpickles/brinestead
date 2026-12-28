@@ -2,7 +2,9 @@
 #
 # A scheduled farmhand tick runs only when no Claude Code transcript has been written for
 # `idle_minutes`, where the window is the first one below that contains the current local time.
-# The runner VM pulls main before every tick, so a change merged here applies at the next tick.
+# farmhand's VM (almanac-runner) pulls main before every tick, so a change merged here applies to it at
+# the next one. mill's VM (mill-runner) doesn't: it applies there after scripts/mill-vm-bootstrap, and
+# until then scripts/mill-start logs a warning.
 # scripts/budget-check --check validates this file; an invalid file fails the tick, it doesn't
 # fall back to other numbers.
 #
