@@ -123,6 +123,14 @@ Josh: "much better", with one note, on I build farmhand: "probably needs to show
 - Day into night (6) goes first. The story (8) moves to the same painter once Josh is happy with 6.
 - The house is open at the front, using the desk from the cast. Two half-built things sit under the desk, and one is finished by Today. farmhand's lot is half built until Dec 6.
 - When Josh is out on the phone, the house stays lit with Claude in it.
-- Still to do in the story: move everything along the new paths, merge `review/words.py` into `farm/story.json`, `me:"out"` on Nov 11, and use the cast's motions.
 - `shoot-day.sh` takes stills of page 6.
 - Josh on page 6: "is this supposed also be the sun in the night time? it's probably the moon and needs to be somewhere else in the sky". Night has a pale crescent moon now, high on the right. The sun is only there by day.
+
+## The story on the new farm (2026-12-29)
+Josh on page 6, after the moon: "it looks good otherwise". So the story moved over.
+- `farm/farm.html` keeps the art and the player. The scene comes from `farm/scene.js` and the people from `farm/cast.js`. Buildings that move are painted apart from the still picture (`live`).
+- `review/words.py` is merged into `farm/story.json`. The words live in story.json from now on.
+- Who makes each trip: `code` (propeller jar), `timer` (Claude pulls the jar), `claude`, `me` (walks), `ride` (Claude pulls my chair).
+- My calls, for Josh to check: Nov 11 Claude goes alone, with no jar and no chair, because Josh is driving from the phone. Nov 12 Josh rides the chair, since it came out of a session they ran. Dec 9 Josh walks. The jar and Claude no longer carry a yard flag.
+- Dec 6 is longer than on Motion (9.6 seconds, was 6.5) to fit the hammering. Today is 7.2 seconds (was 3.5) to fit mill's turn and its pull request.
+- `shoot-story.sh` takes stills: `<beat>:<seconds>`.

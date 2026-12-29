@@ -7,7 +7,7 @@
 *{box-sizing:border-box}body{margin:0;background:#14111f;color:#dfe3e6;font:17px/1.45 system-ui,sans-serif;color-scheme:dark}
 main{max-width:1080px;margin:0 auto;padding:10px 16px 0}h1{font:30px/1 VT323,monospace;color:#00e0a4;margin:0 0 8px}p{margin:4px 0}
 #stage{position:relative;overflow:hidden;border:2px solid #2f2848}canvas{display:block;width:100%;image-rendering:pixelated}
-#stage span{position:absolute;transform:translate(-50%,-100%);font:clamp(13px,1.9vw,21px)/1 VT323,monospace;background:#14111fd9;color:#dfe3e6;padding:1px 5px 2px;white-space:nowrap}#stage span.off{opacity:.5}#stage #say{background:#fff;color:#14111f;font-size:clamp(18px,2.4vw,26px);padding:3px 9px 4px;border:2px solid #14111f}
+#stage span{position:absolute;transform:translate(-50%,-100%);font:clamp(13px,1.9vw,21px)/1 VT323,monospace;background:#14111fd9;color:#dfe3e6;padding:1px 5px 2px;white-space:nowrap}#stage span.off{opacity:.55}#stage span.y{background:none;color:#ffcf4d;text-shadow:0 0 3px #14111f,0 0 3px #14111f,0 0 3px #14111f}#stage #say{background:#fff;color:#14111f;font-size:clamp(18px,2.4vw,26px);padding:3px 9px 4px;border:2px solid #14111f}
 #words{background:#1b1730;border:2px solid #2f2848;border-top:0;padding:10px 14px;min-height:150px}#date{font:26px/1 VT323,monospace;color:#ffcf4d}#why{color:#c9b8ff}#why.off{visibility:hidden}
 #dots{display:flex;gap:4px}#dots button{flex:1;min-height:40px;padding:0;border:0;background:none;cursor:pointer}#dots i{display:block;height:7px;background:#2f2848;overflow:hidden}#dots i i{background:#00e0a4;width:0;height:100%}#dots .stop i i{background:#ff5cc8}
 #ctl{display:flex;gap:8px;position:sticky;bottom:0;background:#14111f;padding:6px 0 10px}#ctl button{min-height:60px;flex:1 1 0;font:23px/1.05 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;cursor:pointer}#ctl button:disabled{opacity:.4}#ctl #go{flex-grow:2}#go b{font-size:28px;font-weight:400}#go small{display:block;font-size:19px}
@@ -79,24 +79,6 @@ const S = {
   joshSit: sprite(JOSH),
   claude0: sprite(["..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","..OOXOOOOOOXOO..","OOOOXOOOOOOXOOOO","OOOOOOOOOOOOOOOO","..OOOOOOOOOOOO..","..oooooooooooo..","...O.O....O.O...","...O.O....O.O..."]),
   claude1: sprite(["..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","..OOXOOOOOOXOO..","OOOOXOOOOOOXOOOO","OOOOOOOOOOOOOOOO","..OOOOOOOOOOOO..","..oooooooooooo..","..O.O......O.O..","..O...O..O...O.."]),
-  carriage: sprite([
-"....AAAAAAAAAAAAAA....",
-"..PPPPPPPPPPPPPPPPPP..",
-".PPWWPPWWPPWWPPWWPPPP.",
-".aaaaaaaaaaaaaaaaaaaa.",
-"..a..............a....",
-"..a..............a....",
-"..a..............a....",
-"..a..............a....",
-"..hHHHHHHHHHHHHHHh....",
-"..hHHHAHHHHHHAHHHh....",
-"..hHHHHHHHHHHHHHHhaaaa",
-"...hhhhhhhhhhhhhh.....",
-"...aAAa......aAAa.....",
-"..aA..Aa....aA..Aa....",
-"..A.aa.A....A.aa.A....",
-"..aA..Aa....aA..Aa....",
-"...aAAa......aAAa....."]),
   jar: sprite([
 "..LLLLLLLLLL..",
 "..llllllllll..",
@@ -161,13 +143,6 @@ function wall(c, x, y, w, h, col, shade) { R(c, x - 1, y - 1, w + 2, h + 1, C.bg
 
 // Each building stands with its bottom center at x,y. h is its height, for labels.
 const BUILDINGS = {
-  almanac: { h: 58, draw(c, x, y, t) { // a weather tower that never stops looking
-    R(c, x - 15, y - 34, 30, 34, C.bg); R(c, x - 14, y - 33, 28, 33, "#2f7a72"); R(c, x + 9, y - 33, 5, 33, "#215a58");
-    for (let i = 0; i < 3; i++) R(c, x - 14, y - 27 + i * 9, 28, 1, "#215a58");
-    for (let i = 0; i < 12; i++) { const w = Math.round(Math.sqrt(144 - (11 - i) ** 2)); R(c, x - w - 1, y - 46 + i, w * 2 + 2, 1, C.bg); R(c, x - w, y - 46 + i, w * 2, 1, i < 4 ? "#a7ffe6" : C.mint); }
-    R(c, x - 3, y - 46, 5, 12, C.bg); // the slit, with a telescope that sweeps
-    const d = Math.round(Math.sin(t * .8) * 2); for (let i = 0; i < 9; i++) R(c, x + 2 + i, y - 41 - i + d, 4, 3, i > 6 ? C.amber : C.ink);
-    windowLit(c, x - 11, y - 27); windowLit(c, x + 1, y - 27); door(c, x, y, C.lid); } },
   farmhand: { h: 44, draw(c, x, y, t, st) { // a bunkhouse, once it exists
     if (!st.farmhand) { R(c, x - 18, y - 2, 36, 2, C.bg); for (const p of [-17, -6, 5, 16]) R(c, x + p, y - 22, 2, 22, PAL.a);
       R(c, x - 18, y - 22, 36, 2, PAL.a); R(c, x - 14, y - 9, 28, 3, C.amber); for (let i = 0; i < 28; i += 6) R(c, x - 14 + i, y - 9, 3, 3, C.bg); return; }
@@ -206,13 +181,6 @@ const BUILDINGS = {
     R(c, x - 18, y - 16, 4, 5, C.pickle); R(c, x - 18, y - 17, 4, 1, C.lid); } },
 };
 
-function carrier(c, who, x, y, dir, t, item, moving) {
-  const f = moving ? Math.floor(t * 7) % 2 : 0;
-  if (who === "me") { R(c, x - 8, y - 1, 16, 2, "rgba(10,6,20,.35)"); put(c, moving ? (f ? S.josh1 : S.josh2) : S.josh0, x, y, dir < 0); if (item) put(c, S[item], x, y - 25 - f); }
-  if (who === "claude") { R(c, x - 8, y - 1, 16, 2, "rgba(10,6,20,.35)"); put(c, f ? S.claude1 : S.claude0, x, y - f, dir < 0); if (item) put(c, S[item], x, y - 13 - f); }
-  if (who === "code") { R(c, x - 7, y - 1, 14, 2, "rgba(10,6,20,.35)"); put(c, S.jar, x, y - f, dir < 0); if (item) put(c, S[item], x, y - 16 - f); }
-  if (who === "model") { R(c, x - 24, y - 1, 48, 2, "rgba(10,6,20,.35)"); if (item) put(c, S[item], x - dir * 12, y - 7); put(c, S.carriage, x - dir * 11, y, dir < 0); put(c, f ? S.claude1 : S.claude0, x + dir * 10, y - f, dir < 0); }
-}
 const seeded = (n) => { let s = n; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 function gradient(c, x, y, w, h, cols) { // dithered bands
@@ -251,131 +219,108 @@ function house(c,x,y,on,n,sit){
  // a half-built thing, and the pickle patch
  const h=x-46;R(c,h-6,y-14,2,14,'#c98a5a');R(c,h+5,y-9,2,9,'#c98a5a');R(c,h-7,y-9,15,2,'#c98a5a');R(c,h-9,y-3,8,3,'#a8703f');R(c,h-1,y-5,5,2,'#a8703f');vine(c,x+41,y+1,3);}
 
-const WIDE={W:360,H:200,hz:40,sun:[96,34],almanac:[35,94],mill:[76,90],farmhand:[112,114],github:[180,96],brent:[322,94],skift:[262,114],home:[180,190],rivers:[138,210],rw:12,lane:120,hill:[180,140,150,38],
- yards:[[2,136],[224,358]],flags:[[3,60,'L'],[228,60,'H'],[152,62,'O']],lamps:[[133,119],[226,119]],trees:[[8,112],[8,150],[60,160],[298,94],[350,128],[312,162],[24,186],[340,190]],helper:[150,127],out:[92,184]};
-const PHONE={W:220,H:232,hz:32,sun:[118,30],almanac:[17,88],mill:[56,86],farmhand:[36,136],github:[118,98],brent:[189,88],skift:[188,136],home:[110,224],rivers:[79,149],rw:9,lane:142,hill:[110,173,96,34],
- yards:[[1,77],[160,219]],flags:[[54,170,'L'],[170,170,'H'],[90,52,'O']],lamps:[[74,141],[161,141]],trees:[[70,136],[8,176],[212,176]],helper:[88,149],out:[32,212]};
-const NAMES={almanac:['almanac',50],mill:['mill',66],farmhand:['farmhand',46],github:['the forge',50],brent:['Brent',50],skift:['skift',45]};
-const WIN={almanac:[[-11,-27],[1,-27]],mill:[[-3,-25]],farmhand:[[-12,-15]],brent:[[-12,-16]],github:[],skift:[]};
-function lot(c,x,y){for(const p of[-19,-7,5,17])R(c,x+p,y-9,2,9,'#a8764a');R(c,x-19,y-7,38,1,'#e3b3ca');R(c,x-15,y-3,9,2,'#8a5638');R(c,x+2,y-2,6,2,'#6f5aa8')}
-function flagpole(c,x,y,k){R(c,x,y-18,1,18,C.ink);R(c,x+1,y-18,13,9,C.bg);R(c,x+1,y-17,12,7,k=='L'?C.mag:k=='H'?C.amber:C.mint);
- if(k=='L'){R(c,x+4,y-16,6,3,C.bg);R(c,x+3,y-12,8,1,C.bg)}else if(k=='H'){R(c,x+4,y-16,6,2,C.bg);R(c,x+4,y-13,6,2,C.bg);R(c,x+8,y-16,1,1,C.mint)}else{R(c,x+5,y-16,4,5,C.bg);R(c,x+4,y-15,6,3,C.bg);R(c,x+4,y-14,6,1,C.mint);R(c,x+6,y-16,1,5,C.mint)}}
-function scene(P,m){const{W,H}=P,day=m.day,mood=day?SUNSET:NIGHT,cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d'),on=n=>m.run.includes(n);
- const layer=()=>{const q=document.createElement('canvas');q.width=W;q.height=H;return q},tint=(im,col)=>{const o=layer(),q=o.getContext('2d');q.drawImage(im,0,0);q.globalCompositeOperation='multiply';q.fillStyle=col;q.fillRect(0,0,W,H);q.globalCompositeOperation='destination-in';q.drawImage(im,0,0);return o};
- gradient(c,0,0,W,P.hz+6,mood.sky);if(!day)stars(c,0,0,W,P.hz-6,50);
- if(day)sun(c,...P.sun,22);else{for(let j=-13;j<14;j++){if(j>0&&j%5<2)continue;const w=Math.round(Math.sqrt(196-j*j));R(c,P.sun[0]-w,P.sun[1]-10+j,w*2,1,j<-3?'#ff5cc8':'#b83aa6')}}
- for(let x=0;x<W;x++){const y=P.hz-6+Math.round(Math.sin(x/21)*4+Math.sin(x/8)*1.5);R(c,x,y,1,16,mood.hill)}
- const s=layer(),g=s.getContext('2d'),rd=seeded(11);
- R(g,0,P.hz+3,W,H,mood.gr[0]);R(g,0,P.hz+3,W,1,mood.gr[1]);
- const hb=P.yards[1];R(g,hb[0]-2,P.hz+4,W,H,day?'#33707c':'#305f88'); // the homelab's grass is bluer
- for(let i=0;i<W*H/48;i++){const x=rd()*W|0,y=P.hz+6+rd()*(H-P.hz)|0,q=rd();if(q<.5){R(g,x,y,1,2,mood.gr[1]);R(g,x+2,y+1,1,1,mood.gr[1])}else if(q<.92)R(g,x,y,2,1,mood.gr[2]);else{R(g,x,y,2,2,mood.fl[i%3]);R(g,x,y+2,1,1,mood.gr[2])}}
- const rx=(r,y)=>r+Math.round(Math.sin(y/14+r)*1.6);
- for(const r of P.rivers)for(let y=P.hz+3;y<H;y++){const x=rx(r,y);R(g,x-2,y,P.rw+4,1,mood.gr[2]);R(g,x,y,P.rw,1,mood.water[0]);if(y%6==0)R(g,x+2+(y%4),y,4,1,mood.water[1]);if(y%9==4)R(g,x+P.rw-4,y,3,1,mood.water[1])}
- const L=P.lane,road1=(x,y,w,h)=>{R(g,x,y,w,h,mood.path[0]);if(w>h){R(g,x,y,w,1,mood.path[1]);R(g,x,y+h-1,w,1,mood.path[2])}else R(g,x,y,1,h,mood.path[1])};
- for(const n of['almanac','farmhand','github','mill','skift'])if(n=='almanac'||n=='github'||on(n))road1(P[n][0]+(n=='github'?10:n=='farmhand'?4:n=='skift'?11:-3),P[n][1],6,L-P[n][1]+2);
- road1(P.almanac[0]-3,L,P.rivers[0]-P.almanac[0]+4,7);road1(P.rivers[0]+P.rw,L,P.rivers[1]-P.rivers[0]-P.rw,7);bridge(g,P.rivers[0]-3,L,P.rw+6,7);
- if(on('skift')){road1(P.rivers[1]+P.rw,L,P.skift[0]+17-P.rivers[1]-P.rw,7);bridge(g,P.rivers[1]-3,L,P.rw+6,7)}
- const[a,z]=P.yards;for(let x=a[0];x<a[1]-3;x+=8)R(g,x,P.hz+9,2,7,'#a8703f');R(g,a[0],P.hz+11,a[1]-a[0]-4,1,'#a8703f');
- for(let x=z[0]+2;x<z[1];x+=8){R(g,x,P.hz+8,3,8,'#3a3560');R(g,x+1,P.hz+10,1,1,C.mint);R(g,x+1,P.hz+13,1,1,C.amber)}R(g,z[0],P.hz+11,z[1]-z[0],1,'#5a5290');
- P.trees.forEach(t=>tree(g,...t));P.flags.forEach(f=>flagpole(g,...f));
- const lit=[],dark=[];
- for(const n of['mill','almanac','brent','github','farmhand','skift']){const[x,y]=P[n];
-  if(!on(n)){lot(g,x,y);continue}
-  BUILDINGS[n].draw(g,x,y,.6,n=='github'?{issues:m.iss.map(i=>({closed:i=='c',comments:0}))}:{farmhand:1})}
- P.lamps.forEach(([x,y])=>{R(g,x,y-15,2,15,'#5e3826');R(g,x-2,y-20,6,6,C.bg);R(g,x-1,y-19,4,4,day?'#ffe08a':C.mint)});
- c.drawImage(tint(s,mood.mul),0,0);
- // whatever is running gets its windows and a pool of light
- const pw=day?.32:.72,amb=[255,190,95];
- for(const n of m.run){const[x,y]=P[n];
-  if(!day)for(const[a,b]of WIN[n])windowLit(c,x+a,y+b);
-  if(n=='github'){glow(c,x-7,y-14,30,24,day?amb:[255,120,210],pw)}
-  else if(n=='skift')glow(c,x-6,y-12,30,24,[110,230,120],pw);
-  else glow(c,x-3,y-14,n=='almanac'?28:27,26,amb,pw);
-  if(!day&&n!='github')glow(c,x,y+2,24,9,amb,.35)}
- if(!day){P.lamps.forEach(([x,y])=>glow(c,x+1,y-16,18,16,[0,224,164],.55));for(const r of P.rivers)for(let y=P.hz+3;y<H;y++)R(c,rx(r,y),y,P.rw,1,'rgba(60,255,200,.16)')}
- if(m.pack){const[x,y]=P.farmhand;[[15,0],[22,0],[18,-6]].forEach(([a,b])=>{R(c,x+a,y+b-7,8,7,C.bg);R(c,x+a+1,y+b-6,6,5,'#d9a066');R(c,x+a+3,y+b-6,2,5,'#ecc794')})}
- // home's hill, closest to you
- const[hx,hy,hw,hd]=P.hill,h2=layer(),q=h2.getContext('2d'),cr=x=>hy+Math.pow(Math.abs(x-hx)/hw,1.7)*hd,r2=seeded(5);
- for(let x=0;x<W;x++){const y=Math.round(cr(x));if(y<H){R(q,x,y,1,H-y,mood.gr[0]);R(q,x,y,1,2,mood.gr[1])}}
- for(let i=0;i<W*1.3;i++){const x=r2()*W|0,y=cr(x)+3+r2()*46|0,v=r2();if(y<H-1)R(q,x,y,v<.85?1:2,2,v<.5?mood.gr[1]:v<.85?mood.gr[2]:mood.fl[i%3])}
- const[ox,oy]=P.home,T0=[ox+21,oy],T1=[ox+58,oy-6],T2=[ox+52,hy+4],T3=[P.github[0]+14,L+6];
- const trail=(ct,below)=>{for(let i=0;i<=90;i++){const t=i/90,u=1-t,x=u*u*u*T0[0]+3*u*u*t*T1[0]+3*u*t*t*T2[0]+t*t*t*T3[0],y=u*u*u*T0[1]+3*u*u*t*T1[1]+3*u*t*t*T2[1]+t*t*t*T3[1];if(below==(y>=cr(x)))R(ct,x-3,y-1,6,3,mood.path[0])}};
- const tr=layer();trail(tr.getContext('2d'),false);c.drawImage(tint(tr,mood.mul),0,0);trail(q,true);
- c.drawImage(tint(h2,day?mood.mul:'#7e74b8'),0,0);
- const hs=layer();house(hs.getContext('2d'),ox,oy,m.home,m.n,m.sit);c.drawImage(m.home?hs:tint(hs,NIGHT.off),0,0);
- if(m.out){ // the laptop is still on, and Josh has a phone
-  R(c,ox-4,oy-19,11,7,'#3a2f66');R(c,ox-3,oy-17,6,1,C.mint);R(c,ox-3,oy-15,4,1,C.mag);R(c,ox-3,oy-13,7,1,C.amber);glow(c,ox+1,oy-15,17,13,[90,230,210],.6);
-  if(!m.walk){const[x,y]=P.out;R(c,x-8,y-1,16,2,'rgba(10,6,20,.4)');put(c,S.josh0,x,y);R(c,x+6,y-12,5,8,C.bg);R(c,x+7,y-11,3,6,'#a7ffe6');glow(c,x+7,y-9,20,18,[90,230,210],.7)}}
- if(m.home)glow(c,ox-8,oy-8,64,32,amb,.4);
- return cv}
-
+/*PEOPLE*/
+/*SCENE*/
 const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),seg=(s,a,b)=>cl((s-a)/(b-a)),ease=x=>x*x*(3-2*x);
 const trip=(s,a,b,c,d)=>s<a||s>=d?null:s<b?ease(seg(s,a,b)):s<c?1:1-ease(seg(s,c,d));
 // The story lives in story.json. This turns one moment of it into what's on the farm s seconds in.
 const B=/*STORY*/;
 const span=b=>Math.max(b.length||0,b.trip.who?b.trip.leave+b.trip.walk+b.trip.stay+b.trip.home+.1:0,2);
-function state(b,s){const T=b.trip,on=!!T.who,at=T.leave+T.walk,turn=at+T.stay,end=turn+T.home,done=on?s>=at+T.act:s>1,m=b.moreNotes,f=b.fails,run=[...b.here];
+function state(b,s){const T=b.trip,on=!!T.who,at=T.leave+T.walk,turn=at+T.stay,end=turn+T.home,done=on?s>=at+T.act:s>1,m=b.moreNotes,f=b.fails,run=[...b.here],bd=b.build,pr=b.pullRequest;
  for(const[n,t]of Object.entries(b.arrives||{}))if(s>=t)run.push(n);
- return{me:b.meAt!=null&&s<b.meAt?b.meBefore:b.me,n:m?b.notes+Math.floor(seg(s,m.start,m.end)*(m.to-b.notes)):b.notes,run,b:b.forge[done?1:0],x:f?Math.floor(seg(s,f.start,f.end)*f.count):0,see:b.spots&&s>b.spots[0]&&s<b.spots[1],pack:b.packs&&s>b.packs,
-  date:b.flip&&s>=b.flip.start?b.flip.dates[Math.floor(seg(s,b.flip.start,b.flip.end)*(b.flip.dates.length-.01))]:b.date,
-  trip:on?trip(s,T.leave,at,turn,end):null,item:!done?T.carry:s<turn?T.hold:T.back,say:on&&done&&s<turn?T.says:''}}
+ const mine=b.meAt!=null&&s<b.meAt?b.meBefore:b.me,leaves=b.meBefore=='home'&&b.me=='away',p=on?trip(s,T.leave,at,turn,end):null,lot=bd?(s<bd.leave||s>=bd.home?null:s<bd.there?ease(seg(s,bd.leave,bd.there)):s<bd.back?1:1-ease(seg(s,bd.back,bd.home))):null,
+  building=bd&&s>=bd.there&&s<bd.back,see=b.spots&&s>b.spots[0]&&s<b.spots[1],gone=leaves&&s>.25,w=b.spots&&s-b.spots[1];
+ return{mine,n:m?b.notes+Math.floor(seg(s,m.start,m.end)*(m.to-b.notes)):b.notes,run,b:b.forge[done?1:0],land:done&&b.forge[0]!=b.forge[1]?s-(on?at+T.act:1):null,x:f?Math.floor(seg(s,f.start,f.end)*f.count):0,see,
+  pack:b.packs&&s>b.packs,date:b.flip&&s>=b.flip.start?b.flip.dates[Math.floor(seg(s,b.flip.start,b.flip.end)*(b.flip.dates.length-.01))]:b.date,things:b.finished!=null&&s>=b.finished?[1,0]:[0,0],
+  // almanac pulls its book in while it looks, then puts it back out
+  book:see?2.6+seg(s,...b.spots)*3:w>=0&&w<.6?5.6+w*1.4:w>=0?2:2,fresh:w>.6&&w<2.2,
+  // the house: who is in it, and how dark it is
+  who:mine=='out'?(p!=null&&T.who=='claude'?'':'claude'):mine=='home'&&!gone&&!(p!=null&&(T.who=='me'||T.who=='ride'))&&lot==null?'me':'',
+  dark:leaves?seg(s,b.meAt,b.meAt+1.1):mine=='away'?1:0,exit:leaves&&s>.3&&s<3.6?seg(s,.3,3.6):null,ask:b.needsOk&&s>1?(s%2.4>.9?2:1):0,
+  lot:building?null:lot,build:building?cl((s-bd.there)/(bd.back-bd.there)*7+.2,0,8.4):null,turn:pr?1+cl(s-pr.start,0,2.4)*7:.6,pr:pr?(s>=pr.start+2.5&&s<pr.start+3.6?seg(s,pr.start+2.5,pr.start+3.6):null):null,up:pr&&s>=pr.start+3.6,
+  hi:p==1&&(T.who=='claude'||T.who=='timer'),trip:p,item:!done?T.carry:s<turn?T.hold:T.back,say:on&&done&&s<turn?T.says:''}}
 const read=b=>cl(Math.max((b.what+' '+b.why).split(' ').length/3.6-span(b)*.45,b.why.split(' ').length/3.6),2.5,13),waits=k=>tw||k==B.length-1||B[k].stop;
 const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let tw=false,i=+(q.get('b')||0),s=+(q.get('s')||0),run=false,started=q.has('s'),last=0,P=null;
 // Everything that stands still is painted once per look and kept.
 const cache={};
-const look=st=>{const day=st.me=='home'?1:0;return{day,home:day,out:st.me=='out'?1:0,walk:st.trip!=null&&B[i].trip.who=='me'?1:0,sit:st.trip!=null&&B[i].trip.who=='me'?0:1,n:st.n,run:['almanac','brent','github',...st.run],iss:[...st.b].map(c=>c=='!'?'o':'c'),pack:st.pack?1:0}};
+const CODE={'!':'o','?':'O','✓':'c','✔':'C'},look=st=>({live:1,day:st.mine!='away'?1:0,run:['almanac','brent','github',...st.run],iss:[...st.b].filter(k=>CODE[k]).map(k=>CODE[k]),pr:st.b.includes('F')?'merged':st.b.includes('f')||st.up?'open':''});
 const keyOf=m=>P.W+JSON.stringify(m),paint=m=>cache[keyOf(m)]||(cache[keyOf(m)]=scene(P,m));
-let base,from=null,key='',day=null,t0=0,dur=0;
-function backdrop(m,now){const k=keyOf(m);if(k!=key){const to=paint(m);if(key&&!calm&&!q.has('s')){from=document.createElement('canvas');from.width=P.W;from.height=P.H;from.getContext('2d').drawImage(base,0,0);dur=day!=m.day?1500:300;t0=now}else from=null;key=k;day=m.day}
- const c=base.getContext('2d'),to=paint(m);if(!from){c.drawImage(to,0,0);return}
- const p=(now-t0)/dur;if(p>=1){from=null;c.drawImage(to,0,0);return}
- const a=from.getContext('2d').getImageData(0,0,P.W,P.H),b=to.getContext('2d').getImageData(0,0,P.W,P.H),A=new Uint32Array(a.data.buffer),Z=new Uint32Array(b.data.buffer),drop=dur>1000?.5:0;
+let base,key='',day=null,t0=0,dur=0;
+let was=null,cur=null;
+function backdrop(st,m,now,t){const k=keyOf(m);if(k!=key){if(key&&!calm&&!q.has('s')){was=document.createElement('canvas');was.width=P.W;was.height=P.H;was.getContext('2d').drawImage(cur,0,0);dur=day!=m.day?1500:300;t0=now}else was=null;key=k;day=m.day}
+ const f=cur.getContext('2d');f.drawImage(paint(m),0,0);moving(f,st,m,t);const c=base.getContext('2d');c.drawImage(cur,0,0);if(!was)return;const p=(now-t0)/dur;if(p>=1){was=null;return}
+ const a=was.getContext('2d').getImageData(0,0,P.W,P.H),b=f.getImageData(0,0,P.W,P.H),A=new Uint32Array(a.data.buffer),Z=new Uint32Array(b.data.buffer),drop=dur>1000?.5:0;
  for(let y=0;y<P.H;y++){const v=p*(1+drop)-y/P.H*drop;for(let x=0;x<P.W;x++)if(v>B4(x,y))A[y*P.W+x]=Z[y*P.W+x]}c.putImageData(a,0,0)}
-// Routes. The forge's front door is where everyone meets.
+// Routes. Everyone uses the one lane and meets at the forge's front door.
 const line=pts=>{const d=[0];for(let k=1;k<pts.length;k++)d.push(d[k-1]+Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]));return p=>{const w=cl(p)*d[d.length-1];let k=1;while(k<d.length-1&&d[k]<w)k++;const t=(w-d[k-1])/((d[k]-d[k-1])||1);return[pts[k-1][0]+(pts[k][0]-pts[k-1][0])*t,pts[k-1][1]+(pts[k][1]-pts[k-1][1])*t]}};
-function routes(){const L=P.lane+5,gx=P.github[0]+13,gy=P.github[1]+9,[ox,oy]=P.home,a=[ox+21,oy],b=[ox+58,oy-6],c=[ox+52,P.hill[1]+4],d=[gx+1,L];const tr=[];for(let k=0;k<=24;k++){const t=k/24,u=1-t;tr.push([0,1].map(n=>u*u*u*a[n]+3*u*u*t*b[n]+3*u*t*t*c[n]+t*t*t*d[n]))}
- const st={almanac:[0,0],farmhand:[7,0],mill:[0,0],skift:[14,0]};
- P.route=T=>{const end=T.to=='door'?[[gx,gy]]:[[gx+6,L]];if(T.from=='home')return line([...tr,...end]);const[x,y]=P[T.from],X=x+st[T.from][0];return line([[X,y+2],[X,L],...(T.to=='door'?[[gx,L]]:[]),...end])}}
-function actors(c,st,t){const[bx,by]=P.brent;
- for(const r of P.rivers)for(let k=0;k<5;k++){const y=P.hz+8+((t*9+k*31)%(P.hill[1]-P.hz-6));R(c,r+3+(k*5)%6+Math.round(Math.sin(y/14+r)*1.6),y,3,1,day?'#ffd0ec':'#d8fff2')}
- if(st.x){R(c,bx-22,by-24,44,8,'#14111f');for(let k=0;k<st.x;k++)for(let j=0;j<5;j++){R(c,bx-20+k*6+j,by-22+j-1,1,1,'#ff5a6a');R(c,bx-16+k*6-j,by-22+j-1,1,1,'#ff5a6a')}}
- if(st.see){const[ax,ay]=P.almanac;for(let k=0;k<44;k++){if((k+Math.floor(t*14))%4>1)continue;const p=k/43,x=ax+9+(bx-ax-9)*p,y=(1-p)*(1-p)*(ay-48)+2*p*(1-p)*(P.hz-34)+p*p*(by-46);R(c,x,y,2,2,'#ffcf4d')}}
- if(st.run.includes('farmhand')&&!(st.trip!=null&&B[i].trip.from=='farmhand')){const[x,y]=P.farmhand;for(let k=0;k<3;k++){const p=(t*5+k*5)%15;R(c,x+13+Math.sin(p)*1.5,y-46-p,3,3,`rgba(223,227,230,${.5-p/32})`)}}
- const go=(r,p,who,item,fl)=>{const[x,y]=r(p),[nx]=r(Math.min(1,p+.02)),[px]=r(Math.max(0,p-.02)),v=p-(actors.p??p),dir=(nx-px||1)*(v<0?-1:1)<0?-1:1;actors.p=p;const walking=Math.abs(v)>1e-5;
-  if(!day)glow(c,x,y-9,34,24,[255,190,95],.6);carrier(c,who,x,y,dir,t,item,walking);if(fl)flagpole(c,x-dir*(who=='model'?21:dir>0?24:10),y-(who=='model'?8:4),B[i].trip.from=='skift'?'H':'L')};
- const T=B[i].trip;if(st.trip!=null)go(P.route(T),st.trip,T.who,st.item||null,T.flag&&T.from!='home');else actors.p=null}
+function routes(){const L=P.lane+5,gx=P.github[0]+13,door=[gx,P.github[1]+8],[hx,hy]=P.home,own=[[hx+32,hy+1],[P.path,hy+1],[P.path,L]],[fx,fy]=P.farmhand;
+ const out={home:own,farmhand:[[fx+7,fy+2],[fx+7,L]],almanac:[[P.almanac[0],P.almanac[1]+2],[P.almanac[0],L]],mill:[[P.mill[0],P.mill[1]+2],[P.mill[0],L]],skift:[[P.skift[0]+14,P.skift[1]+2],[P.skift[0]+14,L]]};
+ P.route=T=>line([...out[T.from],...(T.to=='door'?[[gx,L],T.who=='ride'?[gx+(P==PHONE?3:8),door[1]+2]:door]:[[T.from=='home'?gx-7:P.helper[0],L]])]);
+ P.toLot=line([...own,[fx+30,L],[fx+28,fy]]);P.away=line([[hx+32,hy+1],[P.W+14,hy+1]])}
+// A small canvas of its own for anything that moves, redrawn ten times a second.
+const parts={};
+function region(k,w,h,t,draw){const e=parts[k]||(parts[k]={cv:document.createElement('canvas')}),tick=Math.floor(t*10)+'/'+w;if(e.tick!=tick||q.has('s')){e.tick=tick;e.cv.width=w;e.cv.height=h;draw(e.cv.getContext('2d'),e)}return e.cv}
+function moving(c,st,m,t){for(const n of['almanac','mill','farmhand','brent']){const on=m.run.includes(n);if(!on&&n!='farmhand')continue;const[x,y]=P[n],w=150,h=112,px=64,py=80;
+  const cv=region(n+m.day+on,w,h,t,g=>{const l=document.createElement('canvas');l.width=w;l.height=h;const Q={[n]:[px,py]},v={...m,book:st.book,turn:st.turn,pack:st.pack},raw=l.getContext('2d');
+   if(n=='farmhand'&&st.build!=null)buildFarm(raw,px+8,py,st.build);else building(raw,n,Q,v,t);g.drawImage(tinted(l,(m.day?SUNSET:NIGHT).mul),0,0);if(on)lights(g,n,px,py,m.day)});c.drawImage(cv,x-px,y-py)}}
+// My house: lit while I'm working. dark goes from 0 to 1 as it fades.
+function myHouse(c,st,t){const w=120,h=76,px=56,py=72,look=(k,on)=>region(k,w,h,t,g=>{const l=document.createElement('canvas');l.width=w;l.height=h;homestead(l.getContext('2d'),px,py,{on,who:on?st.who:'',n:st.n,things:st.things,t});g.drawImage(on?l:tinted(l,NIGHT.off),0,0)});
+ const at=[P.home[0]-px,P.home[1]-py];if(st.dark<1)c.drawImage(look('lit'+st.who+st.n+st.things,true),...at);if(st.dark<=0)return;
+ const off=look('dark'+st.n+st.things,false);if(st.dark>=1){c.drawImage(off,...at);return}
+ const l=document.createElement('canvas');l.width=w;l.height=h;const g=l.getContext('2d');g.drawImage(off,0,0);for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(st.dark<=B4(x,y))g.clearRect(x,y,1,1);c.drawImage(l,...at)}
+// Someone on the move. Everyone is drawn facing right, then turned around for the way back.
+const walkMe=(c,x,y,t)=>{shade(c,x,y,16);put(c,t<0?S.josh0:fr(t,2,.29)?S.josh1:S.josh2,x,y)},look1=(c,x,y,t)=>{const e=[0,1,2,2,1,0][fr(Math.max(0,t),6,1.4)];shade(c,x,y,14);claude(c,x,y,{eye:e})};
+const KIND={code:(c,x,y,t,o)=>flyJar(c,x,y,o.now,!o.item),timer:(c,x,y,t)=>jarRide(c,x,y,Math.max(0,t)),ride:(c,x,y,t)=>chairRide(c,x,y,t<0?.2:t),me:walkMe,claude:(c,x,y,t,o)=>t<0?(o.got!=null?claude(c,x,y,{hop:o.got<.3?3:0}):look1(c,x,y,o.now)):scurry(c,x,y,t)};
+function stamp(c,who,x,y,t,dir,o){const cv=document.createElement('canvas');cv.width=130;cv.height=70;KIND[who](cv.getContext('2d'),60,62,t,o);c.save();c.translate(Math.round(x),Math.round(y));if(dir<0)c.scale(-1,1);c.drawImage(cv,-60,-62);c.restore();if(o.item&&who!='code')put(c,S[o.item],x,y-(who=='claude'?12:26))}
+function actors(c,st,t){const b=B[i],T=b.trip,day=st.day,[bx,by]=P.brent,lamp=(x,y)=>{if(!day)glow(c,x,y-9,34,24,[255,190,95],.45)};
+ for(let k=0;k<4;k++){const y=P.hz+8+((t*9+k*31)%(P.front-P.hz-18));R(c,P.river+3+(k*5)%5+Math.round(Math.sin(y/14)*1.6),y,3,1,day?'#ffd0ec':'#d8fff2')}
+ for(let k=0;k<3;k++){const w=P.W-P.river-24;R(c,P.river+16+((t*9+k*47)%w),P.front-Math.round(P.rw/2)+3+k*2%(P.rw-3),4,1,day?'#ffd0ec':'#d8fff2')}
+ // one X for every failed call
+ if(b.fails)for(let k=0;k<b.fails.count;k++){const F=b.fails,a=(s-F.start-(F.end-F.start)*(k+1)/F.count)/1.8+.1;if(a>0&&a<1){c.globalAlpha=Math.min(1,2-a*2);put(c,S.fail,bx-14+(k*13)%29+Math.sin(a*5+k*2)*3,by-28-a*24);c.globalAlpha=1}}
+ if(st.see){const[ax,ay]=P.almanac;for(let k=0;k<44;k++){if((k+Math.floor(t*14))%4>1)continue;const p=k/43,x=ax+9+(bx-ax-9)*p,y=(1-p)*(1-p)*(ay-50)+2*p*(1-p)*(P.hz-30)+p*p*(by-46);R(c,x,y,2,2,'#ffcf4d')}}
+ if(st.fresh)mark(c,P.almanac[0]+51,P.almanac[1]-24);
+ // whatever changed on the forge's board lands big, then settles
+ if(st.land!=null&&st.land<.34){const j=st.b.length-1,n=st.land<.12?3:st.land<.22?2:1,old=b.forge[0].replace(/[fF]/g,''),now=st.b.replace(/[fF]/g,'');let z=[...now].findIndex((ch,k)=>ch!=old[k]);if(z>=0){const x=P.github[0]-11+z*10,y=P.github[1]-16;big(c,now[z]=='!'?PINNED:/[?]/.test(now[z])?S.comment:S.check,x,y,n)}if(n==1)for(const[a,e]of[[-8,-8],[8,-8],[-8,8],[8,8]])R(c,P.github[0]-11+Math.max(0,z)*10+a,P.github[1]-16+e,2,2,PAL.W)}
+ if(st.hi){const x=P.github[0]-16+(b.forge[0].replace(/[fF]/g,'').length-1)*10,y=P.github[1]-22;for(const r of[[0,0,9,1],[0,10,9,1],[0,0,1,11],[8,0,1,11]])R(c,x+r[0],y+r[1],r[2],r[3],C.amber);if(!day)glow(c,x+4,y+5,14,14,[255,225,120],.8)}
+ if(st.ask){const[x,y]=P.farmhand;shade(c,x+27,y,14);claude(c,x+27,y,{blink:t%3.3>3.1,eye:s%2.4<1.2?0:1});if(st.ask>1)ask(c,x+26,y-14)}
+ if(st.pr!=null){const e=1-(1-st.pr)**2,[mx,my]=P.mill,[gx,gy]=P.github;put(c,S.pr,mx+(gx-10-mx)*e,my+(gy-1-my)*e-Math.sin(st.pr*3.14)*16)}
+ if(st.mine=='out'&&s>.2){const g=stopgo(t,4.2,2.8),w=P==PHONE?12:26,d=(g.d*8)%(w*2),x=P.out[0]-6+(d<w?d:w*2-d);phoneWalk(c,x,P.out[1],t)}
+ if(st.exit!=null)walkMe(c,...P.away(st.exit),t);
+ if(st.lot!=null){const[x,y]=P.toLot(st.lot),back=s>b.build.there;stamp(c,'me',x,y,t,back?1:x>P.path-2?1:-1,{})}
+ if(st.trip!=null){const r=P.route(T),p=st.trip,[x,y]=r(p),go=p>0&&p<1,home=s>T.leave+T.walk+T.stay,dx=r(Math.min(1,p+.03))[0]-r(Math.max(0,p-.03))[0],dir=go?((dx||1)*(home?-1:1)<0?-1:1):1;
+  lamp(x,y);const got=st.say?s-(T.leave+T.walk+T.act):null;stamp(c,T.who,x,y,go?t:-1,dir,{item:st.item,now:t,got});if(st.say&&T.who!='me')mark(c,x+(T.who=='timer'?15:-2),y-24)}}
 let tagKey='';
-function tags(m){const k=P.W+m.run.join();if(k==tagKey)return;tagKey=k;$('tags').innerHTML=Object.entries(NAMES).map(([n,[t,h]])=>{const[x,y]=P[n],on=m.run.includes(n);return`<span class="${on?'':'off'}" style="left:${x/P.W*100}%;top:${(y-(on?h:11))/P.H*100}%">${t}</span>`}).join('')}
+function tags(m){const k=P.W+m.run.join();if(k==tagKey)return;tagKey=k;$('tags').innerHTML=Object.entries(PLACES).map(([n,[t,h]])=>{const on=m.run.includes(n),u=(P.under||{})[n],[x,y]=u||[P[n][0],P[n][1]-(on?h:11)];return`<span class="${on?'':'off'}" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`}).join('')+P.names.map(([t,x,y])=>`<span class="y" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`).join('')}
 function draw(now){const b=B[i],st=state(b,s),m=look(st),len=span(b),t=q.has('s')?s:now/1000;
- backdrop(m,now);const c=$('cv').getContext('2d');c.drawImage(base,0,0);actors(c,st,t);tags(m);
- const sy=$('say');if(sy.hidden!=!st.say)sy.hidden=!st.say;if(st.say&&sy.textContent!=st.say)sy.textContent=st.say;sy.style.left=(P.github[0]+19)/P.W*100+'%';sy.style.top=(b.trip.to=='door'?P.github[1]-22:P.lane-13)/P.H*100+'%';
+ st.day=m.day;backdrop(st,m,now,t);const c=$('cv').getContext('2d');c.drawImage(base,0,0);myHouse(c,st,t);actors(c,st,t);tags(m);
+ const sy=$('say');if(sy.hidden!=!st.say)sy.hidden=!st.say;if(st.say&&sy.textContent!=st.say)sy.textContent=st.say;const road=b.trip.to!='door',cx=(b.trip.who=='timer'?P.helper[0]+(P==PHONE?34:50):P.github[0]+(P==PHONE?28:34));sy.style.left=cx/P.W*100+'%';sy.style.top=(road?P.lane-(P==PHONE?10:9):P.github[1]-22)/P.H*100+'%';
  const put=(k,v)=>{if($(k).textContent!=v)$(k).textContent=v};
  put('date',!started?'It starts on Nov 10':st.date);put('cap',started?b.what:"This one really happened. I'm home, the sun's still up, and almanac is watching. If it's lit, it's running.");put('why',started?(b.why?'Why: '+b.why:''):'');$('why').className=s>=len?'':'off';
  [...$('dots').children].forEach((e,k)=>e.firstChild.firstChild.style.width=(k<i?100:k>i||!started?0:100*cl(s/(len+(waits(i)?0:read(b)))))+'%');
  const done=s>=len,end=i==B.length-1&&done,turn=!tw&&started&&!end&&done&&waits(i),lab=tw&&done?'<b>Play again</b>':!started?'<b>Start</b>':turn?`<b>Next turn ▶</b><small>Next: ${esc(b.next||B[i+1].date)}</small>`:end?'<b>Watch again</b>':run?'Pause':'Play';
  if($('go').dataset.l!=lab){$('go').dataset.l=lab;$('go').innerHTML=lab}const cn=turn?'turn':!started||end?'ready':'';if($('ctl').className!=cn)$('ctl').className=cn;$('next').disabled=i==B.length-1;$('back').disabled=!started}
-function frame(now){const dt=Math.min(.1,(now-last)/1000);last=now;
- if(run){s+=dt;const b=B[i];if(waits(i)){if(s>=span(b)){s=span(b);run=false}}else if(s>=span(b)+read(b)){i++;s=0;actors.p=null}}
- draw(now);requestAnimationFrame(frame)}
+function loop(now){const dt=Math.min(.1,(now-last)/1000);last=now;
+ if(run){s+=dt;const b=B[i];if(waits(i)){if(s>=span(b)){s=span(b);run=false}}else if(s>=span(b)+read(b)){i++;s=0;}}
+ draw(now);requestAnimationFrame(loop)}
 const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-const jump=k=>{const was=i;i=cl(k,0,B.length-1);if(tw&&was!=i)panel();s=0;actors.p=null;started=true;run=true};
+const jump=k=>{const was=i;i=cl(k,0,B.length-1);if(tw&&was!=i)panel();s=0;started=true;run=true};
 $('go').onclick=()=>{const done=s>=span(B[i]);if(run)run=false;else if(tw&&done)jump(i);else if(started&&i==B.length-1&&done)jump(0);else if(started&&waits(i)&&done)jump(i+1);else{started=true;run=true}};
 $('next').onclick=()=>jump(started?i+1:0);$('back').onclick=()=>jump(s>1.5?i:i-1);
 const dots=()=>{$('dots').innerHTML=B.map(b=>`<button aria-label="${esc(b.date)}" class="${b.stop?'stop':''}"><i><i></i></i></button>`).join('');[...$('dots').children].forEach((e,k)=>e.onclick=()=>jump(k))};dots();
 // Paint the other looks ahead of time, a little at a time, so nothing hitches mid-story.
 function ahead(){const p=P,todo=[],seen={};const was=i;for(i=0;i<B.length;i++)for(let b=B[i],x=0;x<=span(b);x+=.1){const m=look(state(b,x)),k=keyOf(m);if(!seen[k]){seen[k]=1;todo.push(m)}}
  i=was;const step=()=>{if(P!=p||!todo.length){if(!todo.length)document.body.dataset.ready=Object.keys(cache).length;return}paint(todo.shift());setTimeout(step,20)};setTimeout(step,60)}
-function size(){const n=$('stage').clientWidth<600?PHONE:WIDE;if(n==P)return;P=n;$('cv').width=P.W;$('cv').height=P.H;base=document.createElement('canvas');base.width=P.W;base.height=P.H;key='';from=null;tagKey='';routes();draw(performance.now());ahead()}
+function size(){const n=$('stage').clientWidth<600?PHONE:WIDE;if(n==P)return;P=n;$('cv').width=P.W;$('cv').height=P.H;base=document.createElement('canvas');base.width=P.W;base.height=P.H;cur=document.createElement('canvas');cur.width=P.W;cur.height=P.H;key='';was=null;tagKey='';routes();draw(performance.now());ahead()}
 // The tweak panel. It edits the story in place, keeps your edits in this browser, and writes them out as text.
-const ORIG=JSON.parse(JSON.stringify(B)),EMPTY='farm-tweaks',at=(o,p)=>p.split('.').reduce((a,k)=>a?.[k],o),put2=(o,p,v)=>{const k=p.split('.'),z=k.pop();k.reduce((a,n)=>a[n],o)[z]=v};
-const FIELDS=['date','what','why','me','stop','next',...['who','from','to','carry','hold','back','says','flag','leave','walk','stay','home'].map(k=>'trip.'+k)];
+const ORIG=JSON.parse(JSON.stringify(B)),EMPTY='farm-tweaks-2',at=(o,p)=>p.split('.').reduce((a,k)=>a?.[k],o),put2=(o,p,v)=>{const k=p.split('.'),z=k.pop();k.reduce((a,n)=>a[n],o)[z]=v};
+const FIELDS=['date','what','why','me','stop','next',...['who','from','to','carry','hold','back','says','leave','walk','stay','home'].map(k=>'trip.'+k)];
 const changes=()=>{const o={};B.forEach((b,k)=>FIELDS.forEach(f=>{const v=at(b,f),w=at(ORIG[k],f);if((v??'')!==(w??'')&&!(!v&&!w))(o[b.id]=o[b.id]||{})[f]=v}));return o};
 const apply=o=>{for(const[id,e]of Object.entries(o||{})){const b=B.find(b=>b.id==id);if(b)for(const[f,v]of Object.entries(e))if(FIELDS.includes(f))put2(b,f,v)}};
 const keep=()=>{const o=changes(),n=Object.values(o).reduce((a,e)=>a+Object.keys(e).length,0);try{localStorage.setItem(EMPTY,JSON.stringify(o))}catch{}const e=$('out');if(e){e.value=n?'Farm changes: '+JSON.stringify(o):'';$('cnt').textContent=n?`${n} change${n>1?'s':''} so far, in every moment.`:'No changes yet.'}};
 try{apply(JSON.parse(localStorage.getItem(EMPTY)||'{}'))}catch{}
 const mini=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'));return c},item=k=>k?mini(14,14,c=>put(c,S[k],7,13)):null;
-const WHO=[['','Nobody'],['code','Plain code',c=>carrier(c,'code',27,27,1,0,null)],['model','Claude + carriage',c=>carrier(c,'model',27,27,1,0,null)],['claude','Claude, walking',c=>carrier(c,'claude',27,27,1,0,null)],['me','Me',c=>carrier(c,'me',27,27,1,0,null)]],THING=[['','Nothing'],['issue','Issue'],['comment','Comment'],['pr','Fix'],['check','Check'],['fail','Error']];
+const mug=k=>c=>stamp(c,k,k=='claude'||k=='me'||k=='code'?36:28,42,.1,1,{item:'',now:.1}),WHO=[['','Nobody'],['code','Plain code',mug('code')],['timer','A timer, pulled by Claude',mug('timer')],['claude','Claude',mug('claude')],['me','Me, walking',mug('me')],['ride','Me, pulled by Claude',mug('ride')]],THING=[['','Nothing'],['issue','Issue'],['comment','Comment'],['pr','Fix'],['check','Check'],['fail','Error']];
 function panel(){const b=B[i],T=b.trip,el=$('pan'),y1=el.scrollTop,y2=scrollY;setTimeout(()=>{el.scrollTop=y1;scrollTo(0,y2)});el.innerHTML='';const add=(h,p=el)=>{const d=document.createElement('div');d.innerHTML=h;const n=d.firstElementChild;p.append(n);return n};
  const head=t=>add(`<h2>${t}</h2>`),set=(f,v,re)=>{put2(b,f,v);keep();if(re)jump(i)};
  const text=(l,f,area)=>{const n=add(`<label>${l}${area?`<textarea rows="${area}"></textarea>`:'<input type="text">'}</label>`).lastElementChild;n.value=at(b,f)||'';n.oninput=()=>set(f,n.value)};
@@ -384,10 +329,10 @@ function panel(){const b=B[i],T=b.trip,el=$('pan'),y1=el.scrollTop,y2=scrollY;se
  const tick=(l,f,re)=>{const n=add(`<label class="ck"><input type="checkbox">${l}</label>`).firstElementChild;n.checked=!!at(b,f);n.onchange=()=>{set(f,n.checked);if(f=='stop')dots();if(re)jump(i);panel()}};
  head(esc(b.date)+': the words');text('Date','date');text("What's happening",'what',4);text('Why','why',3);
  head('Where I am');pick('While this plays','me',[['home','Home'],['out','Out, on my phone'],['away','Away']]);
- head('The trip to the forge');pick('Who goes','trip.who',WHO.map(([v,t,f])=>[v,t,f?mini(54,34,f):null]));
+ head('The trip to the forge');pick('Who goes','trip.who',WHO.map(([v,t,f])=>[v,t,f?mini(72,46,f):null]));
  if(T.who){pick('Starts from','trip.from',[['home','My house'],...['almanac','farmhand','mill','skift'].filter(n=>b.here.includes(n)||n=='almanac'||(b.arrives||{})[n]!=null).map(n=>[n,n])]);pick('Goes to','trip.to',[['door','The front door'],['road','The road outside']]);
   for(const[l,f]of[['Carries there','carry'],['Holds while there','hold'],['Carries back','back']])pick(l,'trip.'+f,THING.map(([v,t])=>[v,t,item(v)]));
-  text('Says','trip.says');if(T.from!='home')tick("Flies its yard's flag",'trip.flag',1);
+  text('Says','trip.says');
   head('Timing');slide('Sets off after','trip.leave',6);slide('Walk there','trip.walk',6);slide('Stays','trip.stay',6);slide('Walk back','trip.home',6)}
  head('After this moment');if(i<B.length-1){tick('Stop and wait for Next turn','stop');if(b.stop)text('Button says "Next: ..."','next')}
  head('Your changes');add('<p id="cnt"></p>');add('<p>They stay in this browser. To make them real, copy this and paste it to Claude.</p>');const o=add('<textarea id="out" rows="4" readonly aria-label="Your changes as text"></textarea>');o.onfocus=()=>o.select();
@@ -395,6 +340,6 @@ function panel(){const b=B[i],T=b.trip,el=$('pan'),y1=el.scrollTop,y2=scrollY;se
  d.children[0].onclick=async()=>{const e=d.children[0];o.select();let ok=false;if(o.value){try{await navigator.clipboard.writeText(o.value);ok=true}catch{ok=document.execCommand('copy')}}e.textContent=!o.value?'Nothing to copy yet':ok?'Copied':'Select the text above to copy';setTimeout(()=>e.textContent='Copy my changes',2500)};
  d.children[1].onclick=()=>{B[i]=JSON.parse(JSON.stringify(ORIG[i]));keep();dots();jump(i);panel()};keep()}
 $('twk').onclick=()=>{tw=!tw;document.querySelector('main').classList.toggle('tw',tw);$('pan').hidden=!tw;$('twk').textContent=tw?'Done tweaking':'Tweak this moment';$('twk').setAttribute('aria-expanded',tw);if(tw){panel();jump(i)}};
-const ro=new ResizeObserver(size);ro.observe($('stage'));size();requestAnimationFrame(n=>{last=n;frame(n)});
+const ro=new ResizeObserver(size);ro.observe($('stage'));size();requestAnimationFrame(n=>{last=n;loop(n)});
 }
 </script></body></html>

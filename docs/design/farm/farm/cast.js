@@ -54,9 +54,9 @@ const chairRide=(c,x,y,t)=>{shade(c,x-1,y,48);claude(c,x+17,y,{legs:fr(t,2,.25)+
 const jarRide=(c,x,y,t)=>{const b=ph(t,.4)<.14?1:0,X=x-11,Y=y-6-b;shade(c,x-1,y,46);put(c,S.jar,X,Y);R(c,X-9,Y-1,18,3,C.bg);R(c,X-8,Y-1,16,1,C.plumL);tire(c,X-5,y,t);tire(c,X+5,y,t);disc(c,X,Y-19,4,C.bg);disc(c,X,Y-19,3,'#fff6e0');const a=1.57-Math.floor(t*4)*.52;for(let r=0;r<3;r++)R(c,X+Math.cos(a)*r,Y-19-Math.sin(a)*r,1,1,PAL.R);rein(c,X+6,Y-8,x+7,y-7);
    const l=X+27;scurry(c,l,y,t)};
 // Plain code with an issue.
-const flyJar=(c,x,y,t)=>{shade(c,x,y,8);const Y=y-17+Math.round(Math.sin(t*4));put(c,S.jar,x,Y);R(c,x,Y-18,1,4,C.muted);const w=[12,7,2,7][fr(t,4,.22)];R(c,x-w,Y-19,w*2+1,1,C.ink);R(c,x-w,Y-20,w,1,C.muted);R(c,x-4,Y,1,2,PAL.a);R(c,x+3,Y,1,2,PAL.a);put(c,S.issue,x,Y+11)};
+const flyJar=(c,x,y,t,empty)=>{shade(c,x,y,8);const Y=y-17+Math.round(Math.sin(t*4));put(c,S.jar,x,Y);R(c,x,Y-18,1,4,C.muted);const w=[12,7,2,7][fr(t,4,.22)];R(c,x-w,Y-19,w*2+1,1,C.ink);R(c,x-w,Y-20,w,1,C.muted);R(c,x-4,Y,1,2,PAL.a);R(c,x+3,Y,1,2,PAL.a);if(!empty)put(c,S.issue,x,Y+11)};
 // almanac's building, with its door 1 right of x.
-const almanacHouse=(c,x,y,t)=>{const p=t%9,X=x-14,out=p<2.6?1:p<3.4?1-(p-2.6)/.8:p<5.6?0:clamp((p-5.6)/.8),busy=out===0,bad=p>4.4||p<1,B=X+35-Math.round((1-out)*(2-(1-out))*29);
+const almanacHouse=(c,x,y,t,p=t%9)=>{const X=x-14,out=p<2.6?1:p<3.4?1-(p-2.6)/.8:p<5.6?0:clamp((p-5.6)/.8),busy=out===0,bad=p>4.4||p<1,B=X+35-Math.round((1-out)*(2-(1-out))*29);
    for(let i=0;i<13;i++){const h=Math.round(i*.3);for(const s of[-1,1]){const q=s<0?B-i-1:B+i;R(c,q,y-25-h,1,17,C.bg);R(c,q,y-24-h,1,14,i>11?C.muted:'#fff6e0');R(c,q,y-10-h,1,2,C.mag)}}R(c,B-1,y-25,2,17,C.muted);for(let i=0;i<6;i++)for(let k=0;k<8;k++){const d=(i<3?-10:3)+k;if(i%3!==2||k<5)R(c,B+d,y-22+i%3*4-Math.round(Math.abs(d)*.3),1,1,i===3&&bad?PAL.R:C.plum)}
    if(out>.05)R(c,X+18,y-7,B-X-14,2,C.muted);
    wall(c,X-20,y-28,40,28,'#2f7a72','#215a58');gable(c,X,y-42,48,13,C.plumL,C.plum);
@@ -69,12 +69,16 @@ const phoneWalk=(c,x,y,t)=>{const g=stopgo(t,4.2,2.8),s=g.go?STEP[fr(t,4,.95)]:{
    else{shine(c,x+11,y-15);josh(c,x,y,{free:'R',hx:1});R(c,x+5,y-10,4,3,PAL.H);R(c,x+9,y-11,3,3,PAL.S);R(c,x+9,y-20,7,10,C.bg);R(c,x+10,y-19,5,8,'#a7ffe6');for(let i=0;i<3;i++)R(c,x+10,y-19+(i*3+Math.floor(t*4))%8,3+i%2,1,'#2f8f98')}};
 // farmhand with its sign up.
 const packing=(c,x,y,t)=>{BUILDINGS.farmhand.draw(c,x-8,y,t,{farmhand:1});R(c,x+18,y-18,2,18,PAL.a);R(c,x+11,y-32,17,17,C.bg);R(c,x+12,y-31,15,15,C.amber);const u=fr(t,2,.8);for(let i=0;i<3;i++)R(c,x+15-i,y-27-u+i,1+i*2,1,C.bg);R(c,x+15,y-25-u,1,6,C.bg);R(c,x+22,y-24,3,7,C.plum);for(let q=0;q<4;q++)for(let r=0;r<4;r++)R(c,x+23+Math.cos(t+q*1.57)*r,y-25+Math.sin(t+q*1.57)*r,1,1,C.plum)};
-const CAST=[
-['Changed from your note. Look right?',[
- ['farmhand-build','I build farmhand','A few swings first, then dust. My arm is on the hammer, and I put it down when I finish.',{H:62},['Hammers, dust, done',(c,x,y,t)=>{const p=t%8.5,X=x-8,busy=p>.4&&p<2.6,g=clamp((p-2)/.6)*(1-clamp((p-5)/.6));if(p<3.6)half(c,X,y);else part(c,X,y,99,t,p>6.2);
+// Me at the desk: types, thinks, walks around it.
+const atDesk=(c,x,y,t)=>{const p=t%15;if(p<5||p>13)desk(c,x,y,t,'type');else if(p<7.5)desk(c,x,y,t,'think');else{const A=[[-6,-3],[-19,-3],[-19,3],[17,3],[17,-3],[-6,-3]],L=[13,6,36,6,23];let d=(p-7.5)/5.5*84,i=0;while(i<4&&d>L[i])d-=L[i++];const f=clamp(d/L[i]);desk(c,x,y,t,null,{x:x+A[i][0]+(A[i+1][0]-A[i][0])*f,y:y+A[i][1]+(A[i+1][1]-A[i][1])*f})}};
+// Me building farmhand, which stands 8 left of x. Takes 7 seconds.
+const buildFarm=(c,x,y,t)=>{const p=t%8.5,X=x-8,busy=p>.4&&p<2.6,g=clamp((p-2)/.6)*(1-clamp((p-5)/.6));if(p<3.6)half(c,X,y);else part(c,X,y,99,t,p>6.2);
    if(p<2.7)hammer(c,x+20,y,t,busy);else if(p>4.9){shade(c,x+20,y,16);put(c,S.josh0,x+20,y);R(c,x+8,y-1,7,2,'#8a5638');R(c,x+5,y-4,4,6,C.bg);R(c,x+6,y-3,2,4,C.ink)}
    if(p>=2.7&&p<=4.9){const f=fr(t,2,.36),a=x+(f?14:4),z=y-(f?36:31);R(c,a,z+6,4,20,PAL.H);R(c,a,z+3,4,3,PAL.S);R(c,a+1,z-4,2,7,'#8a5638');R(c,a-3,z-8,9,5,C.bg);R(c,a-2,z-7,7,3,C.ink)}
-   if(g>0)for(let k=0;k<14;k++){const a=k*.45+Math.floor(t*7)*.9,r=(8+k%3*2)*g,q=X+9+Math.cos(a)*22*g,z=y-10+Math.sin(a*1.3)*9*g;for(let j=-r;j<r;j++){const w=Math.sqrt(r*r-j*j);R(c,q-w,z+j,w*2,1,k%2?'#d9c4d8':'#f0e2ee')}}}]],
+   if(g>0)for(let k=0;k<14;k++){const a=k*.45+Math.floor(t*7)*.9,r=(8+k%3*2)*g,q=X+9+Math.cos(a)*22*g,z=y-10+Math.sin(a*1.3)*9*g;for(let j=-r;j<r;j++){const w=Math.sqrt(r*r-j*j);R(c,q-w,z+j,w*2,1,k%2?'#d9c4d8':'#f0e2ee')}}};
+const CAST=[
+['Changed from your note. Look right?',[
+ ['farmhand-build','I build farmhand','A few swings first, then dust. My arm is on the hammer, and I put it down when I finish.',{H:62},['Hammers, dust, done',buildFarm]],
 ]],
 ['Settled',[
  ['claude-pull','Claude carts me around','When I am driving. Now with legs.',{go:22},
@@ -87,7 +91,7 @@ const CAST=[
   ['Dials, a paper strip, and the book',almanacHouse]],
  ['me-phone','Out, on my phone','Both ways. I walk with it in front of me, then stop and hold it out.',{night:1,pos:t=>stopgo(t,4.2,2.8).d*14},
   ['Walks, stops, looks',phoneWalk]],
- ['me-desk','At my desk','A lower desk, so I fit it. Same legs as when I walk.',{room:1},['Types, thinks, walks',(c,x,y,t)=>{const p=t%15;if(p<5||p>13)desk(c,x,y,t,'type');else if(p<7.5)desk(c,x,y,t,'think');else{const A=[[-6,-3],[-19,-3],[-19,3],[17,3],[17,-3],[-6,-3]],L=[13,6,36,6,23];let d=(p-7.5)/5.5*84,i=0;while(i<4&&d>L[i])d-=L[i++];const f=clamp(d/L[i]);desk(c,x,y,t,null,{x:x+A[i][0]+(A[i+1][0]-A[i][0])*f,y:y+A[i][1]+(A[i+1][1]-A[i][1])*f})}}]],
+ ['me-desk','At my desk','A lower desk, so I fit it. Same legs as when I walk.',{room:1},['Types, thinks, walks',atDesk]],
  ['me-leave','Leaving the house','It starts going dark as soon as I am out the door.',{night:1,H:54},
   ['Walks out, then fades',(c,x,y,t)=>{const p=t%6,w=p-1.5;if(w<0)home(c,x-6,y,true,true);else{dim(c,x-6,y,clamp((w-.2)/1.1));josh(c,x+15+w*11,y,STEP[fr(t,4,.62)])}}]],
  ['issue-open','An issue goes up','A smaller pin, already in it when it lands.',{bg:(c,t)=>board(c,t%3>.8&&t%3<.9?1:0)},

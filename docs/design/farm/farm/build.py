@@ -11,10 +11,10 @@ if len(sys.argv)>1:
             for q in p:o=o[q]
             o[k]=v;n+=1
     (d/'story.json').write_text(json.dumps(story,indent=1,ensure_ascii=False)+'\n');print(n,'changes saved')
-(d.parent/'09-farm.html').write_text((d/'farm.html').read_text().replace('/*STORY*/',json.dumps(story,ensure_ascii=False).replace('<','\\u003c')))
-# the cast page shares the farm's art
-farm=(d/'farm.html').read_text();art=farm[farm.index('<script>\n{')+10:farm.index('function lot(')]
-(d.parent/'10-cast.html').write_text((d/'cast.html').read_text().replace('/*ART*/',art).replace('/*CAST*/',(d/'cast.js').read_text()))
-# day into night: the same art and cast, standing on the shared farm
-cast=(d/'cast.js').read_text()
-(d.parent/'07c-farm.html').write_text((d/'day.html').read_text().replace('/*ART*/',art[:art.index('const WIDE=')]).replace('/*PEOPLE*/',cast[:cast.index('const CAST=')]).replace('/*SCENE*/',(d/'scene.js').read_text()))
+farm=(d/'farm.html').read_text();art=farm[farm.index('<script>\n{')+10:farm.index('/*PEOPLE*/')]
+cast=(d/'cast.js').read_text();people=cast[:cast.index('const CAST=')]
+fill=lambda h:h.replace('/*ART*/',art).replace('/*PEOPLE*/',people).replace('/*SCENE*/',(d/'scene.js').read_text())
+# the story, the cast and day into night all share one set of drawings
+(d.parent/'09-farm.html').write_text(fill(farm).replace('/*STORY*/',json.dumps(story,ensure_ascii=False).replace('<','\\u003c')))
+(d.parent/'10-cast.html').write_text(fill((d/'cast.html').read_text()).replace('/*CAST*/',cast))
+(d.parent/'07c-farm.html').write_text(fill((d/'day.html').read_text()))

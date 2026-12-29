@@ -19,11 +19,11 @@ main{max-width:1180px;margin:0 auto;padding:16px}h1{font:32px/1 VT323,monospace;
 /*PEOPLE*/
 /*SCENE*/
 const M=[
- {b:'Nov 11: out, on my phone',day:1,lit:1,out:1,n:2,book:1,things:[0,0],run:['almanac','brent','github'],iss:['o'],t:"I'm out in the yard on my phone, and still working. My house stays lit, because my interactive sessions are running in there."},
- {b:'Nov 12: I close it',day:1,lit:1,n:3,book:1,things:[0,0],run:['almanac','brent','github'],iss:['c'],t:"I'm at my desk, and the sun's still up. The fix is in, and the issue is closed. farmhand is still half built, and so are two things under my desk."},
- {b:'Nov 27: quiet',n:5,ask:1,book:1,things:[0,0],run:['almanac','brent','github'],iss:['c','o'],t:"I'm away, so my house is dark. almanac and Brent are still running. The issue is waiting, and so is Claude, because farmhand needs my ok."},
- {b:'Dec 7: farmhand',n:8,walk:1,hi:1,book:1,things:[0,0],run:['almanac','brent','github','farmhand'],iss:['c','o'],t:"I'm still away, but there's one more light on. A timer sends Claude from farmhand to the forge, to look into the issue that lights up."},
- {b:'Today',day:1,lit:1,n:6,pack:1,book:1,things:[1,0],run:['almanac','brent','github','farmhand','mill','skift'],iss:['c','c'],t:"Everything's running. farmhand has its sign up, ready to move in with mill. One thing under my desk is finished."}];
+ {b:'Nov 11: out, on my phone',day:1,lit:1,out:1,n:2,book:1.2,things:[0,0],run:['almanac','brent','github'],iss:['o'],t:"I'm out in the yard on my phone, and still working. My house stays lit, because my interactive sessions are running in there."},
+ {b:'Nov 12: I close it',day:1,lit:1,n:3,book:1.2,things:[0,0],run:['almanac','brent','github'],iss:['c'],t:"I'm at my desk, and the sun's still up. The fix is in, and the issue is closed. farmhand is still half built, and so are two things under my desk."},
+ {b:'Nov 27: quiet',n:5,ask:1,book:1.2,things:[0,0],run:['almanac','brent','github'],iss:['c','o'],t:"I'm away, so my house is dark. almanac and Brent are still running. The issue is waiting, and so is Claude, because farmhand needs my ok."},
+ {b:'Dec 7: farmhand',n:8,walk:1,hi:1,book:1.2,things:[0,0],run:['almanac','brent','github','farmhand'],iss:['c','o'],t:"I'm still away, but there's one more light on. A timer sends Claude from farmhand to the forge, to look into the issue that lights up."},
+ {b:'Today',day:1,lit:1,n:6,pack:1,book:1.2,things:[1,0],run:['almanac','brent','github','farmhand','mill','skift'],iss:['c','c'],t:"Everything's running. farmhand has its sign up, ready to move in with mill. One thing under my desk is finished."}];
 const $=i=>document.getElementById(i),view=$('cv'),cache={},q=new URLSearchParams(location.search);let cur=+(q.get('m')||0),P=null,run=0;
 const get=k=>cache[P.W+'-'+k]||(cache[P.W+'-'+k]=scene(P,M[k]));
 function words(){const m=M[cur];$('cap').textContent=m.t;[...$('btn').children].forEach((e,k)=>e.setAttribute('aria-pressed',k==cur));
