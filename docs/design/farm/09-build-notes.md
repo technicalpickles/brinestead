@@ -149,3 +149,4 @@ Josh: "it is looking good. it is mostly animation bugs spotted", then "make sure
 - Josh, on the phone cart: "looks like my head in a jar. needs to be smaller, and look more like a phone call or something". Cast now has three small ones to pick from. The story uses "A call, ringing" until there's a pick.
 - Josh, on the bubble: "perfect". Couch, coffee and a walk stay.
 - Josh, on the Story: "now it looks like i'm walking on the back wall. think floor needs to be a different color". The floor was a two-pixel strip, so the path behind the desk was on the wall. It's now a plum floor, deep enough for the whole walk.
+- Two older Cast comments had been missed: "need a keyboard, if going to be typing" and "make it a coffee cup". Both are on the desk now.

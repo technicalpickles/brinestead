@@ -42,7 +42,7 @@ P=[
  ["Nothing moves on this page. Everything moves on the Story page, which uses this same painting."]),
 (7,'Cast','10-cast.html',0,
  ["How each character looks and moves. Tap one if it looks right, or write what's off.",
-  "One pick left: three smaller phones, now looking like a call. My desk also has a real floor to walk on.",
+  "One pick left: three smaller phones, now looking like a call. My desk also has a real floor to walk on, plus the keyboard and coffee cup you asked for earlier.",
   "Picks don't reach Claude by themselves. Use \"Copy my picks\" at the bottom and paste them in chat."],
  ["The story and Day into night both use these drawings now."]),
 (8,'Story','09-farm.html',0,
