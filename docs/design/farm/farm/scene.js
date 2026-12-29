@@ -17,7 +17,7 @@ function project(c,x,y,done){if(done){R(c,x,y-8,9,8,C.bg);R(c,x+1,y-7,7,6,C.mint
 // My house, open at the front so you can see the desk. who: 'me', 'claude' or nobody.
 function homestead(c,x,y,o){const{on,who,n,things=[0,0],t=0}=o,f=y-3;
  wall(c,x-42,y-35,84,35,'#b5714e','#8a5038');R(c,x+25,y-55,8,20,C.bg);R(c,x+26,y-54,6,19,'#8a5038');gable(c,x,y-51,92,15,'#7a5cc0','#5d4498');
- R(c,x-38,y-33,61,31,C.bg);R(c,x-37,y-32,59,29,on?'#ffdf98':'#4c4468');R(c,x-37,f-2,59,2,on?'#c98a5a':'#3a3150');
+ R(c,x-38,y-33,61,31,C.bg);R(c,x-37,y-32,59,29,on?'#ffdf98':'#4c4468');floor(c,x-37,f+1,59,on);
  for(let i=0;i<n;i++)R(c,x+9+i%3*4,y-31+Math.floor(i/3)*4,3,3,on?['#ff7fc4','#38b68c','#ff9f3f'][i%3]:'#8f86b0');
  const d=x-14,boxes=()=>{project(c,d+1,f,things[0]);project(c,d+11,f,things[1])};c.save();c.beginPath();c.rect(x-37,y-32,59,29);c.clip();
  who=='me'?atDesk(c,d,f,t,boxes):desk(c,d,f,t,null,null,boxes);if(!on)R(c,d+4,f-24,15,11,'#1a1630');c.restore();
