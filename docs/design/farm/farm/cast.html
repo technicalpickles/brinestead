@@ -12,7 +12,7 @@ input,textarea{display:block;width:100%;margin-top:6px;font:16px/1.4 system-ui,s
 @media(min-width:1000px){.g{grid-template-columns:1fr 1fr}.one{grid-template-columns:repeat(4,minmax(0,1fr))}#all>.one:first-of-type{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style></head><body><main>
 <h1>The farm's cast</h1>
-<p>Round 3. The first group changed from your notes. The rest is settled.</p>
+<p>Round 4. Only one thing changed from your last note. The rest is settled.</p>
 <div id="bar"><button data-s="1">Full speed</button><button data-s="0.3">Slow</button><button data-s="0">Pause</button></div>
 <div id="all"></div>
 <h2>Your picks</h2><p>Tap it if it looks right, or write what is off.</p><p id="cnt"></p><textarea id="out" rows="6" readonly aria-label="Your picks as text"></textarea><button id="copy">Copy my picks</button>
@@ -20,7 +20,7 @@ input,textarea{display:block;width:100%;margin-top:6px;font:16px/1.4 system-ui,s
 {
 /*ART*/
 /*CAST*/
-const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),KEY='farm-cast-3';let save={};try{save=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),KEY='farm-cast-4';let save={};try{save=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
 const DAY={g:'#2b6a5e',a:'#3f8f77',b:'#235a52',p:'#cf79a3',q:'#e79cc0',r:'#9c5a86'},NITE={g:'#1f4a78',a:'#2f6796',b:'#183c66',p:'#5f3fa6',q:'#a43fc0',r:'#43307c'};
 function ground(c,o,t){const W=c.canvas.width,H=c.canvas.height,m=o.night?NITE:DAY,y=H-6,r=seeded(9);if(o.room){R(c,0,0,W,H,'#ffe3a0');R(c,0,0,W,3,'#8a5638');R(c,0,H-6,W,6,'#c98a5a');R(c,0,H-6,W,1,'#8a5638');return}
  R(c,0,0,W,H,m.g);const go=o.pos?o.pos(t):o.tick?Math.floor(t/o.tick)*o.tick*o.go:t*(o.go||0);for(let i=0;i<24;i++){const gx=((r()*64-go)%64+64)%64-4,gy=r()*(H-14);R(c,gx,gy,1,2,m.a);R(c,gx+2,gy+1,1,1,r()>.5?m.b:m.a)}

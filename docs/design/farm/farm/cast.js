@@ -1,5 +1,5 @@
-// The cast, round 3. Each version is draw(c,x,y,t): stand it at x,y (feet or doorstep) and show it t seconds in.
-// Rounds 1 and 2, with the versions that weren't picked, are in this file's git history.
+// The cast, round 4. Each version is draw(c,x,y,t): stand it at x,y (feet or doorstep) and show it t seconds in.
+// Rounds 1 to 3, with the versions that weren't picked, are in this file's git history.
 const HEAD=sprite(JOSH.slice(0,13)),TORSO=sprite(JOSH.slice(13)),fr=(t,n,per)=>Math.floor((t%per)/per*n),ph=(t,per)=>(t%per)/per,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),shade=(c,x,y,w)=>R(c,x-w/2,y-1,w,2,'rgba(10,6,20,.35)');
 // My body with an arm lifted off it: L, R or B(oth). Draw the lifted arm yourself, or it shows twice.
 const BARE=["..HHhhBBBBhhHH..",".HHHHhWhhWhHHHH.","..HHHHWHHWHHHH..","...HHHWHHWHHH...","...HHHHHHHHHH...","...HhhhhhhhhH...","...HHHHHHHHHH..."],FULL=JOSH.slice(13).map(r=>r.padEnd(16,'.'));
@@ -47,7 +47,13 @@ const OK=sprite(["....X...XX.","XXX.X.X...X","X.X.XX...X.","X.X.X.X....","XXX.X.
 const ask=(c,x,y)=>{R(c,x-8,y-10,17,11,C.bg);R(c,x-7,y-9,15,9,C.ink);R(c,x-1,y+1,3,2,C.bg);R(c,x,y,1,2,C.ink);c.drawImage(OK,x-5,y-7)};
 const scurry=(c,x,y,t)=>{shade(c,x,y,14);claude(c,x,y,{legs:fr(t,2,.14)+1,lean:1,eye:1,hop:fr(t,2,.28)?0:0});if(fr(t,3,.42)<2){R(c,x-12-fr(t,3,.42)*2,y-2-fr(t,3,.42),2,2,'rgba(255,220,240,.55)')}};
 const CAST=[
-['Changed from your notes. Look right?',[
+['Changed from your note. Look right?',[
+ ['farmhand-build','I build farmhand','A few swings first, then dust. My arm is on the hammer, and I put it down when I finish.',{H:62},['Hammers, dust, done',(c,x,y,t)=>{const p=t%8.5,X=x-8,busy=p>.4&&p<2.6,g=clamp((p-2)/.6)*(1-clamp((p-5)/.6));if(p<3.6)half(c,X,y);else part(c,X,y,99,t,p>6.2);
+   if(p<2.7)hammer(c,x+20,y,t,busy);else if(p>4.9){shade(c,x+20,y,16);put(c,S.josh0,x+20,y);R(c,x+8,y-1,7,2,'#8a5638');R(c,x+5,y-4,4,6,C.bg);R(c,x+6,y-3,2,4,C.ink)}
+   if(p>=2.7&&p<=4.9){const f=fr(t,2,.36),a=x+(f?14:4),z=y-(f?36:31);R(c,a,z+6,4,20,PAL.H);R(c,a,z+3,4,3,PAL.S);R(c,a+1,z-4,2,7,'#8a5638');R(c,a-3,z-8,9,5,C.bg);R(c,a-2,z-7,7,3,C.ink)}
+   if(g>0)for(let k=0;k<14;k++){const a=k*.45+Math.floor(t*7)*.9,r=(8+k%3*2)*g,q=X+9+Math.cos(a)*22*g,z=y-10+Math.sin(a*1.3)*9*g;for(let j=-r;j<r;j++){const w=Math.sqrt(r*r-j*j);R(c,q-w,z+j,w*2,1,k%2?'#d9c4d8':'#f0e2ee')}}}]],
+]],
+['Settled',[
  ['claude-pull','Claude carts me around','When I am driving. Now with legs.',{go:22},
   ['My desk chair',(c,x,y,t)=>{shade(c,x-1,y,48);claude(c,x+17,y,{legs:fr(t,2,.25)+1});const b=ph(t,.5)<.16?1:0,Y=y-b;glow(c,x-12,y-18,20,16,[90,230,210],.4);R(c,x-20,Y-25,16,16,C.bg);R(c,x-19,Y-24,14,14,C.plumL);ride(c,x-12,Y-9);R(c,x-21,Y-10,18,4,C.bg);R(c,x-20,Y-9,16,2,C.plumL);
    R(c,x-17,Y-9,10,1,PAL.J);R(c,x-17,Y-8,4,3,PAL.J);R(c,x-11,Y-8,4,3,PAL.J);R(c,x-17,Y-5,4,1,PAL.N);R(c,x-11,Y-5,4,1,PAL.N);R(c,x-13,y-5,2,2,C.muted);R(c,x-18,y-3,13,1,C.muted);for(const q of[-18,-12,-6])R(c,x+q,y-2,2,2,C.bg);
@@ -78,11 +84,8 @@ const CAST=[
   ['Turns, then a pull request',(c,x,y,t)=>{const p=t%7,w=p<3.6,a=Math.floor(t/7)*3.6+Math.min(p,3.6),X=x-14,q=clamp((p-3.7)/1.1);R(c,x+25,y-12,2,12,PAL.a);R(c,x+16,y-30,21,19,C.bg);R(c,x+17,y-29,19,17,PAL.a);R(c,x+17,y-29,19,1,'#d3a144');BUILDINGS.mill.draw(c,X,y,1+a*7);
    if(!w)R(c,X-4,y-26,9,9,'#2a2450');else for(let k=0;k<3;k++){const z=ph(t+k*.4,1.2);R(c,X+11+z*9,y-4-z*7,2,2,`rgba(255,240,210,${1-z})`)}
    if(q>0){const e=1-(1-q)*(1-q);put(c,S.pr,X+(x+27-X)*e,y-2-14*e-Math.sin(q*3.14)*12);if(q>=1&&p<5)for(const[f,g]of[[-9,-26],[8,-26],[-9,-13],[8,-13]])R(c,x+27+f,y+g,2,2,PAL.W)}}]],
-]],
-['Settled',[
  ['farmhand-pack','farmhand packs up','',{H:62},['Sign to mill',(c,x,y,t)=>{BUILDINGS.farmhand.draw(c,x-8,y,t,{farmhand:1});R(c,x+18,y-18,2,18,PAL.a);R(c,x+11,y-32,17,17,C.bg);R(c,x+12,y-31,15,15,C.amber);const u=fr(t,2,.8);for(let i=0;i<3;i++)R(c,x+15-i,y-27-u+i,1+i*2,1,C.bg);R(c,x+15,y-25-u,1,6,C.bg);R(c,x+22,y-24,3,7,C.plum);for(let q=0;q<4;q++)for(let r=0;r<4;r++)R(c,x+23+Math.cos(t+q*1.57)*r,y-25+Math.sin(t+q*1.57)*r,1,1,C.plum)}]],
  ['claude-look','Looking into an issue','',{},['Reads, then gets it',(c,x,y,t)=>{const p=t%6,got=p>4.2,e=[0,1,2,2,1,0][fr(t,6,1.4)];shade(c,x-6,y,14);claude(c,x-6,y,got?{hop:p<4.5?3:0}:{eye:e,blink:p>2.7&&p<2.8});put(c,S.issue,x+13,y-2);if(got)mark(c,x-7,y-23);else R(c,x+9,y-9+Math.floor(p/1.4)*2,1+e*3,1,C.mint)}]],
- ['farmhand-build','I build farmhand','',{H:62},['Dust cloud, then done',(c,x,y,t)=>{const p=t%6,X=x-8,b=p>1&&p<3.6;if(p<2)half(c,X,y);else part(c,X,y,99,t,p>4.2);if(!b)hammer(c,x+20,y,t,0);if(p>.8&&p<4){const g=p<1.2?(p-.8)/.4:p>3.6?(4-p)/.4:1;for(let k=0;k<11;k++){const a=k*.57+Math.floor(t*7)*.9,r=(8+k%3*2)*g,q=X+4+Math.cos(a)*20*g,z=y-15+Math.sin(a*1.3)*13*g;for(let j=-r;j<r;j++){const w=Math.sqrt(r*r-j*j);R(c,q-w,z+j,w*2,1,k%2?'#d9c4d8':'#f0e2ee')}}if(b){const f=fr(t,2,.36);R(c,X+(f?-20:22),y-34,2,7,'#8a5638');R(c,X+(f?-22:20),y-37,6,4,C.ink)}}}]],
  ['me-walk','Walking','',{go:22},['Shuffle',(c,x,y,t)=>{shade(c,x,y,16);put(c,fr(t,2,.29)?S.josh1:S.josh2,x,y)}]],
  ['issue-close','An issue gets closed','',{bg:board},['Check gets stamped on',(c,x,y,t)=>{const p=t%3;paper(c,22,14,p>1.3);if(p>1.05&&p<1.3)big(c,S.check,24,19,p<1.13?3:p<1.21?2:1)},{bg:(c,t)=>board(c,t%3>1.3&&t%3<1.4?1:0)}]],
  ['brent-fail','Brent has trouble','',{H:56},['X marks puff out',(c,x,y,t)=>{BUILDINGS.brent.draw(c,x,y,t);for(let k=0;k<3;k++){const p=ph(t+k*.7,2.1);c.globalAlpha=Math.min(1,2-p*2);put(c,S.fail,x+Math.sin(p*5+k*2)*9,y-26-p*20)}c.globalAlpha=1}]],

@@ -56,7 +56,7 @@ P=[
   "\"Out, on my phone\" has the house dark here. It should stay lit, because your interactive sessions are running in it."]),
 (7,'Cast','10-cast.html',0,
  ["How each character looks and moves. Tap one if it looks right, or write what's off.",
-  "Nothing left to choose between. The first group changed from your last notes, so check those. The rest is settled.",
+  "Nothing left to choose between. Only \"I build farmhand\" changed since your last look. The rest is settled.",
   "Picks don't reach Claude by themselves. Use \"Copy my picks\" at the bottom and paste them in chat."],
  ["The painted farm and the story. They still have the old carriage and almanac's old tower until this page is settled."]),
 (8,'Story','09-farm.html',0,

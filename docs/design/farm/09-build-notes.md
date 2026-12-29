@@ -114,3 +114,6 @@ Picks pasted by Josh, with notes. Settled: Walking, An issue gets closed, Brent 
 - Desk: Josh spotted that the walking legs are too short for the desk. The desk is lower now and uses the walking body.
 - Leaving: starts fading once I'm out of the door. Issue: smaller pin, already in when it lands.
 - mill: a pull request goes up at the forge after it turns. Matches docs/mill-tick.md: gated-quick-fix opens one and a person merges it. mill still does nothing in the bug story, so this is for Today only.
+
+## Cast, round 3 feedback (2026-12-29)
+Josh: "much better", with one note, on I build farmhand: "probably needs to show me below the hammer? or at least the arm? ... should start swinging hammer a few times before full dust mode. also can put down the hammer when done". Round 4 does all three. Everything else is settled, so the repaint can start.
