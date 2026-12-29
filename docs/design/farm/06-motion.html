@@ -32,31 +32,31 @@ const flag=(x,y,k,z=1)=>`<g transform="translate(${x} ${y}) scale(${z})"><path d
 const G={
  wide:{W:300,H:170,z:9.5,yard:'M5 5H107V85H295V166H5Z',out:[52,140],lz:[5,5,102,82],hz:[193,5,102,75],flags:[[10,8,'L'],[198,8,'H'],[123,6,'O']],
   almanac:[11,26,34,44],mill:[60,20,40,18],farmhand:[54,44,46,22],board:[118,24,62,38],Brent:[238,20,50,34],skift:[202,59,40,20],home:[92,88,116,50],
-  roads:['M28 68V76H149','M77 64V76','M149 76V60'],sk:'M202 69H193Q184 69 178 50',ml:'M60 30H50V76',trail:'M149 90V74',
-  cart:'M28 74V76H149V69',helper:'M77 68V76H149V69',down:'M149 122V70',lot:'M149 122V76H106',see:'M28 24C70 1 220 1 262 22'},
+  roads:['M28 68V76H149','M77 64V76','M149 76V60'],sk:'M202 69H193Q184 69 178 50',br:'M263 54V69H240',ml:'M60 30H50V76',trail:'M149 90V74',
+  cart:'M28 74V76H149V69',helper:'M72 82L80 76H149V69',down:'M149 122V70',lot:'M149 122V76H106',see:'M28 24C70 1 220 1 262 22'},
  phone:{W:120,H:131,z:8,yard:'M3 4H44V84H117V128H3Z',out:[9.5,113],lz:[3,4,41,80],hz:[84,4,33,59],flags:[[16,3,'L',.8],[95,3,'H',.8],[57,10,'O',.8]],
   almanac:[6,17,28,18],mill:[6,39,28,13],farmhand:[6,56,28,15],board:[47,24,30,32],Brent:[87,18,27,24],skift:[87,46,27,13],home:[20,89,80,35],
-  roads:['M34 26H39V76H62','M34 63H39','M62 76V56'],sk:'M87 52H77',ml:'M34 45H39',trail:'M62 91V74',
-  cart:'M36 26H39V76H62V63',helper:'M36 63H39V76H62V63',down:'M62 114V64',lot:'M62 114V76H42',see:'M20 16C36 1 86 1 100 17'}};
+  roads:['M34 26H39V76H62','M34 63H39','M62 76V56'],sk:'M87 52H77',br:'M100 41V47',ml:'M34 45H39',trail:'M62 91V74',
+  cart:'M41 28V76H62V63',helper:'M20 83L39 76H62V63',down:'M62 114V64',lot:'M62 114V76H42',see:'M20 16C36 1 86 1 100 17'}};
 const paths={},at=(d,p)=>{let e=paths[d];if(!e){e=paths[d]=document.createElementNS('http://www.w3.org/2000/svg','path');e.setAttribute('d',d)}const q=e.getPointAtLength(e.getTotalLength()*cl(p));return[q.x,q.y]};
 const trip=(s,a,b,c,d)=>s<a||s>=d?null:s<b?ease(seg(s,a,b)):s<c?1:1-ease(seg(s,c,d));
 // Each beat: date, words, why, seconds of movement, what's on the farm s seconds in, and whether it's a big moment.
 const Q=['Nov 23','Nov 24','Nov 25','Nov 26','Nov 27','Nov 28','Nov 29','Nov 30','Dec 1','Dec 2','Dec 3','Dec 4','Dec 5'];
 const B=[
  {d:'Nov 10',c:"Seven calls fail at Brent, my bot. almanac goes and looks, and opens one issue at the forge. (That's GitHub, for me.)",y:"Noticing is plain code. It never calls a model, so it can run all the time.",m:7,
-  f:s=>({lit:1,n:2,x:Math.floor(seg(s,.3,2.2)*7),see:s>2.2&&s<3.4,cart:trip(s,3.2,5.2,5.6,6.9),load:s<5.4,b:s>5.4?'!':''})},
+  f:s=>({lit:1,n:2,x:Math.floor(seg(s,.3,2.2)*7),see:s>2.2&&s<3.4?seg(s,2.2,3.4):null,cart:trip(s,3.2,5.2,5.6,6.9),load:s<5.4,b:s>5.4?'!':''})},
  {d:'Nov 11',c:"I ask Claude Code to work through the open issues. It finds the cause of this one by itself: the bot was copying a field from a tool's output back into its input.",y:"Code can tell me that seven calls failed. Working out why takes some thinking, so that's where I use an agent.",m:5.5,
   f:s=>({lit:1,out:1,n:2,model:trip(s,.3,1.9,4,5.4),say:s>2.1&&s<4?'found it':'',b:'!'})},
  {d:'Nov 12',c:"Claude wrote the fix in a session I was running. It's waiting at the forge, so I merge it and close the issue.",y:"Claude can write the fix, but merged isn't the same as fixed. I want to see it working before I call it done. It's tedious, and I'd like to hand it off, but Claude needs better ways to check its own work first.",m:5.5,
   f:s=>({lit:1,n:3,josh:trip(s,.4,2.2,3.8,5.4),b:s>2.9?'✓F':'!f'})},
  {d:'Nov 21',c:"It's back. almanac files it again, right next to the closed one.",y:"Closing an issue never hides the next one.",m:6,big:1,
-  f:s=>({lit:1,n:5,x:Math.floor(seg(s,.3,1.2)*3),see:s>1.2&&s<2.2,cart:trip(s,2,4,4.4,5.8),load:s<4.2,b:s>4.2?'✓!':'✓'})},
+  f:s=>({lit:1,n:5,x:Math.floor(seg(s,.3,1.2)*3),see:s>1.2&&s<2.2?seg(s,1.2,2.2):null,cart:trip(s,2,4,4.4,5.8),load:s<4.2,b:s>4.2?'✓!':'✓'})},
  {d:'quiet',c:"Then it goes quiet. The issue sits there. So do a few things I'd started. farmhand is one of them, and it does nothing unless I'm there to approve it.",y:"I work in bursts. almanac still finds out what broke, but nothing works on it until I'm back.",m:7.5,big:1,
-  f:s=>({lit:s<.8,gone:s>=.8,n:5,b:'✓!',ask:s>1.2&&s%1.2<.75,date:Q[Math.floor(seg(s,1.2,7.2)*(Q.length-.01))]})},
+  f:s=>({lit:s<.8,gone:s>=.8,n:5,b:'✓!',ask:s>1.2?['confirm?','someone?','anyone?',''][Math.floor((s-1.2)%4.8/1.3)]:'',exit:seg(s,.8,3.2),date:Q[Math.floor(seg(s,1.2,7.2)*(Q.length-.01))]})},
  {d:'Dec 6',c:"I'm back, and I finish farmhand. Until now it did nothing unless I was there to approve its GitHub access. Now it has its own login, so it can work while I'm away.",y:"My bursts just happen. I want work to keep going in between, so there's something ready to approve when one hits. Or I can do small bits here and there. mill does this kind of work too, but it wasn't ready for my setup yet.",m:6.5,
   f:s=>({lit:s>.6,gone:s<=.6,n:5+Math.floor(seg(s,1,4)*3),b:'✓!',fh:seg(s,2.1,4.8),glow:1,build:s>.6?trip(s,.7,2.1,5.2,6.4)??0:null,hit:s>2.1&&s<4.3})},
  {d:'Dec 7',c:"I'm not around. farmhand picks up the issue from Nov 21. It looks like the same failure, but this time the cause is different, and harmless. Its answer: nothing to build.",y:"almanac didn't call farmhand. It left an issue at the forge, and farmhand found it there. Neither one knows about the other, so I can swap one out without rebuilding the other.",m:7.5,big:1,
-  f:s=>({lit:s<.5,gone:s>=.5,n:8,b:'✓!',fh:1,helper:trip(s,1.3,3.1,5.8,7.4),hi:s>2.6&&s<5.8,say:s>3.9&&s<5.8?'nothing to build':''})},
+  f:s=>({lit:s<.5,gone:s>=.5,n:8,b:'✓!',fh:1,exit:seg(s,.5,2.9),helper:trip(s,1.3,3.1,5.8,7.4),hi:s>2.6&&s<5.8,say:s>3.9&&s<5.8?'nothing to build':''})},
  {d:'Dec 9',c:"farmhand's answer: it's harmless. One call failed, and Brent got past it by itself. There's nothing to fix, so I close the issue.",y:"farmhand can say it's fine to close, but I'm still the one who closes it. Once I've watched it be right enough times, and checking has turned into a chore, I'll hand that off too.",m:5,
   f:s=>({lit:1,n:6,fh:1,done:s>.3,josh:trip(s,.4,2.2,3.4,4.9),b:s>2.8?'✓✓':'✓!'})},
  {d:'Today',c:"mill and skift are here now, and farmhand is packing to move in with mill. The notes and one of those half-built things are still on my desk.",y:"Those get done in my interactive sessions, when I'm around to steer.",m:3.5,
@@ -69,27 +69,28 @@ const waits=k=>k==B.length-1||mode==1||(mode==2&&B[k].big);
 const room=(a,n,g,z)=>R(...a,'#fff','stroke-dasharray="3 2"')+(g>0?`<g opacity="${g}">${R(...a,'#e2e2e2')}</g>`:'')+T(a[0]+a[2]/2,a[1]+a[3]/2+3,n,Math.min(z,(a[2]-3)/(n.length*.56)),g>=.5?'':'fill:#777');
 const lot=(a,p,glow,ph)=>{const[x,y,w,h]=a,wall=.32+.68*seg(p,0,.6),roof=seg(p,.6,.85),rh=ph?3.5:5;return R(x,y,w,h,'#fff','stroke-dasharray="3 2"')+R(x,y+h*(1-wall),w,h*wall,p>=1?(glow?'#ffe27a':'#e2e2e2'):'#bbb')+(roof>0?`<path d="M${x-2} ${y}L${x+w/2} ${y-rh*roof}L${x+w+2} ${y}Z" fill="#777" stroke="#222"/>`:'')+T(x+w/2,y+h/2+(p>0?3:1),'farmhand',ph?5.2:8.6)};
 const actor=(p,t,o={})=>{const[x,y]=p;return(t=='josh'?`<circle cx="${x}" cy="${y}" r="5" fill="#fff" stroke="#222" stroke-width="1.8"/>`:t=='cart'?R(x-5.5,y-5,11,7,'#bbb')+`<circle cx="${x-3}" cy="${y+3}" r="2"/><circle cx="${x+3}" cy="${y+3}" r="2"/>`:R(x-5,y-5,10,10,'#222','rx="2"'))+(o.sheet?R(x-3.5,y-14,7,9)+T(x,y-7,o.sheet,7,'font-weight:700'):'')+(o.flag?flag(x+5,y-14,'L',.7):'')};
+const pull=([x,y],k)=>`<path d="M${x-4} ${y+1}H${x+5}" stroke="#222"/>`+(k=='chair'?`<path d="M${x-14} ${y-9}V${y}H${x-4}" fill="none" stroke="#222" stroke-width="2.4"/>`+actor([x-8,y-5],'josh'):k=='phone'?R(x-14,y-14,10,15)+`<circle cx="${x-9}" cy="${y-6}" r="3" fill="#fff" stroke="#222" stroke-width="1.4"/>`:R(x-14,y-5,10,7,'#bbb')+`<circle cx="${x-9}" cy="${y-9}" r="3.4" fill="#fff" stroke="#222"/><path d="M${x-9} ${y-11}V${y-9}H${x-7.4}" fill="none" stroke="#222" stroke-width=".8"/>`)+`<circle cx="${x-12}" cy="${y+3}" r="1.8"/><circle cx="${x-6}" cy="${y+3}" r="1.8"/>`+actor([x+9,y],'model');
 function draw(){const ph=force?force=='phone':$('stage').clientWidth<560,g=ph?G.phone:G.wide,z=g.z,b=B[i],st=b.f(s),[hx,hy,hw,hh]=g.home;let o='';
  const zone=(a,n,c)=>`<rect x="${a[0]}" y="${a[1]}" width="${a[2]}" height="${a[3]}" rx="7" fill="${c}" stroke="#777" stroke-dasharray="2 3"/>`+(ph?'':T(a[0]+a[2]/2+6,a[1]+10,n,8,'font-weight:700'));
  o+=`<path d="${g.yard}" fill="#f2f2f2" stroke="#777" stroke-dasharray="2 3" stroke-linejoin="round"/>`+(ph?'':T(g.lz[0]+g.lz[2]/2+6,g.lz[1]+10,'my laptop',8,'font-weight:700'))+zone(g.hz,'my homelab','#e0e0e0');
  const rd=(d,p=1)=>p>0?`<path d="${d}" fill="none" stroke="#ccc" stroke-width="${ph?4:5}" opacity="${p}" stroke-linejoin="round"/>`:'';
- o+=g.roads.map((d,k)=>rd(d,k==1?st.fh||0:1)).join('')+rd(g.sk,st.sk||0)+rd(g.ml,st.ml||0);
+ o+=[...g.roads,g.sk,g.ml,g.br].map(d=>rd(d)).join('');
  o+=room(g.almanac,'almanac',1,z)+room(g.mill,'mill',st.ml||0,z)+lot(g.farmhand,st.fh||0,st.glow,ph)+R(...g.Brent,'#e2e2e2',st.x?'style="stroke-width:2.6"':'')+T(g.Brent[0]+g.Brent[2]/2,g.Brent[1]+(ph?9:12),'Brent',z)+room(g.skift,'skift',st.sk||0,z);
  if(st.pack){const f=g.farmhand;o+=[0,1].map(k=>R(f[0]+f[2]-4-k*6,f[1]+f[3]-3,5.5,5.5)).join('')}
  const[bx,by,bw,bh]=g.board;o+=R(bx,by,bw,bh)+T(bx+bw/2,by+9,ph?'forge':'the forge',z);
  const sh=[...st.b],wd=c=>/f/i.test(c)?(ph?15:19):11;let sx=bx+bw/2-sh.reduce((a,c)=>a+wd(c)+2,0)/2+1;sh.forEach(c=>{const w=wd(c),f=/f/i.test(c);o+=R(sx,by+bh-19,w,15,c=='!'?(st.hi?'#ffe27a':'#fff'):c=='f'?'#fff':'#ddd')+T(sx+w/2,by+bh-8,f?'fix':c,f?8:10,'font-weight:700');sx+=w+2});
  o+=g.flags.map(f=>flag(...f)).join('');
  if(st.x){const[x,y,w]=g.Brent,per=ph?4:7,sp=ph?5.6:6.2;for(let k=0;k<st.x;k++){const n=Math.min(per,7-Math.floor(k/per)*per);o+=T(x+w/2+(k%per-(n-1)/2)*sp,y+(ph?15.5:27)+Math.floor(k/per)*6.5,'✗',ph?6.5:9,'font-weight:700')}}
- if(st.see)o+=`<path d="${g.see}" fill="none" stroke="#222" stroke-width="1.4" stroke-dasharray="3 3" stroke-dashoffset="${-s*12}"/>`;
- o+=rd(g.trail);if(st.ask){const f=g.farmhand,x=f[0]+f[2]/2,y=f[1]+f[3]+3;o+=R(x-11,y,22,11,'#fff','rx="4"')+T(x,y+8.5,'ok?',8,'font-weight:700')}
+ if(st.see!=null)for(let k=0;k<6;k++){const p=1-(st.see*1.5-k*.09);if(p>0&&p<1){const[x,y]=at(g.see,p);o+=R(x-3,y-1,6,8,k%2?'#999':'#fff')}}
+ o+=rd(g.trail)+rd(`M${hx+hw} ${hy+hh-5}H${g.W}`);if(st.exit>0&&st.exit<1)o+=actor([hx+hw+(g.W+6-hx-hw)*st.exit,hy+hh-6],'josh');if(st.exit>=1)o+=ph?R(102,96,16,15,'#fff','rx="3"')+`<g transform="translate(110 103.500) scale(.8)">${actor([0,0],'josh')}</g>`:R(248,140,42,22,'#fff','rx="4"')+actor([259,151],'josh')+R(268,149,5,5,'#bbb')+T(281,154,'...',8);if(st.ask){const f=g.farmhand,x=f[0]+f[2]/2,y=f[1]+f[3]+3;o+=R(x-(ph?17:21),y,ph?34:42,11,'#fff','rx="4"')+T(x,y+8.5,st.ask,ph?6.5:8,'font-weight:700')}
  const home=st.gone?'#a2a2a2':'#fff',L=st.lit&&!st.gone;
  o+=R(hx,hy,hw,hh,home)+T(hx+hw/2,hy+10,'home',z,'font-weight:700')+R(hx+hw*.1,hy+hh*.52,hw*.42,hh*.32,'#6f6f6f')+[...Array(st.n).keys()].map(k=>R(hx+hw*.1+2+(k%4)*7,hy+hh*.52-6+(k>3?7:0),5,5)).join('')+[.75,.87].map((d,k)=>{const x=hx+hw*d,w=hw*.1;return!k&&st.done?R(x,hy+hh*.46,w,hh*.4)+T(x+w/2,hy+hh*.74,'✓',8,'font-weight:700'):R(x,hy+hh*.46,w,hh*.4,'#fff','stroke-dasharray="3 2"')+R(x,hy+hh*.68,w,hh*.18,'#bbb')}).join('');
  if(L&&st.out){const[x,y]=g.out;o+=actor([hx+hw*.64,hy+hh*.68],'model')+actor([x,y],'josh')+R(x+(ph?6:7),y-(ph?2.5:3.5),ph?2.4:4,ph?4.5:6.5,'#222')}else if(L&&st.josh==null&&!(st.build>0))o+=actor([hx+hw*.64,hy+hh*.68],'josh');
- if(st.cart!=null)o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':'',flag:1});
- if(st.model!=null)o+=actor(at(g.down,st.model),'model');
- if(st.josh!=null)o+=actor(at(g.down,st.josh),'josh',{sheet:st.fix?'+':''});
+ if(st.cart!=null)o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':''});else o+=actor(at(g.cart,0),'cart');
+ if(st.model!=null)o+=pull(at(g.down,st.model),'phone');
+ if(st.josh!=null)o+=b.d=='Nov 12'&&st.josh>0?pull(at(g.down,st.josh),'chair'):actor(at(g.down,st.josh),'josh');
  if(st.build>0){const[x,y]=at(g.lot,st.build);o+=actor([x,y],'josh');if(st.hit){const u=Math.sin(s*14)*2.5;o+=`<path d="M${x-3} ${y-4}L${x-7} ${y-10+u}" stroke="#222" stroke-width="1.6"/>`+R(x-11,y-13+u,7,4,'#222')}}
- if(st.helper!=null)o+=actor(at(g.helper,st.helper),'model',{flag:1});
+ if(st.helper!=null||st.fh>=1)o+=pull(at(g.helper,st.helper||0),'jar');
  if(st.say){const w=st.say.length*4.7+10,x=ph?62:149,y=ph?75:72;o+=R(ph?x-w/2:x+10,y,w,13,'#fff','rx="4"')+T(ph?x:x+10+w/2,y+9.5,st.say,8.5,'font-weight:700')}
  $('stage').innerHTML=`<svg viewBox="0 0 ${g.W} ${g.H}" role="img" aria-label="The farm, ${b.d}">${o}</svg>`;
  const put=(k,t)=>{if($(k).textContent!=t)$(k).textContent=t};put('date',!started?'One real bug':st.date||(b.d=='quiet'?'Nov 22':b.d));put('cap',started?b.c:'It starts on Nov 10. Press Start.');

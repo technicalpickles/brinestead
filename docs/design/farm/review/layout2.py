@@ -28,8 +28,8 @@ sw('const ST=',body+'\n'+fig+'''const at=(x,y,z,f)=>`<g transform="translate(${x
 const iss=(x,y,c)=>R(x,y,8,10)+(c=='!'?T(x+4,y+8,'!',8,'font-weight:700'):`<path d="M${x+2} ${y+5.5}L${x+3.6} ${y+7.4}L${x+6.2} ${y+3}" fill="none" stroke="#222" stroke-width="1.2"/>`);
 const WORDS='''+json.dumps(words,ensure_ascii=False).replace('<','\\u003c')+''';
 const ST=''')
-# Brent never goes to the forge
-sw("if(!off[n])o+=road(P[n],P.board,ph?3:5)","if(!off[n]&&n!='Brent')o+=road(P[n],P.board,ph?3:5)")
+# every place has a road from the first day, used or not (Josh, 2026-12-29). Brent's joins skift's, on the homelab side.
+sw("if(!off[n])o+=road(P[n],P.board,ph?3:5)","o+=n=='Brent'?`<path d=\"${P.lane}\" fill=\"none\" stroke=\"#cfcfcf\" stroke-width=\"${ph?3:5}\"/>`:road(P[n],P.board,ph?3:5)")
 sw("ph?'board':'issue board',ph?8.5:9.5)+T(P.board[0]+P.board[2]/2,P.board[1]+P.board[3]-6,st.b,11,'font-weight:700')","ph?'forge':'the forge',ph?8.5:9.5)+st.b.split(' ').map((c,i,a)=>iss(P.board[0]+P.board[2]/2-a.length*5+1+i*10,P.board[1]+P.board[3]-(ph?23:18),c)).join('')")
 # in the house: a desk with the notes on it and the half-built thing under it, then Josh
 sw("T(x+w/2,y+10,st.in?'home, lights on':'home, dark',Math.min(9.5,w/8.2)","T(x+w/2,y+(ph?7.5:10),st.in?'home, lights on':'home, dark',ph?7:9.5")
@@ -133,4 +133,10 @@ sw("<b>farmhand</b>Investigates reports while I'm away. It's Claude on a timer."
 sw("Claude would pick this one.","I picked this one.")
 sw("Asking for help: B, in a bubble","Not picked: B, in a bubble")
 sw("The six I started from.","The six I started from, before putting them together.")
+sw("const W1={...home,","const W1={...home,lane:'M267 40V60H236',");sw("const P1={...ph0,","const P1={...ph0,lane:'M91 31V42',")
+sw("One screen of the farm, at five moments from the storyboard.","One screen of the farm, at five moments from the storyboard. Every place has a road from the first day, even an empty lot or a place nobody visits.")
+# From Josh's comments on the Story page, 2026-12-29: a road for me to leave by, and a bubble for where I went
+sw("const[x,y,w,h]=P.home;o+=","const[x,y,w,h]=P.home;o+=`<path d=\"M${x+w} ${y+h-5}H${W}\" stroke=\"#cfcfcf\" stroke-width=\"${ph?4:5}\"/>`+(st.in?'':ph?R(76,127,28,16,'#fff','rx=\"3\"')+at(90,131,.2,josh):R(240,140,48,24,'#fff','rx=\"4\"')+at(264,146,.3,josh))+")
+sw("The river means another machine.","The river means another machine, and the bridge over it is there from the start.")
+sw("I'm away, so the house is dark. The bug came back","I'm away, so the house is dark. I left by the road on the right, and the bubble shows me somewhere else. The bug came back")
 (S/'05f-layout-round-2.html').write_text(h)

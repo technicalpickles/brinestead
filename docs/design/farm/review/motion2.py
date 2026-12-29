@@ -50,4 +50,28 @@ sw("down:'M62 114V64'","down:'M62 114V64',lot:'M62 114V76H42'")
 sw("helper:trip(s,1.3,3.1,5.8,7.4),say:s>3.6&&s<5.8?'build nothing':''","helper:trip(s,1.3,3.1,5.8,7.4),hi:s>2.6&&s<5.8,say:s>3.9&&s<5.8?'nothing to build':''")
 sw("lit:1,n:6,fh:1,josh:","lit:1,n:6,fh:1,done:s>.3,josh:")
 sw("lit:1,n:6,fh:1,b:'✓✓',sk:","lit:1,n:6,fh:1,done:1,b:'✓✓',sk:")
+# From Josh's comments on the Story page, 2026-12-29. Lengths are unchanged.
+# whoever Claude pulls is driving: me on my phone, or a jar with a clock. Jars wait outside when they're not out.
+sw("function draw(){","const pull=([x,y],k)=>`<path d=\"M${x-4} ${y+1}H${x+5}\" stroke=\"#222\"/>`+(k=='phone'?R(x-14,y-14,10,15)+`<circle cx=\"${x-9}\" cy=\"${y-6}\" r=\"3\" fill=\"#fff\" stroke=\"#222\" stroke-width=\"1.4\"/>`:R(x-14,y-5,10,7,'#bbb')+`<circle cx=\"${x-9}\" cy=\"${y-9}\" r=\"3.4\" fill=\"#fff\" stroke=\"#222\"/><path d=\"M${x-9} ${y-11}V${y-9}H${x-7.4}\" fill=\"none\" stroke=\"#222\" stroke-width=\".8\"/>`)+`<circle cx=\"${x-12}\" cy=\"${y+3}\" r=\"1.8\"/><circle cx=\"${x-6}\" cy=\"${y+3}\" r=\"1.8\"/>`+actor([x+9,y],'model');\nfunction draw(){")
+sw("o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':'',flag:1});","o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':''});else o+=actor(at(g.cart,0),'cart');")
+sw("o+=actor(at(g.down,st.model),'model');","o+=pull(at(g.down,st.model),'phone');")
+sw("if(st.helper!=null)o+=actor(at(g.helper,st.helper),'model',{flag:1});","if(st.helper!=null||st.fh>=1)o+=pull(at(g.helper,st.helper||0),'jar');")
+# almanac reads Brent's logs: pages fly back to it
+i=h.index(" if(st.see)o+=");j=h.index("\n",i)
+h=h[:i]+" if(st.see!=null)for(let k=0;k<6;k++){const p=1-(st.see*1.5-k*.09);if(p>0&&p<1){const[x,y]=at(g.see,p);o+=R(x-3,y-1,6,8,k%2?'#999':'#fff')}}"+h[j:]
+sw("see:s>2.2&&s<3.4","see:s>2.2&&s<3.4?seg(s,2.2,3.4):null");sw("see:s>1.2&&s<2.2","see:s>1.2&&s<2.2?seg(s,1.2,2.2):null")
+# the quiet: Claude asks, asks again, and gives up for a bit. I leave by the road, and turn up in a bubble
+sw("ask:s>1.2&&s%1.2<.75,date","ask:s>1.2?['confirm?','someone?','anyone?',''][Math.floor((s-1.2)%4.8/1.3)]:'',exit:seg(s,.8,3.2),date")
+sw("o+=R(x-11,y,22,11,'#fff','rx=\"4\"')+T(x,y+8.5,'ok?',8,'font-weight:700')","o+=R(x-(ph?17:21),y,ph?34:42,11,'#fff','rx=\"4\"')+T(x,y+8.5,st.ask,ph?6.5:8,'font-weight:700')")
+sw("n:8,b:'✓!',fh:1,","n:8,b:'✓!',fh:1,exit:seg(s,.5,2.9),")
+sw(" o+=rd(g.trail);"," o+=rd(g.trail)+rd(`M${hx+hw} ${hy+hh-5}H${g.W}`);if(st.exit>0&&st.exit<1)o+=actor([hx+hw+(g.W+6-hx-hw)*st.exit,hy+hh-6],'josh');if(st.exit>=1)o+=ph?R(102,96,16,15,'#fff','rx=\"3\"')+`<g transform=\"translate(110 103.500) scale(.8)\">${actor([0,0],'josh')}</g>`:R(248,140,42,22,'#fff','rx=\"4\"')+actor([259,151],'josh')+R(268,149,5,5,'#bbb')+T(281,154,'...',8);")
+# every place has a road from the first day, used or not. Brent's joins skift's.
+sw("g.roads.map((d,k)=>rd(d,k==1?st.fh||0:1)).join('')+rd(g.sk,st.sk||0)+rd(g.ml,st.ml||0)","[...g.roads,g.sk,g.ml,g.br].map(d=>rd(d)).join('')")
+sw("sk:'M202 69H193Q184 69 178 50',","sk:'M202 69H193Q184 69 178 50',br:'M263 54V69H240',");sw("sk:'M87 52H77',","sk:'M87 52H77',br:'M100 41V47',")
+# the jars wait clear of the buildings
+sw("helper:'M77 68V76H149V69'","helper:'M72 82L80 76H149V69'");sw("helper:'M36 63H39V76H62V63'","helper:'M20 83L39 76H62V63'")
+sw("cart:'M36 26H39V76H62V63'","cart:'M41 28V76H62V63'")
+# Nov 12: I ride over in my chair, and Claude pulls. On Dec 9 I walk.
+sw("k=='phone'?R(x-14","k=='chair'?`<path d=\"M${x-14} ${y-9}V${y}H${x-4}\" fill=\"none\" stroke=\"#222\" stroke-width=\"2.4\"/>`+actor([x-8,y-5],'josh'):k=='phone'?R(x-14")
+sw("o+=actor(at(g.down,st.josh),'josh',{sheet:st.fix?'+':''});","o+=b.d=='Nov 12'&&st.josh>0?pull(at(g.down,st.josh),'chair'):actor(at(g.down,st.josh),'josh');")
 (S/'06-motion.html').write_text(h)

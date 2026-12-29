@@ -134,3 +134,13 @@ Josh on page 6, after the moon: "it looks good otherwise". So the story moved ov
 - My calls, for Josh to check: Nov 11 Claude goes alone, with no jar and no chair, because Josh is driving from the phone. Nov 12 Josh rides the chair, since it came out of a session they ran. Dec 9 Josh walks. The jar and Claude no longer carry a yard flag.
 - Dec 6 is longer than on Motion (9.6 seconds, was 6.5) to fit the hammering. Today is 7.2 seconds (was 3.5) to fit mill's turn and its pull request.
 - `shoot-story.sh` takes stills: `<beat>:<seconds>`.
+
+## Josh's twelve comments on the Story (2026-12-29)
+Josh: "it is looking good. it is mostly animation bugs spotted", then "make sure we are trying the changes at the right level". So each one was changed on the earliest page that owns it, then carried forward.
+- Storyboard: driving from the phone means Claude pulls the phone, with Josh on it (`phone`). Claude asks "confirm? someone? anyone?" and gets sad. A bubble shows Josh somewhere else while away. almanac reads Brent's logs, drawn as pages flying back, in place of the yellow beam. That's true: it reads Brent's saved sessions.
+- Layout: a road out to the right. The bridge is there from the start; the painting had left it out until skift arrived. Every place has a road from the first day, used or not (Josh: "i'd expect to have roads to connect stuff in general, even if they aren't used"). That includes the empty lots, and Brent, who never goes to the forge.
+- Motion: almanac's jar waits on a pad, and farmhand's waits on its cart. Nothing comes out of a wall any more.
+- Cast: three kinds of gauge, an octocat on the forge, a new walk around the desk.
+- Painting: chimneys, antennas and almanac's path now touch what they belong to.
+- Story: people pass behind the house once they are above its doorstep, and carts leave from beside it.
+- "Doesn't cross the bridge" and "not attached" had no spot saved with them. These are Claude's best guesses.
