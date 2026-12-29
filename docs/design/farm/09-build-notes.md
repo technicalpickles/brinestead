@@ -104,3 +104,13 @@ Picks pasted by Josh: Walking: Shuffle. At my desk: Types. An issue goes up: Sla
 - almanac. Josh: "a collection of state of things in one place ... it's more like this is the building that writes and publishes it". The weather tower and telescope go. Three buildings to pick from. Once picked, check the words on the earlier pages for the tower or telescope.
 - farmhand packs up: boxes gone, and the arrow was wrong. mill is above farmhand in both layouts.
 - NOT done: anything outside the cast page and `house()`.
+
+## Cast, round 2 feedback (2026-12-29)
+Picks pasted by Josh, with notes. Settled: Walking, An issue gets closed, Brent has trouble, farmhand needs my ok, I build farmhand, Looking into an issue, farmhand packs up (Sign to mill). Round 3 redraws the rest:
+- **Who rides is who's driving.** Josh: "i am thinking it's dragging the picklejar, because the code (timer?) is what is driving it". Me in my desk chair when I'm driving, the jar with a clock on it when a timer is. The jar still means plain code everywhere. This replaces the carriage.
+- Plain code on its own: the jar with a propeller, higher off the ground, issue hanging under it.
+- almanac: dials and a paper strip, plus the open book sliding out on the right and going back in to be updated.
+- Phone: both ways of holding it. In front while walking, held out when stopped.
+- Desk: Josh spotted that the walking legs are too short for the desk. The desk is lower now and uses the walking body.
+- Leaving: starts fading once I'm out of the door. Issue: smaller pin, already in when it lands.
+- mill: a pull request goes up at the forge after it turns. Matches docs/mill-tick.md: gated-quick-fix opens one and a person merges it. mill still does nothing in the bug story, so this is for Today only.

@@ -9,32 +9,32 @@ h1{font:34px/1 VT323,monospace;color:#00e0a4;margin:0 0 6px}h2{font:30px/1 VT323
 #bar{position:sticky;top:0;z-index:2;display:flex;gap:6px;background:#14111f;padding:8px 0}button{font:20px/1.05 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;cursor:pointer}#bar button{flex:1;min-height:44px}#bar button[aria-pressed=true]{background:#00e0a4;border-color:#00e0a4;color:#14111f}
 .g{display:grid;grid-template-columns:1fr;gap:0 28px}.v{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.v.n2,.v.n4{grid-template-columns:repeat(2,minmax(0,1fr))}.one{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.one .v{grid-template-columns:1fr;margin-top:auto}.one section{display:flex;flex-direction:column}.v button{padding:0 0 6px;display:flex;flex-direction:column;font-size:18px}.v canvas{display:block;width:100%;image-rendering:pixelated;margin-bottom:5px}.v b{font-weight:400;padding:0 4px;margin:auto}.v small{display:block;font-size:15px;color:#ffcf4d}.v button[aria-pressed=true]{border-color:#00e0a4;background:#0f4b40;box-shadow:0 0 0 2px #00e0a4}
 input,textarea{display:block;width:100%;margin-top:6px;font:16px/1.4 system-ui,sans-serif;color:#dfe3e6;background:#1b1730;border:2px solid #2f2848;padding:7px 9px}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #ffcf4d}#copy{width:100%;min-height:54px;margin-top:8px;background:#00e0a4;border-color:#00e0a4;color:#14111f;font-size:24px}
-@media(min-width:1000px){.g{grid-template-columns:1fr 1fr}.one{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(min-width:1000px){.g{grid-template-columns:1fr 1fr}.one{grid-template-columns:repeat(4,minmax(0,1fr))}#all>.one:first-of-type{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style></head><body><main>
 <h1>The farm's cast</h1>
-<p>Round 2. Six things need a pick. Below those are the ones I changed from your comments, then the ones you already settled.</p>
+<p>Round 3. The first group changed from your notes. The rest is settled.</p>
 <div id="bar"><button data-s="1">Full speed</button><button data-s="0.3">Slow</button><button data-s="0">Pause</button></div>
 <div id="all"></div>
-<h2>Your picks</h2><p>For the single ones, tap it if it looks right, or write what is off.</p><p id="cnt"></p><textarea id="out" rows="6" readonly aria-label="Your picks as text"></textarea><button id="copy">Copy my picks</button>
+<h2>Your picks</h2><p>Tap it if it looks right, or write what is off.</p><p id="cnt"></p><textarea id="out" rows="6" readonly aria-label="Your picks as text"></textarea><button id="copy">Copy my picks</button>
 </main><script>
 {
 /*ART*/
 /*CAST*/
-const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),KEY='farm-cast-2';let save={};try{save=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),KEY='farm-cast-3';let save={};try{save=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
 const DAY={g:'#2b6a5e',a:'#3f8f77',b:'#235a52',p:'#cf79a3',q:'#e79cc0',r:'#9c5a86'},NITE={g:'#1f4a78',a:'#2f6796',b:'#183c66',p:'#5f3fa6',q:'#a43fc0',r:'#43307c'};
-function ground(c,o,t){const W=56,H=c.canvas.height,m=o.night?NITE:DAY,y=H-6,r=seeded(9);if(o.room){R(c,0,0,W,H,'#ffe3a0');R(c,0,0,W,3,'#8a5638');R(c,0,H-6,W,6,'#c98a5a');R(c,0,H-6,W,1,'#8a5638');return}
+function ground(c,o,t){const W=c.canvas.width,H=c.canvas.height,m=o.night?NITE:DAY,y=H-6,r=seeded(9);if(o.room){R(c,0,0,W,H,'#ffe3a0');R(c,0,0,W,3,'#8a5638');R(c,0,H-6,W,6,'#c98a5a');R(c,0,H-6,W,1,'#8a5638');return}
  R(c,0,0,W,H,m.g);const go=o.pos?o.pos(t):o.tick?Math.floor(t/o.tick)*o.tick*o.go:t*(o.go||0);for(let i=0;i<24;i++){const gx=((r()*64-go)%64+64)%64-4,gy=r()*(H-14);R(c,gx,gy,1,2,m.a);R(c,gx+2,gy+1,1,1,r()>.5?m.b:m.a)}
  if(o.go||o.pos){R(c,0,y-4,W,9,m.p);R(c,0,y-4,W,1,m.q);R(c,0,y+4,W,1,m.r);for(let i=0;i<6;i++)R(c,((i*12-go)%72+72)%72-6,y-2+(i*5)%6,3,1,m.r)}}
 const tiles=[];
 for(const[who,rows]of CAST){$('all').insertAdjacentHTML('beforeend',`<h2>${who}</h2><div class="${rows[0].length>5?'g':'one'}"></div>`);const g=$('all').lastElementChild;
  for(const[id,name,when,opt,...vs]of rows){const d=document.createElement('section');d.innerHTML=`<h3>${name}</h3><p>${when}</p><div class="v n${vs.length}" role="group" aria-label="${name}"></div><input type="text" placeholder="Anything to change?" aria-label="Note about ${name}">`;g.append(d);
   const cur=save[id]||(save[id]={}),box=d.querySelector('.v'),inp=d.querySelector('input');inp.value=cur.note||'';inp.oninput=()=>{cur.note=inp.value;keep()};
-  vs.forEach(([label,draw,more],k)=>{const o={...opt,...more},b=document.createElement('button'),c=document.createElement('canvas');c.width=56;c.height=o.H||44;b.append(c);b.insertAdjacentHTML('beforeend',`<b>${label}</b>`);box.append(b);b.setAttribute('aria-pressed',cur.pick===label);
+  vs.forEach(([label,draw,more],k)=>{const o={...opt,...more},b=document.createElement('button'),c=document.createElement('canvas');c.width=o.W||56;c.height=o.H||44;b.append(c);b.insertAdjacentHTML('beforeend',`<b>${label}</b>`);box.append(b);b.setAttribute('aria-pressed',cur.pick===label);
    b.onclick=()=>{cur.pick=cur.pick===label?undefined:label;[...box.children].forEach((e,n)=>e.setAttribute('aria-pressed',vs[n][0]===cur.pick));keep()};tiles.push({el:c,c:c.getContext('2d'),o,draw,seen:true})})}}
-function keep(){const L=[];let n=0;for(const[,rows]of CAST)for(const[id,name,,,...vs]of rows){const s=save[id]||{};if(s.pick&&vs.length>1)n++;if(s.pick||s.note)L.push(`${name}: ${s.pick||'none yet'}${s.note?` (${s.note})`:''}`)}$('out').value=L.length?'Farm cast picks:\n'+L.join('\n'):'';$('cnt').textContent=`${n} of ${CAST[0][1].length} picked. They stay in this browser until you copy them and paste them to Claude.`;try{localStorage.setItem(KEY,JSON.stringify(save))}catch{}}
+function keep(){const L=[];let n=0;for(const[,rows]of CAST)for(const[id,name]of rows){const s=save[id]||{};if(s.pick&&CAST[0][1].some(q=>q[0]===id))n++;if(s.pick||s.note)L.push(`${name}: ${s.pick||'none yet'}${s.note?` (${s.note})`:''}`)}$('out').value=L.length?'Farm cast picks:\n'+L.join('\n'):'';$('cnt').textContent=`${n} of ${CAST[0][1].length} changed ones tapped. Taps and notes stay in this browser until you copy them and paste them to Claude.`;try{localStorage.setItem(KEY,JSON.stringify(save))}catch{}}
 keep();
 $('copy').onclick=async()=>{const o=$('out'),e=$('copy');o.select();let ok=false;if(o.value){try{await navigator.clipboard.writeText(o.value);ok=true}catch{ok=document.execCommand('copy')}}e.textContent=!o.value?'Nothing picked yet':ok?'Copied':'Select the text above to copy';setTimeout(()=>e.textContent='Copy my picks',2500)};
-const paint=(T,t)=>{T.o.bg?T.o.bg(T.c,t):ground(T.c,T.o,t);T.draw(T.c,28,T.el.height-6,t)};
+const paint=(T,t)=>{T.o.bg?T.o.bg(T.c,t):ground(T.c,T.o,t);T.draw(T.c,T.el.width/2,T.el.height-6,t)};
 let speed=matchMedia('(prefers-reduced-motion:reduce)').matches?0:1,time=+(q.get('t')||0),last=0;
 const bar=[...document.querySelectorAll('#bar button')],setS=v=>{speed=v;bar.forEach(b=>b.setAttribute('aria-pressed',+b.dataset.s===v))};bar.forEach(b=>b.onclick=()=>setS(+b.dataset.s));setS(q.has('t')?0:speed);
 const io=new IntersectionObserver(es=>es.forEach(e=>{tiles.find(T=>T.el===e.target).seen=e.isIntersecting}),{rootMargin:'80px'});tiles.forEach(T=>{paint(T,time);io.observe(T.el)});
