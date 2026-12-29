@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Storyboard: the bug that came back</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;color:#222;background:#fff;margin:0 auto;padding:24px;max-width:1240px}
+h1{font-size:24px;margin:0 0 4px} h2{font-size:18px;margin:32px 0 2px} p{margin:0 0 12px;max-width:75ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:22px}
+figure{margin:0;padding:12px;background:#ece8f6;border-radius:8px} figure>b{display:block;font-size:17px;line-height:1.25;margin-bottom:8px} .key{display:flex;flex-wrap:wrap;margin-bottom:8px} .key svg{border:0;flex:0 1 368px;width:auto} .short{background:#ece8f6;border-radius:8px;padding:14px 16px;margin:12px 0 16px} .short h2{margin:0 0 6px} .short p{font-size:17px} .short ul{margin:0;padding-left:20px} figcaption b.draft{display:inline;background:#fff3b8;padding:0 5px;border-radius:3px;font-weight:600} svg{display:block;width:100%;height:auto;border:2px solid #222;background:#fff}
+figcaption{padding-top:6px} figcaption b{display:block}
+.why i{font-style:normal;font-weight:600} .new{color:#666}.new b{display:inline}
+.why,.new{display:block;margin-top:3px}
+text{font:13px system-ui,sans-serif;fill:#222} .s{font-size:11px} .b{font-weight:700}
+</style></head><body>
+<h1>Storyboard: the bug that came back</h1>
+<section class="short"><h2>The story in short</h2>
+<p>My bot starts failing, and something notices before I do. Claude finds the cause and I ship the fix. Nine days later it looks like the bug is back, right as I go quiet for two weeks, with three things half built.</p>
+<p>When I'm back, I finish one of them: a helper that can look into things while I'm away. It looks, and the new failure turns out to be harmless. It says there's nothing to build, and I close the issue.</p>
+<ul><li><b>Brent</b> is my bot, the one that fails.</li><li><b>almanac</b> notices and writes it down. It's plain code.</li><li><b>the forge</b> is GitHub, where the issue sits.</li><li><b>farmhand</b> is Claude on a timer. It looks into issues while I'm away.</li></ul></section>
+<p>Rough drawings on purpose. Look at who is where, what moves, and what you'd understand. Where things sit, colors and art come later.</p>
+<div class="key"><svg viewBox="0 0 368 74" id="key"></svg><svg viewBox="368 0 368 74" id="key2"></svg><svg viewBox="736 0 368 74" id="key3"></svg></div>
+<div id="out"></div>
+<script>
+const L=(x1,y1,x2,y2,d)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#222" stroke-width="2" ${d?'stroke-dasharray="5 4"':''}/>`;
+const R=(x,y,w,h,o={})=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${o.f||'#fff'}" stroke="#222" stroke-width="2" ${o.d?'stroke-dasharray="5 4"':''} rx="${o.r||0}"/>`;
+const T=(x,y,s,c='',a='middle')=>`<text x="${x}" y="${y}" text-anchor="${a}" class="${c}">${s}</text>`;
+const P=(d,x='')=>`<path d="${d}" fill="none" stroke="#222" stroke-width="2" ${x}/>`;
+const body=(x,y)=>L(x,y+9,x,y+34)+L(x,y+34,x-9,y+52)+L(x,y+34,x+9,y+52)+L(x-12,y+22,x+12,y+22);
+// y is the head's center; feet land at y+52
+const fill=(x,y,w,k,r=0)=>`<rect x="${x}" y="${y}" width="${w}" height="${k}" rx="${r}" fill="#222"/>`;
+// Josh: short hair, glasses, beard
+const josh=(x,y)=>body(x,y)+`<circle cx="${x}" cy="${y}" r="11" fill="#fff" stroke="#222" stroke-width="2"/><path d="M${x-10.5} ${y+3}A11 11 0 0 0 ${x+10.5} ${y+3}Q${x+5} ${y+6} ${x} ${y+5}Q${x-5} ${y+6} ${x-10.5} ${y+3}Z" fill="#222"/><path d="M${x-9} ${y-6.5}A11 11 0 0 1 ${x+9} ${y-6.5}Q${x} ${y-9} ${x-9} ${y-6.5}Z" fill="#222"/>`+`<rect x="${x-8}" y="${y-4}" width="6.5" height="5" fill="#fff" stroke="#222" stroke-width="1.4"/><rect x="${x+1.5}" y="${y-4}" width="6.5" height="5" fill="#fff" stroke="#222" stroke-width="1.4"/>`+`<path d="M${x-1.5} ${y-2}H${x+1.5}" stroke="#222" stroke-width="1.4"/>`;
+// Claude: wide body, stubby arms, four legs. Feet land at y+52, like everyone's.
+const model=(x,y)=>[-12,-6,4,10].map(d=>fill(x+d,y+43,3,9)).join('')+fill(x-23,y+29,46,7)+`<rect x="${x-17}" y="${y+20}" width="34" height="24" fill="#fff" stroke="#222" stroke-width="2"/>`+fill(x-9,y+26,3,7)+fill(x+6,y+26,3,7);
+// plain code: a pickle jar on two legs
+const cart=(x,y)=>fill(x-7,y+11,3,6)+fill(x+4,y+11,3,6)+`<rect x="${x-10}" y="${y-9}" width="20" height="21" rx="4" fill="#fff" stroke="#222" stroke-width="2"/>`+fill(x-11,y-13,22,5,1)+`<rect x="${x-5}" y="${y-5}" width="10" height="14" rx="5" fill="#bbb"/>`+fill(x-3,y-1,1.8,3)+fill(x+1.4,y-1,1.8,3);
+const house=(x,y,n,o={})=>R(x-34,y-40,68,40,o)+P(`M${x-40} ${y-40}L${x} ${y-66}L${x+40} ${y-40}Z`,o.d?'stroke-dasharray="5 4"':'')+T(x,y-16,n,'s');
+const sheet=(x,y,m='')=>R(x-10,y-13,20,26)+T(x,y+5,m,'b');
+const board=(x,y,inner='')=>R(x-48,y-86,96,58)+L(x-36,y-28,x-36,y)+L(x+36,y-28,x+36,y)+T(x,y-92,'the forge','s')+inner;
+const say=(x,y,w,s)=>R(x-w/2,y-14,w,s.length>1?38:24,{r:6})+s.map((t,i)=>T(x,y+3+i*15,t,'s')).join('');
+const arr=(x1,y1,x2,y2)=>{const a=Math.atan2(y2-y1,x2-x1),h=9,p=t=>`${x2-h*Math.cos(a+t)} ${y2-h*Math.sin(a+t)}`;return L(x1,y1,x2,y2,1)+P(`M${p(.5)}L${x2} ${y2}L${p(-.5)}`)};
+const boxes=(x,y)=>R(x,y-14,16,14)+R(x+17,y-14,16,14)+R(x+8,y-28,16,14);
+const sign=(x,y)=>L(x,y,x,y-20)+R(x-46,y-49,92,31)+T(x,y-37,'moving to mill','s')+T(x,y-24,'still open','s');
+const G=y=>L(0,y,360,y), date=s=>T(12,20,s,'b','start');
+const brent=(m)=>house(60,190,'Brent')+T(60,115,m,'b');
+const btn=(x,y,w,s)=>R(x-w/2,y-13,w,26,{r:13})+T(x,y+4,s,'s');
+const room=(a,b,y,dark)=>R(a,y-98,b-a,98,{f:dark?'#a9a9a9':'#fff'})+`<path d="M${a-7} ${y-98}L${(a+b)/2} ${y-120}L${b+7} ${y-98}Z" fill="${dark?'#a9a9a9':'#fff'}" stroke="#222" stroke-width="2"/>`;
+const tiny=(x,n,f)=>(n=='forge'?R(x-24,158,48,24,{f})+L(x-17,182,x-17,195)+L(x+17,182,x+17,195):R(x-22,167,44,28,{f})+`<path d="M${x-26} 167L${x} 150L${x+26} 167Z" fill="${f}" stroke="#222" stroke-width="2"/>`)+T(x,211,n,'s');
+const up=(s,dy)=>`<g transform="translate(0 ${-dy})">${s}</g>`;
+const words=(t,a,x='')=>R(10,132,340,90,{f:'#eee'})+T(22,150,t,'b','start')+a.map((l,i)=>T(22,167+i*14,l,'s','start')).join('')+x;
+const go=btn(290,204,104,'▶ Keep going');
+const point=(x,y)=>`<g transform="translate(${x-318} ${y-184})">${P('M318 184L318 202L323 197L327 206L331 204L327 195L334 195Z','style="fill:#222"')}</g>`;
+const mini=on=>G(195)+[['almanac',32],['mill',90],['farmhand',148],['forge',210],['Brent',270],['skift',328]].map(([n,x])=>tiny(x,n,on&&on!=n?'#ddd':'#fff')).join('')+R(172,187,8,8)+R(180,187,8,8)+R(176,179,8,8)+sign(148,150);
+const phone=(x,y)=>L(x+4,y+22,x+15,y+18)+R(x+13,y+8,8,13,{r:1})+[[25,6,30,3],[26,14,32,14],[25,22,30,25]].map(([a,b,c,d])=>L(x+a,y+b,x+c,y+d)).join('');
+const turn=btn(300,212,104,'Next turn ▶');
+
+const farm=house(62,195,'Brent')+house(150,195,'almanac')+G(195)+board(300,195)+cart(212,178);
+const big=(x,y,a,b)=>R(x-78,y,156,58,{r:12,f:'#222'})+`<text x="${x}" y="${y+25}" text-anchor="middle" style="fill:#fff;font-weight:700">${a}</text><text x="${x}" y="${y+44}" text-anchor="middle" class="s" style="fill:#fff">${b}</text>`;
+const help=R(268,10,82,26,{r:13})+T(309,27,'? Explain','s');
+const V=[38, 48, 50, 74, 77, 43, 31, 56, 19, 38, 22, 1, 8, 6, 3, 0, 0, 0, 0, 0, 0, 0, 0, 2, 5, 0, 0, 14, 12, 25, 25, 38];
+// commits a day, Nov 8 to Dec 9; bars up to `n` are filled in
+const bars=n=>V.map((v,i)=>i<n?`<rect x="${20+i*10}" y="${222-Math.max(1,v*.34)}" width="8" height="${Math.max(1,v*.34)}" fill="#222"/>`:'').join('');
+const desk=(x,y)=>R(x-35,y-50,70,8)+L(x-25,y-42,x-25,y)+L(x+25,y-42,x+25,y)+R(x-17,y-82,34,28);
+// friction: sticky notes that build up around the monitor of desk(x,y)
+const notes=(x,y,n)=>[[-24,-80],[16,-88],[-22,-66],[17,-74],[-8,-91],[15,-61],[4,-93],[-25,-93],[-10,-72],[3,-68]].slice(0,n).map(([a,b])=>R(x+a,y+b,9,9,{f:'#ddd'})).join('');
+// the thing Josh started: solid part is done, dashed part isn't
+const half=(x,y)=>R(x-14,y-30,28,30,{d:1})+R(x-14,y-13,28,13,{f:'#bbb'});
+const slim=(x,y,done)=>done?R(x-10,y-30,20,30)+T(x,y-11,'✓','b'):R(x-10,y-30,20,30,{d:1})+R(x-10,y-12,20,12,{f:'#bbb'});
+const two=(x,y,a)=>slim(x-12,y,a)+slim(x+12,y);
+const lot=(x,y)=>house(x,y,'',{d:1})+R(x-34,y-15,68,15,{f:'#bbb'})+T(x,y-22,'farmhand','s');
+const S=[
+["The opening","A welcome page that asks, then a way to pull the help back up at any point.",[
+ ["Welcome page",T(180,48,'Welcome to brinestead!','b')+T(180,72,'How my software factory works, through one real bug.','s')+big(95,100,'▶ Show me around',"I'm new to this")+big(265,100,'▶ Just the story','I know my way')+T(180,190,'you can change this any time','s'),
+  "Its own page. Nothing plays until you pick, and either button starts the story.","",""],
+ ["During the story",date('Nov 10')+brent('x x x x x x x')+G(190)+house(165,190,'almanac')+cart(226,175)+arr(246,170,262,170)+board(308,190)+help,
+  "An Explain button is always there, whichever way you started.","",""],
+ ["Ask about the moment",date('Nov 10 (paused)')+`<g transform="translate(-98 0)">${help}</g>`+up(brent('x x x x x x x')+G(190)+house(165,190,'almanac')+board(308,190),68)+words("What's happening",['almanac spotted 7 failed calls and is filing them.'],R(22,196,12,12)+T(28,206,'✓','s')+T(40,206,'keep explaining','s','start')+T(22,190,'Back to the welcome page','s','start')+go),
+  "<i>What's happening right now?</i> Press Explain. The answer takes the place of the words, so it never covers the farm. It changes with every beat.","",""],
+ ["Ask about a place",date('Nov 10 (paused)')+up(brent('x x x x x x x')+G(190)+R(118,124,94,72,{r:8,f:'#fff3b8'})+house(165,190,'almanac')+board(308,190),68)+words('almanac',['Watches things I care about and writes down','what needs attention.'],go)+point(176,108),
+  "<i>What is this thing?</i> Click it. It lights up, and the answer goes in the same spot. The answer is the same all story long.","",""]]],
+["Show me around: the intro","Only if you pick it. First what this all is, with no names. Then the places. Then the story.",[
+ ["What this is, part 1",G(200)+T(180,26,'I work in bursts. Meanwhile:','b')+house(52,200,'x x x')+T(62,58,"things break, and it's",'s')+T(62,73,"a while before I find",'s')+T(62,88,"out or fix it",'s')+slim(141,200)+slim(166,200)+slim(191,200)+T(166,68,'what I started','s')+T(166,83,"doesn't move",'s')+desk(265,200)+notes(265,200,8)+T(278,68,'little annoyances','s')+T(278,83,'pile up','s')+josh(325,148),
+  "The problem, before any names. The sticky notes are friction from using my own dotfiles and plugins.","",""],
+ ["What this is, part 2",T(180,30,'So I built a place that finds out, and starts on it.','b')+[['notice it',50],['write it down',137],['look into it',224],['I decide',311]].map(([t,x],i)=>R(x-40,90,80,40,{r:6})+T(x,114,t,'s')+(i<3?L(x+40,110,x+47,110):'')).join('')+T(180,52,'The rest still happens in my interactive sessions.','s')+cart(50,160)+sheet(137,162,'!')+model(224,154)+josh(311,160),
+  "The idea in four steps, and what it doesn't cover. Each step has its own kind of worker: code, the forge, Claude, me.","",""],
+ ["The places, one at a time",T(12,20,'Today','b','start')+T(348,20,'1 of 6','s','end')+up(mini('almanac'),90)+words('almanac',['Watches things I care about and writes down','what needs attention.'],btn(290,204,104,'Next ▶')),
+  "The farm as it is today, lighting up one place at a time: almanac, mill, farmhand, the forge, Brent, skift. farmhand's moving sign is out.","",""],
+ ["Rewind",T(180,36,'Now, one real bug.','b')+T(180,58,'Back to Nov 10','b')+btn(180,92,130,'▶ Start the story')+G(195)+house(46,195,'Brent')+house(134,195,'almanac')+lot(306,195)+T(306,120,'just started','s'),
+  "The date rolls back. farmhand goes back to being barely started, and mill's and skift's places turn into empty lots. That sets up the quiet part later.","",""]]],
+["The story: Nov 10 to Nov 21","",[
+ ["1. almanac notices",date('Nov 10')+brent('x x x x x x x')+G(190)+house(165,190,'almanac')+arr(128,125,98,120)+cart(226,175)+sheet(226,148,'!')+arr(246,170,262,170)+board(308,190),
+  "Seven calls fail at Brent's. almanac goes and looks, finds them, and sends one issue to the forge.","Noticing is plain code. It never calls a model, so it can run all the time.","Brent is my bot. almanac watches things I care about and writes down what needs attention."],
+ ["2. Claude finds the cause",date('Nov 11')+G(190)+room(8,136,190)+desk(48,190)+two(48,190)+notes(48,190,2)+model(110,138)+josh(166,138)+phone(166,138)+board(302,190,sheet(302,133,'!'))+model(227,138)+R(140,28,124,62,{r:8})+R(152,48,38,24)+T(171,64,'in','s')+R(213,48,38,24)+T(232,64,'out','s')+arr(192,60,210,60)+P('M232 46Q202 20 174 43')+P('M175 33L173 44L183 44')+L(222,90,226,156),
+  "I ask Claude Code to work through the open issues, and it finds the cause of this one by itself. I've wandered off with my phone, but the house stays lit, because my interactive sessions are still running in there.",`Code can tell me that seven calls failed. Working out why takes some thinking, so that's where I use an agent.`,"The bot was copying a field from a tool's output back into its input."],
+ ["3. I close it",date('Nov 12')+G(190)+room(6,92,190)+desk(48,190)+two(48,190)+notes(48,190,3)+josh(140,138)+arr(166,166,240,166)+board(300,190,sheet(274,133,'✓')+R(292,121,48,24)+T(316,137,'the fix','s')),
+  "Claude wrote the fix in a session I was running. It's waiting at the forge, so I walk over, merge it and close the issue. A few sticky notes of friction are building up on my desk.",`Claude can write the fix, but merged isn't the same as fixed. I want to see it working before I call it done. It's tedious, and I'd like to hand it off, but Claude needs better ways to check its own work first.`,""],
+ ["Meanwhile: three things I've started",date('Nov 12, in the background')+G(172)+room(8,208,172)+desk(108,172)+notes(108,172,3)+slim(48,172)+slim(168,172)+T(48,188,'closes its','s')+T(48,201,'own tasks','s')+T(168,188,'secret','s')+T(168,201,'redactor','s')+lot(290,172)+T(290,188,'works while','s')+T(290,201,"I'm away",'s'),
+  "Not a step, just what's sitting around while the bug gets fixed. All three are real. Click one and it says what it is, with a link to its pull request if it has one. In the other pictures, two are under my desk and farmhand is on its lot.","","<br>Closes its own tasks: when a check recovers, brinestead closes the task it filed.<br>Secret redactor: a Claude Code plugin that keeps passwords out of saved sessions.<br>farmhand: Claude on a timer. It looks into issues while I'm away, and only leaves comments."],
+ ["4. It's back",date('Nov 21')+brent('x x ... ?')+G(190)+house(165,190,'almanac')+cart(226,175)+sheet(226,148,'!')+arr(246,170,262,170)+board(308,190,sheet(286,133,'✓'))+turn,
+  "Same picture as Nov 10, but the old closed issue is still at the forge. The story stops here until you press Next turn.","Closing an issue never hides the next one.",""]]],
+["The wait: it's how I work","A good way to show how spurty my work tends to be. The house is where my interactive sessions run. Lit means I'm working in them, at the desk or from my phone. Dark means I'm away.",[
+ ["Quiet",date('Nov 22, 23, 24 ... Dec 5')+G(190)+room(22,118,190,1)+desk(70,190)+two(70,190)+notes(70,190,5)+T(70,86,'z z z','s')+board(290,190,sheet(272,133,'✓')+sheet(306,133,'!'))+lot(180,190)+T(180,112,'needs my ok','s')+turn,
+  "My house goes dark and the dates flip by. The bug came back on Nov 21, and it sits there. So do a few things I'd started. farmhand is one of them. It does nothing unless I'm there to approve its GitHub access, and I'm not. It stops here too.","I work in bursts, then it goes quiet. almanac still finds out what broke, but nothing works on it until I'm back.",""],
+ ["Burst again",date('Dec 6')+G(190)+room(8,100,190)+desk(54,190)+two(54,190)+notes(54,190,8)+josh(134,138)+L(146,160,154,146)+R(147,139,14,8,{f:'#222'})+house(212,190,'',{d:1})+R(178,150,68,40)+T(212,174,'farmhand','s')+T(212,98,'walls, roof,','s')+T(212,112,'light on','s')+board(306,190,sheet(288,133,'✓')+sheet(322,133,'!')),
+  "I'm back, and I finish farmhand while you watch: walls, roof, then the light comes on. Until now it did nothing unless I was there to approve its GitHub access. Now it has its own login, so it can work while I'm away. More use, more notes.",`My bursts just happen. I want work to keep going in between, so there's something ready to approve when one hits. Or I can do small bits here and there. mill does this kind of work too, but it wasn't ready for my setup yet.`,""]]],
+["The end of the story","",[
+ ["5. farmhand says: nothing to build",date('Dec 7')+house(66,190,'farmhand')+G(190)+board(300,190,sheet(276,133,'✓')+R(312,120,20,26,{f:'#fff3b8'})+T(322,138,'!','b'))+T(300,178,'from Nov 21','s')+model(222,138)+arr(158,172,198,172)+say(200,84,96,['nothing to','build here'])+T(12,212,"I'm away, so my house is dark",'s','start')+turn,
+  "farmhand picks up the issue from Nov 21, and that issue lights up while it looks. It looks like the same failure as the first one, but this time the cause is different, and harmless. Its answer: nothing to build. The third stop.",`almanac didn't call farmhand. It left an issue at the forge, and farmhand found it there. Neither one knows about the other, so I can swap one out without rebuilding the other.`,"farmhand is Claude on a timer. It looks into issues while I'm away, and only leaves comments."],
+ ["6. I close it",date('Dec 9')+G(190)+board(280,190,sheet(260,133,'✓')+sheet(300,133,'✓'))+josh(200,138)+L(212,160,238,146)+model(36,138)+room(97,183,190)+desk(140,190)+two(140,190,1)+notes(140,190,6)+T(140,208,'still here','s')+say(42,104,70,['I think it','can close']),
+  "farmhand's answer: it's harmless. One call failed, and Brent got past it by itself. There's nothing to fix, so I close the issue. Brinestead closing its own tasks is finished too. The secret redactor and the notes are still there. Those get done in my interactive sessions, when I'm around to steer.",`farmhand can say it's fine to close, but I'm still the one who closes it. Once I've watched it be right enough times, and checking has turned into a chore, I'll hand that off too.`,""],
+ ["Back to today",date('Today')+up(R(120,122,58,94,{r:8,f:'#fff3b8'})+mini(),90)+words('farmhand',["Claude on a timer. Looks into issues while I'm away,",'and only leaves comments.','Moving to mill. Still open today.'],go)+point(158,92),
+  "The story catches up to now. mill and skift have arrived, and farmhand's moving sign is out. The notes and one of those half-built things, the secret redactor, are still on my desk. Click any place and it explains itself.","",""]]],
+["After the story","I want you thinking about what you could do in your own setup, and whether you have ideas for mine.",[
+ ["1. Now picture yours",T(180,26,'What would yours look like?','b')+G(200)+[['notice it','What breaks','unnoticed?',47],['write it','Where would','it go?',136],['look into it',"What's worth","a model?",225],['decide','What stays','yours?',314]].map(([t,a,b,x])=>R(x-41,50,82,52,{r:6})+T(x,71,a,'s')+T(x,87,b,'s')+L(x,102,x,134)+R(x-32,160,64,40,{d:1})+P(`M${x-38} 160L${x} 134L${x+38} 160Z`,'stroke-dasharray="5 4"')+T(x,184,t,'s')).join(''),
+  "The farm empties into blank lots, with the same four steps as the intro. Each lot asks one question. Nothing to fill in, just think.","",""],
+ ["2. Got ideas for mine?",T(180,26,"Here's what I haven't figured out",'b')+G(200)+[['How do I tell which','projects are still in use?',95],['If I sit down mid-run,','should the worker stop?',265]].map(([a,b,x])=>R(x-78,44,156,46,{r:6})+T(x,63,a,'s')+T(x,79,b,'s')+L(x<180?60:300,90,x<180?60:300,134)).join('')+josh(180,148)+house(60,200,'almanac')+house(300,200,'mill')+btn(180,118,120,'Tell me your idea'),
+  "Back on my farm, a few signs with things that are still open. Both of these are real, from the open questions doc.","",""],
+ ["3. Then wander",date('Today')+mini()+btn(75,60,110,'↺ Watch again')+btn(200,60,110,'Look around'),
+  "The farm stays open. Click any place, or watch it again.","",""]]],
+["Not picked: beats I dropped","The first is now the wait. The second is folded into Nov 12.",[
+ ["Before: Josh stops",date('A quiet day')+G(200)+R(30,150,70,8)+L(40,158,40,200)+L(90,158,90,200)+R(48,118,34,28)+josh(255,148)+arr(275,165,335,165)+R(132,186,44,14)+R(136,172,36,14)+R(130,158,44,14)+R(137,144,34,14)+T(154,134,'going stale','s')+say(262,105,120,['back in a few days']),
+  "Josh leaves the computer. A pile of unfinished things stays put.","I work a day or two in a burst, then it's quiet for about three.","A software factory keeps work moving when you're not at the keyboard."],
+ ["Burst",date('Nov 12')+G(190)+desk(70,190)+josh(135,138)+L(123,160,100,148)+board(290,190,sheet(290,133,'✓'))+say(135,95,96,['fix, fix, fix'])+bars(5),
+  "Josh is at the desk. The first bug gets found and fixed in two days.","",""]]],
+["Not picked: the opening, first round","Same story after this. The question is what a visitor meets first.",[
+ ["1. Ask first",R(50,50,260,120,{r:8})+T(180,88,'Welcome to brinestead!','b')+btn(120,130,110,'Show me around')+btn(243,130,110,'I know my way'),
+  "Nothing moves until you answer.","","Good: everyone gets the right amount of help. Cost: a question before there's anything to care about."],
+ ["2. Ask while it's already moving",house(62,195,'Brent')+house(150,195,'almanac')+G(195)+board(300,195)+cart(212,178)+arr(232,178,254,178)+R(30,10,300,62,{r:8})+T(180,30,'Welcome to brinestead!','b')+btn(110,54,110,'Show me around')+btn(250,54,110,'I know my way'),
+  "The farm is running behind the question.","","Good: you see what it is before you choose. Cost: two things want your eye at once."],
+ ["3. Don't ask",house(62,195,'Brent')+house(150,195,'almanac')+G(195)+board(300,195)+cart(212,178)+arr(232,178,254,178)+R(236,12,112,26,{r:13})+T(292,29,'explain more: off','s'),
+  "It just plays. A switch sits in the corner.","","Good: friends get straight in. Cost: a newcomer may never spot the switch."]]],
+["Not picked: the opening, round two","Josh on take 3: playing by itself is disorienting if you aren't ready, and starting should be very prominent. So the farm is visible but still, and nothing moves until you press.",[
+ ["4. One big start",farm+R(80,22,200,52,{r:26,f:'#222'})+`<text x="180" y="54" text-anchor="middle" style="font-size:18px;fill:#fff;font-weight:700">▶ Start the story</text>`+R(84,84,12,12)+T(102,95,'explain more as we go','s','start'),
+  "One obvious thing to press. Extra explaining is a checkbox right under it.","","Good: nobody can miss how to begin. Cost: a newcomer has to notice the checkbox."],
+ ["5. Two big starts",farm+[[95,'▶ Show me around',"I'm new to this"],[265,'▶ Just the story','I know my way']].map(([x,a,b])=>R(x-78,20,156,58,{r:12,f:'#222'})+`<text x="${x}" y="45" text-anchor="middle" style="fill:#fff;font-weight:700">${a}</text><text x="${x}" y="64" text-anchor="middle" class="s" style="fill:#fff">${b}</text>`).join(''),
+  "Both buttons start it. Which one you press sets how much gets explained.","","Good: the welcome question and the start are one press. Cost: a choice, so slightly slower than one button."]]],
+["Not picked: the wait, first round","Nov 21 to Dec 7. It has to feel long without boring anyone.",[
+ ["1. The calendar flips",date('Nov 21 → Dec 7')+G(190)+board(270,190,sheet(270,133,'!'))+R(56,86,74,78)+R(50,80,74,78)+R(44,74,74,78)+L(44,94,118,94)+T(81,130,'Dec 2','b')+P('M118 76Q144 58 140 92')+T(81,180,'16 pages','s'),
+  "Pages fly past. Nothing else on the farm moves.","","Good: instantly clear, a few seconds long. Cost: it's over fast, so it may feel painless."],
+ ["2. The issue gathers dust",date('Day 11 of 16')+G(190)+board(180,190,sheet(180,133,'!')+P('M134 106Q150 110 154 126M134 116Q144 118 146 126M134 106L150 122')+P('M225 106Q210 110 206 126M225 116Q216 118 214 126M225 106L210 122'))+T(60,150,'z z z','s')+T(300,150,'nobody comes','s')+R(30,212,300,8)+R(30,212,206,8,{f:'#999'}),
+  "Close on the issue. A day counter ticks up and cobwebs grow.","","Good: you feel it, and it's a little funny. Cost: the rest of the farm is out of view."],
+ ["3. farmhand's place gets built",date('Dec 6')+G(190)+board(80,190,sheet(80,133,'!'))+house(270,190,'farmhand',{d:1})+L(222,190,222,96)+L(318,190,318,96)+L(222,140,234,140)+L(306,140,318,140)+josh(180,138)+T(270,88,'Nov 21: empty lot','s'),
+  "An empty lot sits there for 15 days. Then the plan goes up and farmhand moves in.","","Good: it shows <i>why</i> nobody came, with no caption. Cost: the most to draw, and it needs the lot noticed early."]]]
+];
+document.getElementById('key3').innerHTML=T(768,45,'x x','b')+T(784,45,'failed call','','start')+R(872,35,9,9,{f:'#ddd'})+T(888,45,'sticky note','','start')+slim(988,55)+T(1005,45,'half built','','start');
+document.getElementById('key2').innerHTML=document.getElementById('key').innerHTML=josh(30,18)+T(52,40,'me','','start')+model(130,18)+T(158,40,'Claude','','start')+cart(250,42)+T(276,46,'plain code','','start')+sheet(385,40,'!')+T(402,45,'open issue','','start')+sheet(505,40,'✓')+T(522,45,'closed issue','','start')+arr(630,40,665,40)+T(674,45,'moves','','start');
+document.getElementById('out').innerHTML=S.map(([h,p,ps])=>`<h2>${h}</h2><p>${p}</p><div class="grid">`+ps.map(([t,a,c,w,n])=>`<figure><b>${t}</b><svg viewBox="0 0 360 230">${a}</svg><figcaption>${c}${w?`<span class="why"><i>Why:</i> ${w}</span>`:''}${n?(n.startsWith('Good')?`<span style="display:block;margin-top:3px">${n}</span>`:`<span class="new"><b>${n.startsWith('The bot was')?"What's happening:":'What it is:'}</b> ${n}</span>`):''}</figcaption></figure>`).join('')+'</div>').join('');
+</script></body></html>

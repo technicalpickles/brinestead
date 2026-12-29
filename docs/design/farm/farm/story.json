@@ -1,0 +1,325 @@
+[
+ {
+  "id": "nov10",
+  "date": "Nov 10",
+  "what": "Seven calls fail at Brent, my bot. almanac notices and opens one issue at the forge. (That's GitHub, for me.)",
+  "why": "Noticing is plain code. It never calls a model, so it can run all the time.",
+  "me": "home",
+  "notes": 2,
+  "here": [],
+  "forge": [
+   "",
+   "!"
+  ],
+  "fails": {
+   "count": 7,
+   "start": 0.3,
+   "end": 2.2
+  },
+  "spots": [
+   2.2,
+   3.4
+  ],
+  "trip": {
+   "who": "code",
+   "from": "almanac",
+   "to": "door",
+   "carry": "issue",
+   "hold": "",
+   "back": "",
+   "says": "",
+   "flag": true,
+   "leave": 3.2,
+   "walk": 2,
+   "stay": 0.4,
+   "home": 1.3,
+   "act": 0.2
+  }
+ },
+ {
+  "id": "nov11",
+  "date": "Nov 11",
+  "what": "A model reads the issue and finds the cause: the bot was copying a field from a tool's output back into its input.",
+  "why": "Code can tell me that seven calls failed. Working out why takes some thinking, so that's where I use a model.",
+  "me": "home",
+  "notes": 2,
+  "here": [],
+  "forge": [
+   "!",
+   "!"
+  ],
+  "trip": {
+   "who": "model",
+   "from": "home",
+   "to": "road",
+   "carry": "",
+   "hold": "",
+   "back": "",
+   "says": "found it",
+   "flag": false,
+   "leave": 0.3,
+   "walk": 1.6,
+   "stay": 2.1,
+   "home": 1.4,
+   "act": 0.2
+  }
+ },
+ {
+  "id": "nov12",
+  "date": "Nov 12",
+  "what": "I take the fix to the forge and close the issue.",
+  "why": "Claude can write the fix, but merged isn't the same as fixed. I want to see it working before I call it done. It's tedious, and I'd like to hand it off, but Claude needs better ways to check its own work first.",
+  "me": "home",
+  "notes": 3,
+  "here": [],
+  "forge": [
+   "!",
+   "✓"
+  ],
+  "trip": {
+   "who": "me",
+   "from": "home",
+   "to": "door",
+   "carry": "pr",
+   "hold": "",
+   "back": "",
+   "says": "",
+   "flag": false,
+   "leave": 0.4,
+   "walk": 1.8,
+   "stay": 1.6,
+   "home": 1.6,
+   "act": 0.7
+  }
+ },
+ {
+  "id": "nov21",
+  "date": "Nov 21",
+  "what": "It's back. almanac files it again, right next to the closed one.",
+  "why": "Closing an issue never hides the next one.",
+  "stop": true,
+  "next": "it goes quiet",
+  "me": "home",
+  "notes": 5,
+  "here": [],
+  "forge": [
+   "✓",
+   "✓!"
+  ],
+  "fails": {
+   "count": 3,
+   "start": 0.3,
+   "end": 1.2
+  },
+  "spots": [
+   1.2,
+   2.2
+  ],
+  "trip": {
+   "who": "code",
+   "from": "almanac",
+   "to": "door",
+   "carry": "issue",
+   "hold": "",
+   "back": "",
+   "says": "",
+   "flag": true,
+   "leave": 2,
+   "walk": 2,
+   "stay": 0.4,
+   "home": 1.4,
+   "act": 0.2
+  }
+ },
+ {
+  "id": "quiet",
+  "date": "Nov 22",
+  "what": "Then it goes quiet. The issue sits there. So does the thing I left half built.",
+  "why": "I work in bursts. almanac still finds out what broke, but nothing works on it until I'm back.",
+  "stop": true,
+  "next": "I come back",
+  "me": "away",
+  "meBefore": "home",
+  "meAt": 0.8,
+  "length": 7.5,
+  "notes": 5,
+  "here": [],
+  "forge": [
+   "✓!",
+   "✓!"
+  ],
+  "flip": {
+   "dates": [
+    "Nov 23",
+    "Nov 24",
+    "Nov 25",
+    "Nov 26",
+    "Nov 27",
+    "Nov 28",
+    "Nov 29",
+    "Nov 30",
+    "Dec 1",
+    "Dec 2",
+    "Dec 3",
+    "Dec 4",
+    "Dec 5"
+   ],
+   "start": 1.2,
+   "end": 7.2
+  },
+  "trip": {
+   "who": "",
+   "from": "home",
+   "to": "door",
+   "carry": "",
+   "hold": "",
+   "back": "",
+   "says": "",
+   "flag": false,
+   "leave": 0.4,
+   "walk": 1.8,
+   "stay": 1.4,
+   "home": 1.6,
+   "act": 0.4
+  }
+ },
+ {
+  "id": "dec6",
+  "date": "Dec 6",
+  "what": "I'm back, and I build farmhand: something that can work while I'm not at the desk.",
+  "why": "My bursts just happen. I want work to keep going in between, so there's something ready to approve when one hits. Or I can do small bits here and there.",
+  "me": "home",
+  "meBefore": "away",
+  "meAt": 0.6,
+  "length": 4.5,
+  "notes": 5,
+  "moreNotes": {
+   "to": 8,
+   "start": 1,
+   "end": 4
+  },
+  "here": [],
+  "arrives": {
+   "farmhand": 2.5
+  },
+  "forge": [
+   "✓!",
+   "✓!"
+  ],
+  "trip": {
+   "who": "",
+   "from": "home",
+   "to": "door",
+   "carry": "",
+   "hold": "",
+   "back": "",
+   "says": "",
+   "flag": false,
+   "leave": 0.4,
+   "walk": 1.8,
+   "stay": 1.4,
+   "home": 1.6,
+   "act": 0.4
+  }
+ },
+ {
+  "id": "dec7",
+  "date": "Dec 7",
+  "what": "I'm not around. farmhand's helper goes and looks by itself. Different cause, harmless. Its answer: build nothing.",
+  "why": "almanac didn't call farmhand. It left an issue at the forge, and farmhand found it there. Neither one knows about the other, so I can swap one out without rebuilding the other.",
+  "stop": true,
+  "next": "I decide",
+  "me": "away",
+  "meBefore": "home",
+  "meAt": 0.5,
+  "notes": 8,
+  "here": [
+   "farmhand"
+  ],
+  "forge": [
+   "✓!",
+   "✓!"
+  ],
+  "trip": {
+   "who": "model",
+   "from": "farmhand",
+   "to": "road",
+   "carry": "",
+   "hold": "comment",
+   "back": "",
+   "says": "build nothing",
+   "flag": true,
+   "leave": 1.3,
+   "walk": 1.8,
+   "stay": 2.7,
+   "home": 1.6,
+   "act": 0.5
+  }
+ },
+ {
+  "id": "dec9",
+  "date": "Dec 9",
+  "what": "I read what it said, and I close the issue.",
+  "why": "farmhand can say it's fine to close, but I'm still the one who closes it. Once I've watched it be right enough times, and checking has turned into a chore, I'll hand that off too.",
+  "me": "home",
+  "notes": 6,
+  "here": [
+   "farmhand"
+  ],
+  "forge": [
+   "✓!",
+   "✓✓"
+  ],
+  "trip": {
+   "who": "me",
+   "from": "home",
+   "to": "door",
+   "carry": "",
+   "hold": "",
+   "back": "",
+   "says": "",
+   "flag": false,
+   "leave": 0.4,
+   "walk": 1.8,
+   "stay": 1.2,
+   "home": 1.5,
+   "act": 0.6
+  }
+ },
+ {
+  "id": "today",
+  "date": "Today",
+  "what": "mill and skift are here now, and farmhand is packing to move in with mill. The notes and the half-built thing are still on my desk.",
+  "why": "Those get done when I sit down.",
+  "me": "home",
+  "length": 3.5,
+  "notes": 6,
+  "here": [
+   "farmhand"
+  ],
+  "arrives": {
+   "skift": 0.9,
+   "mill": 1.7
+  },
+  "packs": 2.4,
+  "forge": [
+   "✓✓",
+   "✓✓"
+  ],
+  "trip": {
+   "who": "",
+   "from": "home",
+   "to": "door",
+   "carry": "",
+   "hold": "",
+   "back": "",
+   "says": "",
+   "flag": false,
+   "leave": 0.4,
+   "walk": 1.8,
+   "stay": 1.4,
+   "home": 1.6,
+   "act": 0.4
+  }
+ }
+]

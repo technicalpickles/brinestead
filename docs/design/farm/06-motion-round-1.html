@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Farm motion test</title>
+<meta name="claude:search" content="A grey-box motion test for a farm story about one bug. Press Start to watch nine moments play. It stops three times and waits for a big Next turn button. A rough animatic in black, white and grey.">
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0 auto;padding:16px;max-width:900px;font:16px/1.45 system-ui,sans-serif;color:#222;background:#fff;color-scheme:light}
+h1{font-size:22px;margin:0} p{margin:4px 0 10px} button{font:inherit;color:#222;background:#fff;border:1.5px solid #222;border-radius:6px;min-height:44px;padding:6px 14px;cursor:pointer}
+button:focus-visible{outline:3px solid #777;outline-offset:2px} button[aria-pressed=true],.go{background:#222;color:#fff}
+.r{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0} .r button{flex:1 1 90px} #modes button{flex:1 1 150px;text-align:left;line-height:1.25} #modes small{display:block;font-size:13px}
+#stage{border:1.5px solid #222} svg{display:block;width:100%;height:auto} svg text{font-family:system-ui,sans-serif;fill:#222}
+#words{border:1.5px solid #222;border-top:0;background:#eee;padding:12px 14px;min-height:154px} #words b{font-size:19px} #words p{margin:4px 0} #why{font-style:italic} #why.off{visibility:hidden}
+#dots{display:flex;gap:4px} #dots button{flex:1;min-height:44px;padding:0;border:0;background:none} #dots i{display:block;height:8px;background:#ddd;border-radius:4px;overflow:hidden} #dots i i{height:100%;background:#222;border-radius:0;width:0}
+.ctl{position:sticky;bottom:0;background:#fff;padding:8px 0;margin:0}@media(max-width:560px){body{padding:10px}#intro,#modes small{display:none}#modes button{flex:1 1 90px;font-size:14px;padding:6px 8px}h1{font-size:18px}.r{margin:6px 0}#words{min-height:150px;font-size:15px;padding:8px 12px}}
+.ctl{flex-wrap:nowrap}.ctl button{min-height:60px;flex:1 1 0}#go{flex-grow:2;line-height:1.2}#go b{font-size:20px}#go small{display:block;font-size:15px}
+.ready #go,.turn #go{background:#222;color:#fff}.turn #next{display:none}.turn #back{flex:0 0 74px}.turn #go{animation:turn 1.1s ease-in-out infinite}
+@keyframes turn{0%,100%{box-shadow:0 0 0 0 #222}50%{box-shadow:0 0 0 6px #999}}@media(prefers-reduced-motion:reduce){.turn #go{animation:none;box-shadow:0 0 0 5px #999}}
+</style></head><body>
+<h1>Farm motion test</h1>
+<p id="intro">It plays by itself and stops three times for you. Grey boxes only, so just judge the movement.</p>
+<div id="stage"></div>
+<div id="words"><b id="date"></b><p id="cap" aria-live="polite"></p><p id="why"></p></div>
+<div id="dots"></div>
+<div class="r ctl" id="ctl"><button id="back">Back</button><button id="go">Start</button><button id="next">Next</button></div>
+<script>
+{
+const $=i=>document.getElementById(i),cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),seg=(s,a,b)=>cl((s-a)/(b-a)),ease=x=>x*x*(3-2*x);
+const R=(x,y,w,h,c='#fff',o='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" stroke="#222" stroke-width="1.2" ${o}/>`;
+const T=(x,y,s,z=9,o='')=>`<text x="${x}" y="${y}" text-anchor="middle" style="font-size:${z}px;${o}">${s}</text>`;
+const icon=k=>k=='L'?R(3,1.5,7,5)+'<path d="M1.5 8H11.5" stroke="#222" stroke-width="1.6"/>':k=='H'?R(3.5,1.2,6,3.4)+R(3.5,5,6,3.4):'<g fill="none" stroke="#222"><circle cx="6.5" cy="4.8" r="3.6"/><ellipse cx="6.5" cy="4.8" rx="1.5" ry="3.6"/><path d="M3 4.8H10"/></g>';
+const flag=(x,y,k,z=1)=>`<g transform="translate(${x} ${y}) scale(${z})"><path d="M0 0V18" stroke="#222" stroke-width="1.6"/>${R(0,0,13,9.6)}${icon(k)}</g>`;
+const G={
+ wide:{W:300,H:170,z:9.5,lz:[5,5,102,82],hz:[193,5,102,78],flags:[[10,8,'L'],[198,8,'H'],[123,6,'O']],
+  almanac:[11,26,34,44],mill:[60,20,40,18],farmhand:[54,44,46,22],board:[118,24,62,38],Brent:[238,20,50,34],skift:[202,59,40,20],home:[92,88,116,50],
+  hill:'M2 166C46 158 72 108 150 106S254 158 298 166V170H2Z',roads:['M28 68V76H149','M77 64V76','M149 76V60'],sk:'M202 69H193Q184 69 178 50',ml:'M60 30H50V76',trail:'M206 132C238 126 206 100 176 90C160 85 149 84 149 76',
+  cart:'M28 74V76H149V69',helper:'M77 68V76H149V69',down:'M206 132C238 126 206 100 176 90C160 85 149 84 149 70',see:'M28 24C70 1 220 1 262 22'},
+ phone:{W:120,H:131,z:8,lz:[3,4,41,80],hz:[84,4,33,59],flags:[[16,3,'L',.8],[95,3,'H',.8],[57,10,'O',.8]],
+  almanac:[6,17,28,18],mill:[6,39,28,13],farmhand:[6,56,28,15],board:[47,24,30,32],Brent:[87,18,27,24],skift:[87,46,27,13],home:[20,89,80,35],
+  hill:'M2 127C18 124 24 104 60 102S104 124 118 127V131H2Z',roads:['M34 26H39V76H62','M34 63H39','M62 76V56'],sk:'M87 52H77',ml:'M34 45H39',trail:'M99 119C116 108 88 92 62 82V76',
+  cart:'M36 26H39V76H62V63',helper:'M36 63H39V76H62V63',down:'M99 119C116 108 88 92 62 82V64',see:'M20 16C36 1 86 1 100 17'}};
+const paths={},at=(d,p)=>{let e=paths[d];if(!e){e=paths[d]=document.createElementNS('http://www.w3.org/2000/svg','path');e.setAttribute('d',d)}const q=e.getPointAtLength(e.getTotalLength()*cl(p));return[q.x,q.y]};
+const trip=(s,a,b,c,d)=>s<a||s>=d?null:s<b?ease(seg(s,a,b)):s<c?1:1-ease(seg(s,c,d));
+// Each beat: date, words, why, seconds of movement, what's on the farm s seconds in, and whether it's a big moment.
+const Q=['Nov 23','Nov 24','Nov 25','Nov 26','Nov 27','Nov 28','Nov 29','Nov 30','Dec 1','Dec 2','Dec 3','Dec 4','Dec 5'];
+const B=[
+ {d:'Nov 10',c:"Seven calls fail at Brent, my bot. almanac notices and opens one issue at the forge. (That's GitHub, for me.)",y:"Noticing is plain code. It never calls a model, so it can run all the time.",m:7,
+  f:s=>({lit:1,n:2,x:Math.floor(seg(s,.3,2.2)*7),see:s>2.2&&s<3.4,cart:trip(s,3.2,5.2,5.6,6.9),load:s<5.4,b:s>5.4?'!':''})},
+ {d:'Nov 11',c:"A model reads the issue and finds the cause: the bot was copying a field from a tool's output back into its input.",y:"Code can tell me that seven calls failed. Working out why takes some thinking, so that's where I use a model.",m:5.5,
+  f:s=>({lit:1,n:2,model:trip(s,.3,1.9,4,5.4),say:s>2.1&&s<4?'found it':'',b:'!'})},
+ {d:'Nov 12',c:"I take the fix down and close the issue.",y:"Claude can write the fix, but merged isn't the same as fixed. I want to see it working before I call it done. It's tedious, and I'd like to hand it off, but Claude needs better ways to check its own work first.",m:5.5,
+  f:s=>({lit:1,n:3,josh:trip(s,.4,2.2,3.8,5.4),fix:s<2.9,b:s>2.9?'✓':'!'})},
+ {d:'Nov 21',c:"It's back. almanac files it again, right next to the closed one.",y:"Closing an issue never hides the next one.",m:6,big:1,
+  f:s=>({lit:1,n:5,x:Math.floor(seg(s,.3,1.2)*3),see:s>1.2&&s<2.2,cart:trip(s,2,4,4.4,5.8),load:s<4.2,b:s>4.2?'✓!':'✓'})},
+ {d:'quiet',c:"Then it goes quiet. The issue sits there. So does the thing I left half built.",y:"I work in bursts. almanac still finds out what broke, but nothing works on it until I'm back.",m:7.5,big:1,
+  f:s=>({lit:s<.8,gone:s>=.8,n:5,b:'✓!',date:Q[Math.floor(seg(s,1.2,7.2)*(Q.length-.01))]})},
+ {d:'Dec 6',c:"I'm back, and I build farmhand: something that can work while I'm not at the desk.",y:"My bursts just happen. I want work to keep going in between, so there's something ready to approve when one hits. Or I can do small bits here and there.",m:4.5,
+  f:s=>({lit:s>.6,gone:s<=.6,n:5+Math.floor(seg(s,1,4)*3),b:'✓!',fh:seg(s,1.4,3.6)})},
+ {d:'Dec 7',c:"I'm not around. farmhand's helper goes and looks by itself. Different cause, harmless. Its answer: build nothing.",y:"almanac didn't call farmhand. It left an issue at the forge, and farmhand found it there. Neither one knows about the other, so I can swap one out without rebuilding the other.",m:7.5,big:1,
+  f:s=>({lit:s<.5,gone:s>=.5,n:8,b:'✓!',fh:1,helper:trip(s,1.3,3.1,5.8,7.4),say:s>3.6&&s<5.8?'build nothing':''})},
+ {d:'Dec 9',c:"I read what it said, and I close the issue.",y:"farmhand can say it's fine to close, but I'm still the one who closes it. Once I've watched it be right enough times, and checking has turned into a chore, I'll hand that off too.",m:5,
+  f:s=>({lit:1,n:6,fh:1,josh:trip(s,.4,2.2,3.4,4.9),b:s>2.8?'✓✓':'✓!'})},
+ {d:'Today',c:"mill and skift are here now, and farmhand is packing to move in with mill. The notes and the half-built thing are still on my desk.",y:"Those get done when I sit down.",m:3.5,
+  f:s=>({lit:1,n:6,fh:1,b:'✓✓',sk:seg(s,.4,1.4),ml:seg(s,1.2,2.2),pack:s>2.4})}];
+const NEXT={3:'it goes quiet',4:'I come back',6:'I decide'};
+const read=b=>cl(Math.max((b.c+' '+b.y).split(' ').length/3.6-b.m*.45,b.y.split(' ').length/3.6),2.5,13);
+const q=new URLSearchParams(location.search);
+let mode=2,i=+(q.get('b')||0),s=+(q.get('s')||0),run=false,started=q.has('s'),last=0,force=q.get('g');
+const waits=k=>k==B.length-1||mode==1||(mode==2&&B[k].big);
+const room=(a,n,g,z)=>R(...a,'#fff','stroke-dasharray="3 2"')+(g>0?`<g opacity="${g}">${R(...a,'#e2e2e2')}</g>`:'')+T(a[0]+a[2]/2,a[1]+a[3]/2+3,n,Math.min(z,(a[2]-3)/(n.length*.56)),g>=.5?'':'fill:#777');
+const actor=(p,t,o={})=>{const[x,y]=p;return(t=='josh'?`<circle cx="${x}" cy="${y}" r="5" fill="#fff" stroke="#222" stroke-width="1.8"/>`:t=='cart'?R(x-5.5,y-5,11,7,'#bbb')+`<circle cx="${x-3}" cy="${y+3}" r="2"/><circle cx="${x+3}" cy="${y+3}" r="2"/>`:R(x-5,y-5,10,10,'#222','rx="2"'))+(o.sheet?R(x-3.5,y-14,7,9)+T(x,y-7,o.sheet,7,'font-weight:700'):'')+(o.flag?flag(x+5,y-14,'L',.7):'')};
+function draw(){const ph=force?force=='phone':$('stage').clientWidth<560,g=ph?G.phone:G.wide,z=g.z,b=B[i],st=b.f(s),[hx,hy,hw,hh]=g.home;let o='';
+ const zone=(a,n,c)=>`<rect x="${a[0]}" y="${a[1]}" width="${a[2]}" height="${a[3]}" rx="7" fill="${c}" stroke="#777" stroke-dasharray="2 3"/>`+(ph?'':T(a[0]+a[2]/2+6,a[1]+10,n,8,'font-weight:700'));
+ o+=zone(g.lz,'my laptop','#f2f2f2')+zone(g.hz,'my homelab','#e0e0e0');
+ const rd=(d,p=1)=>p>0?`<path d="${d}" fill="none" stroke="#ccc" stroke-width="${ph?4:5}" opacity="${p}" stroke-linejoin="round"/>`:'';
+ o+=g.roads.map((d,k)=>rd(d,k==1?st.fh||0:1)).join('')+rd(g.sk,st.sk||0)+rd(g.ml,st.ml||0);
+ o+=room(g.almanac,'almanac',1,z)+room(g.mill,'mill',st.ml||0,z)+room(g.farmhand,'farmhand',st.fh||0,z)+R(...g.Brent,'#e2e2e2',st.x?'style="stroke-width:2.6"':'')+T(g.Brent[0]+g.Brent[2]/2,g.Brent[1]+(ph?9:12),'Brent',z)+room(g.skift,'skift',st.sk||0,z);
+ if(st.pack){const f=g.farmhand;o+=[0,1].map(k=>R(f[0]+f[2]-4-k*6,f[1]+f[3]-3,5.5,5.5)).join('')}
+ const[bx,by,bw,bh]=g.board;o+=R(bx,by,bw,bh)+T(bx+bw/2,by+9,ph?'forge':'the forge',z);
+ const sh=[...st.b];sh.forEach((c,k)=>{const x=bx+bw/2-sh.length*6.5+k*13+1;o+=R(x,by+bh-19,11,15,c=='!'?'#fff':'#ddd')+T(x+5.5,by+bh-8,c,10,'font-weight:700')});
+ o+=g.flags.map(f=>flag(...f)).join('');
+ if(st.x){const[x,y,w]=g.Brent,per=ph?4:7,sp=ph?5.6:6.2;for(let k=0;k<st.x;k++){const n=Math.min(per,7-Math.floor(k/per)*per);o+=T(x+w/2+(k%per-(n-1)/2)*sp,y+(ph?15.5:27)+Math.floor(k/per)*6.5,'✗',ph?6.5:9,'font-weight:700')}}
+ if(st.see)o+=`<path d="${g.see}" fill="none" stroke="#222" stroke-width="1.4" stroke-dasharray="3 3" stroke-dashoffset="${s*12}"/>`;
+ o+=`<path d="${g.hill}" fill="#ececec" stroke="#222" stroke-width="1.2"/>`+rd(g.trail);
+ const home=st.gone?'#a2a2a2':'#fff',L=st.lit&&!st.gone;
+ o+=R(hx,hy,hw,hh,home)+T(hx+hw/2,hy+10,'home',z,'font-weight:700')+R(hx+hw*.1,hy+hh*.52,hw*.42,hh*.32,'#6f6f6f')+[...Array(st.n).keys()].map(k=>R(hx+hw*.1+2+(k%4)*7,hy+hh*.52-6+(k>3?7:0),5,5)).join('')+R(hx+hw*.78,hy+hh*.46,hw*.15,hh*.4,'#fff','stroke-dasharray="3 2"')+R(hx+hw*.78,hy+hh*.68,hw*.15,hh*.18,'#bbb');
+ if(L&&st.josh==null)o+=actor([hx+hw*.64,hy+hh*.68],'josh');
+ if(st.cart!=null)o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':'',flag:1});
+ if(st.model!=null)o+=actor(at(g.down,st.model),'model');
+ if(st.josh!=null)o+=actor(at(g.down,st.josh),'josh',{sheet:st.fix?'+':''});
+ if(st.helper!=null)o+=actor(at(g.helper,st.helper),'model',{flag:1});
+ if(st.say){const w=st.say.length*4.7+10,x=ph?62:149,y=ph?75:72;o+=R(ph?x-w/2:x+10,y,w,13,'#fff','rx="4"')+T(ph?x:x+10+w/2,y+9.5,st.say,8.5,'font-weight:700')}
+ $('stage').innerHTML=`<svg viewBox="0 0 ${g.W} ${g.H}" role="img" aria-label="The farm, ${b.d}">${o}</svg>`;
+ const put=(k,t)=>{if($(k).textContent!=t)$(k).textContent=t};put('date',!started?'One real bug':st.date||(b.d=='quiet'?'Nov 22':b.d));put('cap',started?b.c:'It starts on Nov 10. Press Start.');
+ put('why',started?'Why: '+b.y:'');$('why').className=s>=b.m?'':'off';
+ document.querySelectorAll('#dots i i').forEach((e,k)=>e.style.width=(k<i?100:k>i||!started?0:100*cl(s/(b.m+(waits(i)?0:read(b)))))+'%');
+ const done=s>=b.m,end=i==B.length-1&&done;
+ const turn=started&&!end&&done&&waits(i),lab=!started?'<b>Start</b>':turn?`<b>Next turn ▶</b><small>Next: ${NEXT[i]}</small>`:end?'<b>Watch again</b>':run?'Pause':'Play';
+ if($('go').dataset.l!=lab){$('go').dataset.l=lab;$('go').innerHTML=lab}
+ $('ctl').className='r ctl'+(turn?' turn':!started||end?' ready':'');$('next').disabled=i==B.length-1;$('back').disabled=!started}
+function tick(t){if(!run)return;const dt=Math.min(.1,(t-last)/1000);last=t;s+=dt;const b=B[i];
+ if(waits(i)){if(s>=b.m){s=b.m;run=false}}else if(s>=b.m+read(b)){i++;s=0}
+ draw();if(run)requestAnimationFrame(tick)}
+const play=()=>{started=true;if(!run){run=true;last=performance.now();requestAnimationFrame(tick)}};
+const jump=k=>{i=cl(k,0,B.length-1);s=0;play();draw()};
+$('go').onclick=()=>{const done=s>=B[i].m;if(run){run=false;draw()}else if(started&&i==B.length-1&&done)jump(0);else if(started&&waits(i)&&done)jump(i+1);else{play();draw()}};
+$('next').onclick=()=>jump(started?i+1:0);$('back').onclick=()=>jump(s>1.5?i:i-1);
+$('dots').innerHTML=B.map(b=>`<button aria-label="${b.d}"><i><i></i></i></button>`).join('');[...$('dots').children].forEach((e,k)=>e.onclick=()=>jump(k));
+const ro=new ResizeObserver(()=>draw());ro.observe($('stage'));draw();
+}
+</script></body></html>

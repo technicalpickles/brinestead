@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The farm's cast</title>
+<meta name="claude:search" content="Every character and motion on a pixel-art farm, looping side by side in three versions each: walking, typing, Claude's carriage, issues going up, buildings at work. Tap the ones you like, slow them down, and copy your picks as text.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#14111f;color:#dfe3e6;font:16px/1.45 system-ui,sans-serif;color-scheme:dark}main{max-width:1180px;margin:0 auto;padding:14px 12px 60px}
+h1{font:34px/1 VT323,monospace;color:#00e0a4;margin:0 0 6px}h2{font:30px/1 VT323,monospace;color:#ffcf4d;margin:34px 0 4px}h3{font:24px/1 VT323,monospace;margin:18px 0 0}p{margin:2px 0 8px;color:#c9b8ff;max-width:70ch}
+#bar{position:sticky;top:0;z-index:2;display:flex;gap:6px;background:#14111f;padding:8px 0}button{font:20px/1.05 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;cursor:pointer}#bar button{flex:1;min-height:44px}#bar button[aria-pressed=true]{background:#00e0a4;border-color:#00e0a4;color:#14111f}
+.g{display:grid;grid-template-columns:1fr;gap:0 28px}.v{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.v button{padding:0 0 6px;display:flex;flex-direction:column;font-size:18px}.v canvas{display:block;width:100%;image-rendering:pixelated;margin-bottom:5px}.v b{font-weight:400;padding:0 4px;margin:auto}.v small{display:block;font-size:15px;color:#ffcf4d}.v button[aria-pressed=true]{border-color:#00e0a4;background:#0f4b40;box-shadow:0 0 0 2px #00e0a4}
+input,textarea{display:block;width:100%;margin-top:6px;font:16px/1.4 system-ui,sans-serif;color:#dfe3e6;background:#1b1730;border:2px solid #2f2848;padding:7px 9px}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #ffcf4d}#copy{width:100%;min-height:54px;margin-top:8px;background:#00e0a4;border-color:#00e0a4;color:#14111f;font-size:24px}
+@media(min-width:1000px){.g{grid-template-columns:1fr 1fr}}
+</style></head><body><main>
+<h1>The farm's cast</h1>
+<p>Every character and motion, three ways. "Now" is what the story uses today. Tap the ones you like, and add a note if none of them is right.</p>
+<div id="bar"><button data-s="1">Full speed</button><button data-s="0.3">Slow</button><button data-s="0">Pause</button></div>
+<div id="all"></div>
+<h2>Your picks</h2><p id="cnt"></p><textarea id="out" rows="6" readonly aria-label="Your picks as text"></textarea><button id="copy">Copy my picks</button>
+</main><script>
+{
+
+
+const C = { bg:"#14111f", dark:"#1b1730", edge:"#2f2848", ink:"#dfe3e6", muted:"#8a7fb0", mint:"#00e0a4", amber:"#ffcf4d", mag:"#ff5cc8",
+  pickle:"#5fd35f", pickleD:"#1f8a4a", lid:"#ff7a30", clay:"#e8845a", clayD:"#b85a3a", plum:"#4a3a78", plumD:"#352a5c", plumL:"#6f5aa8", glass:"#9fe8e0" };
+const PAL = { K:"#1a1424", k:"#33283f", S:"#f6dccf", s:"#d9ae9f", G:"#3a3148", P:"#a06bff", W:"#ffffff", B:"#241a26", m:"#d9807a",
+  H:"#d568a4", h:"#a5467c", J:"#3d5a96", j:"#2b4070", N:"#e8e4f0", O:C.clay, o:C.clayD, X:"#14111f",
+  L:C.lid, l:"#b84a14", T:C.glass, t:"#4fa8b0", E:C.pickle, e:C.pickleD, A:C.amber, a:"#b8862a", M:C.mint, R:"#ff5a6a", r:"#a82a44", V:C.ink, v:C.muted };
+
+const R = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+function sprite(rows, pal = PAL) {
+  const cv = document.createElement("canvas"); cv.width = Math.max(...rows.map(r => r.length)); cv.height = rows.length;
+  const c = cv.getContext("2d");
+  rows.forEach((r, y) => [...r].forEach((ch, x) => { if (pal[ch]) R(c, x, y, 1, 1, pal[ch]); }));
+  return cv;
+}
+// Draw with the sprite's bottom center at x,y.
+function put(c, s, x, y, flip) {
+  c.save(); c.translate(Math.round(x), Math.round(y)); if (flip) c.scale(-1, 1);
+  c.drawImage(s, -Math.floor(s.width / 2), -s.height); c.restore();
+}
+
+const JOSH = [
+"....KKKKKKKK....",
+"...KKKKKKKKKK...",
+"..KKKSSSSSKKKK..",
+"..KKSSSSSSSSKK..",
+"..KSSSSSSSSSSK..",
+"..GGGGGSGGGGGG..",
+"..SGWKGSGWKGSS..",
+"..SGPWGSGPWGSS..",
+"..SSGGSsSGGSSS..",
+"..SSSBBBBBBSSS..",
+"..BBBBmmmmBBBB..",
+"...BBBBBBBBBB...",
+"....BBBBBBBB....",
+"..HHhhBBBBhhHH..",
+".HHHHhWhhWhHHHH.",
+".HHHHHWHHWHHHHH.",
+".HhHHHWHHWHHHhH.",
+".HhHHHHHHHHHHhH.",
+".SShHhhhhhhHhSS.",
+"...HHHHHHHHHH..."];
+const S = {
+  josh0: sprite([...JOSH, "...JJJJjJJJJ....", "...JJJJ.JJJJ....", "...JJJJ.JJJJ....", "...NNNN.NNNN...."]),
+  josh1: sprite([...JOSH, "...JJJJjJJJJ....", "...jjjj.JJJJJ...", "...NNNN..JJJJ...", ".........NNNN..."]),
+  josh2: sprite([...JOSH, "...JJJJjJJJJ....", "..JJJJJ.jjjj....", "..JJJJ..NNNN....", "..NNNN.........."]),
+  joshSit: sprite(JOSH),
+  claude0: sprite(["..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","..OOXOOOOOOXOO..","OOOOXOOOOOOXOOOO","OOOOOOOOOOOOOOOO","..OOOOOOOOOOOO..","..oooooooooooo..","...O.O....O.O...","...O.O....O.O..."]),
+  claude1: sprite(["..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","..OOXOOOOOOXOO..","OOOOXOOOOOOXOOOO","OOOOOOOOOOOOOOOO","..OOOOOOOOOOOO..","..oooooooooooo..","..O.O......O.O..","..O...O..O...O.."]),
+  carriage: sprite([
+"....AAAAAAAAAAAAAA....",
+"..PPPPPPPPPPPPPPPPPP..",
+".PPWWPPWWPPWWPPWWPPPP.",
+".aaaaaaaaaaaaaaaaaaaa.",
+"..a..............a....",
+"..a..............a....",
+"..a..............a....",
+"..a..............a....",
+"..hHHHHHHHHHHHHHHh....",
+"..hHHHAHHHHHHAHHHh....",
+"..hHHHHHHHHHHHHHHhaaaa",
+"...hhhhhhhhhhhhhh.....",
+"...aAAa......aAAa.....",
+"..aA..Aa....aA..Aa....",
+"..A.aa.A....A.aa.A....",
+"..aA..Aa....aA..Aa....",
+"...aAAa......aAAa....."]),
+  jar: sprite([
+"..LLLLLLLLLL..",
+"..llllllllll..",
+"...TTTTTTTT...",
+"..TWTTEEETTT..",
+"..TWTEEEEETt..",
+"..TTEEXEEXEt..",
+"..TTEEXEEXEt..",
+"..TTEEEEEEEt..",
+"..TTEeEEEeEt..",
+"..TTEEeeeEEt..",
+"..TTTEEEEETt..",
+"...tttttttt...",
+"..kkkkkkkkkk..",
+".kVk......kVk.",
+"..k........k.."]),
+  fail: sprite([".aaaaaaaa.","aAAAAAAAAa","aARAAAARAa","aAARAARAAa","aAAARRAAAa","aAAARRAAAa","aAARAARAAa","aARAAAARAa",".aaaaaaaa."]),
+  issue: sprite([".XXXXXXXX.","XWWWWWWWWX","XWrrrrrWWX","XWWWWWWWWX","XWvvvvvvWX","XWWWWWWWWX","XWvvvvWRWX","XWWWWWWWWX",".XXXXXXXX."]),
+  comment: sprite([".XXXXXXXXX.","XOOOOOOOOOX","XOWWWWWWWOX","XOOOOOOOOOX","XOWWWWWOOOX","XOOOOOOOOOX",".XXXOOXXXX.","...XOX.....","....X......"]),
+  pr: sprite([".XXXXXXXX.","XWeeWWeeWX","XWeeWWeeWX","XWeWWWWeWX","XWeWWWeWWX","XWeWWeWWWX","XWeeeWWWWX","XWeWWWWWWX","XeeeWWWWWX",".XXXXXXXX."]),
+  check: sprite([".XXXXXXXXX.","XMMMMMMMMMX","XMMMMMMMWMX","XMMMMMMWMMX","XMWMMMWMMMX","XMMWMWMMMMX","XMMMWMMMMMX","XMMMMMMMMMX",".XXXXXXXXX."]),
+  // me, bigger: same palette and flat shading as JOSH
+  portrait: sprite(["........KKKKKKKKKKKK........",
+"......KKKKKKKKKKKKKKKK......",
+".....KKKKKKKKKKKKKKKKKK.....",
+"....KKKKKSSSSSSSSSSKKKKK....",
+"....KKKSSSSSSSSSSSSSSKKK....",
+"....KKSSSSSSSSSSSSSSSSKK....",
+"....KSSSSSSSSSSSSSSSSSSK....",
+"....KSKKKKKSSSSSSKKKKKSK....",
+"....KGGGGGGGSSSSGGGGGGGK....",
+"...SSGSWKKSGGGGGGSKKWSGSS...",
+"...SSGSWKKSGSSSSGSKKWSGSS...",
+"...SsGSSSSSGSssSGSSSPSGsS...",
+"....SGGGGGGGSssSGGGGGGGS....",
+"....SSSSSSSSssssSSSSSSSS....",
+"....SSSSBBBBBBBBBBBBSSSS....",
+"....BSSBBBBBBBBBBBBBBSSB....",
+"....BBBBBmmmmmmmmmmBBBBB....",
+"....BBBBBBmmmmmmmmBBBBBB....",
+".....BBBBBBBBBBBBBBBBBB.....",
+"......BBBBBBBBBBBBBBBB......",
+".......BBBBBBBBBBBBBB.......",
+"....hHHhSBBBBBBBBBBShHHh....",
+"..HHHHHhhSSSSSSSSSShhHHHHH..",
+".HHHHHHHhhhSSSSSShhhHHHHHHH.",
+"HHHHHHHHHhWhhhhhhWhHHHHHHHHH",
+"HHHHHHHHHHWHHHHHHWHHHHHHHHHH",
+"HHhHHHHHHHWHHHHHHWHHHHHHHhHH",
+"HHhHHHHHHHWHHHHHHWHHHHHHHhHH",
+"HHhHHHHHHHHHHHHHHHHHHHHHHhHH",
+"HHhHHHHHHHHHHHHHHHHHHHHHHhHH"]),
+};
+
+function gable(c, cx, top, w, h, col, hi) {
+  for (let i = 0; i < h; i++) { const ww = Math.round(w * (i + 1) / h / 2) * 2; R(c, cx - ww / 2 - 1, top + i, ww + 2, 1, C.bg); R(c, cx - ww / 2, top + i, ww, 1, i % 4 === 3 ? hi : col); }
+  R(c, cx - w / 2 - 1, top + h, w + 2, 2, C.bg);
+}
+const windowLit = (c, x, y) => { R(c, x - 1, y - 1, 8, 8, C.bg); R(c, x, y, 6, 6, C.amber); R(c, x, y, 6, 2, "#ffe9a6"); R(c, x + 3, y, 1, 6, C.bg); R(c, x, y + 3, 6, 1, C.bg); };
+const door = (c, x, y, col = C.lid) => { R(c, x - 5, y - 13, 10, 13, C.bg); R(c, x - 4, y - 12, 8, 12, col); R(c, x + 1, y - 6, 1, 2, C.amber); };
+function wall(c, x, y, w, h, col, shade) { R(c, x - 1, y - 1, w + 2, h + 1, C.bg); R(c, x, y, w, h, col); R(c, x + w - 4, y, 4, h, shade); for (let i = 5; i < h; i += 5) R(c, x, y + i, w, 1, shade); }
+
+// Each building stands with its bottom center at x,y. h is its height, for labels.
+const BUILDINGS = {
+  almanac: { h: 58, draw(c, x, y, t) { // a weather tower that never stops looking
+    R(c, x - 15, y - 34, 30, 34, C.bg); R(c, x - 14, y - 33, 28, 33, "#2f7a72"); R(c, x + 9, y - 33, 5, 33, "#215a58");
+    for (let i = 0; i < 3; i++) R(c, x - 14, y - 27 + i * 9, 28, 1, "#215a58");
+    for (let i = 0; i < 12; i++) { const w = Math.round(Math.sqrt(144 - (11 - i) ** 2)); R(c, x - w - 1, y - 46 + i, w * 2 + 2, 1, C.bg); R(c, x - w, y - 46 + i, w * 2, 1, i < 4 ? "#a7ffe6" : C.mint); }
+    R(c, x - 3, y - 46, 5, 12, C.bg); // the slit, with a telescope that sweeps
+    const d = Math.round(Math.sin(t * .8) * 2); for (let i = 0; i < 9; i++) R(c, x + 2 + i, y - 41 - i + d, 4, 3, i > 6 ? C.amber : C.ink);
+    windowLit(c, x - 11, y - 27); windowLit(c, x + 1, y - 27); door(c, x, y, C.lid); } },
+  farmhand: { h: 44, draw(c, x, y, t, st) { // a bunkhouse, once it exists
+    if (!st.farmhand) { R(c, x - 18, y - 2, 36, 2, C.bg); for (const p of [-17, -6, 5, 16]) R(c, x + p, y - 22, 2, 22, PAL.a);
+      R(c, x - 18, y - 22, 36, 2, PAL.a); R(c, x - 14, y - 9, 28, 3, C.amber); for (let i = 0; i < 28; i += 6) R(c, x - 14 + i, y - 9, 3, 3, C.bg); return; }
+    R(c, x + 12, y - 44, 5, 14, C.plumD);
+    wall(c, x - 18, y - 22, 36, 22, "#a8506f", "#7d3553"); gable(c, x, y - 40, 42, 17, C.clay, C.clayD);
+    door(c, x + 7, y, C.plum); windowLit(c, x - 12, y - 15);
+    for (let i = 0; i < 3; i++) { const p = (t * 5 + i * 5) % 15; R(c, x + 13 + Math.sin(p) * 1.5, y - 46 - p, 3, 3, `rgba(223,227,230,${.5 - p / 32})`); } } },
+  mill: { h: 62, draw(c, x, y, t) { // a windmill
+    for (let i = 0; i < 40; i++) { const w = 9 + Math.round(i * 6 / 40); R(c, x - w - 1, y - 40 + i, w * 2 + 2, 1, C.bg); R(c, x - w, y - 40 + i, w * 2, 1, i % 6 === 5 ? "#8f86b8" : "#b8b0d8"); R(c, x + w - 4, y - 40 + i, 4, 1, "#8f86b8"); }
+    gable(c, x, y - 51, 24, 11, C.mag, "#b83a90"); door(c, x, y, C.pickleD); windowLit(c, x - 3, y - 25);
+    const a = t * .35; for (let q = 0; q < 4; q++) for (let r = 2; r < 23; r++) { const an = a + q * Math.PI / 2, px = x + Math.cos(an) * r, py = y - 39 + Math.sin(an) * r;
+      R(c, px, py, 2, 2, C.bg); if (r > 6) R(c, px - Math.sin(an) * 2.5, py + Math.cos(an) * 2.5, 3, 3, r % 5 ? C.ink : C.amber); } R(c, x - 2, y - 41, 4, 4, C.amber); } },
+  skift: { h: 44, draw(c, x, y) { // the cellar: a backlog put up in jars
+    wall(c, x - 23, y - 26, 46, 26, "#3a4f8f", "#2a3a6e"); gable(c, x, y - 41, 52, 14, C.plumL, C.plum);
+    R(c, x - 19, y - 23, 25, 21, C.bg); for (let r = 0; r < 2; r++) { for (let i = 0; i < 3; i++) { R(c, x - 17 + i * 8, y - 20 + r * 10, 6, 6, C.pickle); R(c, x - 17 + i * 8, y - 20 + r * 10, 2, 6, C.glass); R(c, x - 17 + i * 8, y - 22 + r * 10, 6, 2, C.lid); } R(c, x - 19, y - 14 + r * 10, 25, 2, PAL.a); }
+    door(c, x + 14, y, C.mint); } },
+  brent: { h: 46, draw(c, x, y, t) { // a claw shack, since Brent runs on OpenClaw
+    wall(c, x - 19, y - 24, 38, 24, "#b03a55", "#832a45"); R(c, x - 22, y - 29, 44, 5, C.bg); for (let i = 0; i < 7; i++) R(c, x - 21 + i * 6, y - 28, 6, 5, i % 2 ? C.ink : "#ff5a6a");
+    const o = Math.sin(t * 3) > 0 ? 1 : 0; for (const s of [-1, 1]) { const q = (dx, dy, w, h, k) => R(c, s < 0 ? x - 10 - dx - w : x + 10 + dx, y + dy, w, h, k); q(-2, -33, 4, 4, '#d8384e'); q(-5, -38, 10, 5, '#ff5a6a'); q(2 + o, -44, 4, 7, '#ff5a6a'); q(1 + o, -46, 3, 3, '#ff5a6a'); q(-5 - o, -42, 3, 5, '#ff8a92'); }
+    door(c, x + 9, y, C.plum); windowLit(c, x - 12, y - 16); } },
+  github: { h: 52, draw(c, x, y, t, st) { // the post office in town
+    gable(c, x, y - 45, 34, 12, "#6a58ac", "#5a4a94");
+    wall(c, x - 26, y - 28, 52, 28, "#5a4a94", "#42357a"); R(c, x - 29, y - 33, 58, 5, C.bg); R(c, x - 28, y - 32, 56, 3, C.ink);
+    R(c, x + 12, y - 45, 2, 3, "#0a0812"); R(c, x + 17, y - 45, 2, 3, "#0a0812"); R(c, x + 12, y - 42, 7, 9, "#0a0812"); R(c, x + 13, y - 40, 1, 1, C.mint); R(c, x + 16, y - 40, 1, 1, C.mint); R(c, x + 19, y - 37 + Math.round(Math.sin(t * 2)), 5, 2, "#0a0812");
+    for (const p of [-23, 20]) { R(c, x + p, y - 28, 4, 28, C.ink); R(c, x + p + 3, y - 28, 1, 28, C.muted); }
+    door(c, x + 13, y, C.mag);
+    R(c, x - 18, y - 24, 23, 21, C.bg); R(c, x - 17, y - 23, 21, 19, PAL.a); // the notice board
+    st.issues.forEach((it, i) => { const bx = x - 15 + i * 10; R(c, bx, y - 21, 7, 9, it.closed ? C.muted : "#ffffff"); R(c, bx + 1, y - 19, 5, 1, it.closed ? C.edge : "#ff5a6a"); R(c, bx + 1, y - 17, 4, 1, C.edge);
+      if (it.comments) R(c, bx + 1, y - 11, 5, 4, C.clay); if (it.closed) { R(c, bx + 2, y - 16, 5, 5, C.mint); R(c, bx + 4, y - 14, 1, 1, C.bg); } }); } },
+  desk: { h: 34, draw(c, x, y, t, st) { // me at my computer
+    const home = !(st.who === "me" && st.moving && st.walks);
+    if (home) put(c, S.joshSit, x - 6, y - 9);
+    R(c, x - 21, y - 11, 42, 4, C.bg); R(c, x - 20, y - 11, 40, 3, "#c98a5a"); R(c, x - 20, y - 8, 40, 1, "#8a5638"); R(c, x - 19, y - 7, 3, 7, "#8a5638"); R(c, x + 16, y - 7, 3, 7, "#8a5638");
+    R(c, x + 3, y - 25, 17, 13, C.bg); R(c, x + 4, y - 24, 15, 10, C.plumD); for (let i = 0; i < 3; i++) R(c, x + 6, y - 22 + i * 3, 4 + ((Math.floor(t * 2) + i * 3) % 8), 1, [C.mint, C.mag, C.amber][i]); R(c, x + 9, y - 12, 5, 1, C.muted);
+    if (home) { const k = Math.floor(t * 6) % 2; R(c, x - 11, y - 12 - k, 3, 2, PAL.S); R(c, x - 3, y - 13 + k, 3, 2, PAL.S); }
+    R(c, x - 18, y - 16, 4, 5, C.pickle); R(c, x - 18, y - 17, 4, 1, C.lid); } },
+};
+
+function carrier(c, who, x, y, dir, t, item, moving) {
+  const f = moving ? Math.floor(t * 7) % 2 : 0;
+  if (who === "me") { R(c, x - 8, y - 1, 16, 2, "rgba(10,6,20,.35)"); put(c, moving ? (f ? S.josh1 : S.josh2) : S.josh0, x, y, dir < 0); if (item) put(c, S[item], x, y - 25 - f); }
+  if (who === "claude") { R(c, x - 8, y - 1, 16, 2, "rgba(10,6,20,.35)"); put(c, f ? S.claude1 : S.claude0, x, y - f, dir < 0); if (item) put(c, S[item], x, y - 13 - f); }
+  if (who === "code") { R(c, x - 7, y - 1, 14, 2, "rgba(10,6,20,.35)"); put(c, S.jar, x, y - f, dir < 0); if (item) put(c, S[item], x, y - 16 - f); }
+  if (who === "model") { R(c, x - 24, y - 1, 48, 2, "rgba(10,6,20,.35)"); if (item) put(c, S[item], x - dir * 12, y - 7); put(c, S.carriage, x - dir * 11, y, dir < 0); put(c, f ? S.claude1 : S.claude0, x + dir * 10, y - f, dir < 0); }
+}
+const seeded = (n) => { let s = n; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
+const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+function gradient(c, x, y, w, h, cols) { // dithered bands
+  for (let j = 0; j < h; j++) { const p = j / h * (cols.length - 1), i = Math.floor(p), f = p - i;
+    for (let k = 0; k < w; k++) R(c, x + k, y + j, 1, 1, f * 16 > BAYER[j % 4][k % 4] + .5 ? cols[Math.min(i + 1, cols.length - 1)] : cols[i]); }
+}
+function sun(c, cx, cy, r) {
+  for (let j = -r; j < r; j++) { const w = Math.round(Math.sqrt(r * r - j * j)); if (j > 0 && j % 6 < 1 + j / 9) continue;
+    R(c, cx - w, cy + j, w * 2, 1, j < -r * .4 ? "#ffe08a" : j < 0 ? "#ffb35c" : j < r * .4 ? "#ff7f8e" : C.mag); }
+}
+function stars(c, x, y, w, h, n) { const r = seeded(7); for (let i = 0; i < n; i++) R(c, x + r() * w, y + r() * h, 1, 1, r() > .7 ? C.ink : C.muted); }
+function grass(c, x, y, w, h, seed, base = "#2c6e60") {
+  R(c, x, y, w, h, base); const r = seeded(seed);
+  for (let i = 0; i < w * h / 70; i++) { const px = x + 1 + r() * (w - 4), py = y + 1 + r() * (h - 4), k = r();
+    if (k < .55) { R(c, px, py, 1, 2, "#3c8b72"); R(c, px + 2, py + 1, 1, 1, "#3c8b72"); } else if (k < .93) R(c, px, py, 2, 1, "#235a52"); else { R(c, px, py, 2, 2, [C.mag, C.amber, "#c9a6ff"][i % 3]); R(c, px, py + 2, 1, 1, "#235a52"); } }
+}
+const road = (c, x, y, w, h) => { R(c, x, y, w, h, "#c98fae"); R(c, x, y, w, 1, "#e3b3ca"); R(c, x, y + h - 1, w, 1, "#96638a"); const r = seeded(w + h * 7 + x); for (let i = 0; i < w * h / 22; i++) R(c, x + r() * (w - 2), y + 1 + r() * (h - 2), 2, 1, "#b27a9b"); };
+const vroad = (c, x, y, w, h) => { R(c, x, y, w, h, "#c98fae"); R(c, x, y, 1, h, "#e3b3ca"); R(c, x + w - 1, y, 1, h, "#96638a"); };
+function bridge(c, x, y, w, h, vert) { R(c, x, y, w, h, "#8a5638"); if (vert) { for (let i = 0; i < h; i += 3) R(c, x, y + i, w, 2, "#c98a5a"); R(c, x - 1, y, 2, h, "#5e3826"); R(c, x + w - 1, y, 2, h, "#5e3826"); } else { for (let i = 0; i < w; i += 3) R(c, x + i, y, 2, h, "#c98a5a"); R(c, x, y - 1, w, 2, "#5e3826"); R(c, x, y + h - 1, w, 2, "#5e3826"); } }
+function tree(c, x, y, s = 1) { R(c, x - 1, y - 5, 3, 5, "#5e3826"); const w = 7 + s * 2; for (let i = 0; i < 4; i++) { R(c, x - w / 2 + (i === 0 || i === 3 ? 2 : 0), y - 17 + i * 3, w - (i === 0 || i === 3 ? 4 : 0) + 1, 3, i < 2 ? "#5fd38f" : "#2f9a6a"); } R(c, x - 2, y - 14, 1, 1, C.mag); R(c, x + 2, y - 10, 1, 1, C.mag); }
+const vine = (c, x, y, n) => { for (let i = 0; i < n; i++) { R(c, x + i * 9, y - 6, 1, 6, "#8a5638"); R(c, x - 2 + i * 9, y - 5, 5, 4, "#3aa55a"); R(c, x + 1 + i * 9, y - 3, 2, 4, C.pickle); } };
+
+
+const W=224,H=136;
+const SUNSET={sky:['#3a2878','#8a3c9e','#f060b8','#ffb870'],sun:1,hill:'#6a3a86',gr:['#2f7f6a','#55b08a','#235f58'],fl:['#ff5cc8','#ffcf4d','#c9a6ff'],path:['#cf93b4','#ecbcd4','#96638a'],water:['#5a4cc0','#ff9ad6'],mul:'#e8c4e0',off:'#75609a',lamp:[255,200,90],pw:.5};
+const _AFTER={sky:['#1e1650','#51298f','#c044ac','#ff9a9a'],sun:1,stars:18,hill:'#4c2a74',gr:['#2f7c7c','#58b89c','#22606a'],fl:['#ff5cc8','#ffcf4d','#c9a6ff'],path:['#b07cc4','#ff9ad6','#7a5498'],water:['#148a88','#5cffd0'],mul:'#d6bcec',off:'#5e5290',lamp:[255,190,110],pw:.6,neon:1};
+const NIGHT={sky:['#171040','#33207a','#6a309c','#b84cae'],sun:2,stars:34,hill:'#33205c',gr:['#2c6f7c','#4caa98','#20566a'],fl:['#ff5cc8','#00e0a4','#ffcf4d'],path:['#7a62b4','#ff5cc8','#523e88'],water:['#0e8480','#3cffc4'],mul:'#bcaee8',off:'#544a88',lamp:[255,170,150],pw:.62,neon:1};
+const B4=(x,y)=>(BAYER[y&3][x&3]+.5)/16;
+function glow(c,cx,cy,rx,ry,[r,g,b],a){c.save();c.globalCompositeOperation='screen';for(let y=Math.max(0,cy-ry|0);y<Math.min(c.canvas.height,cy+ry);y++)for(let x=Math.max(0,cx-rx|0);x<Math.min(c.canvas.width,cx+rx);x++){const d=Math.hypot((x-cx)/rx,(y-cy)/ry);if(d<1){const l=Math.floor((1-d)*4+B4(x,y))/4;if(l>0)R(c,x,y,1,1,`rgba(${r},${g},${b},${l*a})`)}}c.restore()}
+function house(c,x,y,on,n,sit){
+ wall(c,x-31,y-28,62,28,'#b5714e','#8a5038');gable(c,x,y-45,70,16,'#7a5cc0','#5d4498');R(c,x+17,y-50,7,13,C.bg);R(c,x+18,y-49,5,12,'#8a5038');
+ R(c,x-27,y-25,39,20,C.bg);R(c,x-26,y-24,37,18,on?'#ffdf98':'#2a2440');
+ if(on&&sit)put(c,S.joshSit,x-13,y-8);R(c,x-25,y-9,34,3,on?'#c98a5a':'#4a3850');R(c,x-5,y-20,13,10,C.bg);if(on){R(c,x-4,y-19,11,7,C.plumD);R(c,x-3,y-17,6,1,C.mint);R(c,x-3,y-15,4,1,C.mag);R(c,x-3,y-13,7,1,C.amber)}
+ [[5,-22],[9,-19],[9,-14],[-6,-23],[0,-23],[-10,-21],[-10,-16],[9,-9]].slice(0,n).forEach(([a,b],i)=>R(c,x+a,y+b,3,3,on?['#ffe96a','#ff9ad6','#9ff0d0'][i%3]:'#6a6280'));
+ R(c,x-8,y-24,1,18,'#8a5038');R(c,x-27,y-5,40,2,'#7a4630');door(c,x+21,y,C.pickleD);
+ // a half-built thing, and the pickle patch
+ const h=x-46;R(c,h-6,y-14,2,14,'#c98a5a');R(c,h+5,y-9,2,9,'#c98a5a');R(c,h-7,y-9,15,2,'#c98a5a');R(c,h-9,y-3,8,3,'#a8703f');R(c,h-1,y-5,5,2,'#a8703f');vine(c,x+41,y+1,3);}
+
+const WIDE={W:360,H:200,hz:40,sun:[96,34],almanac:[35,94],mill:[76,90],farmhand:[112,114],github:[180,96],brent:[322,94],skift:[262,114],home:[180,190],rivers:[138,210],rw:12,lane:120,hill:[180,140,150,38],
+ yards:[[2,136],[224,358]],flags:[[3,60,'L'],[228,60,'H'],[152,62,'O']],lamps:[[133,119],[226,119]],trees:[[8,112],[8,150],[60,160],[298,94],[350,128],[312,162],[24,186],[340,190]],helper:[150,127],out:[92,184]};
+const PHONE={W:220,H:232,hz:32,sun:[118,30],almanac:[17,88],mill:[56,86],farmhand:[36,136],github:[118,98],brent:[189,88],skift:[188,136],home:[110,224],rivers:[79,149],rw:9,lane:142,hill:[110,173,96,34],
+ yards:[[1,77],[160,219]],flags:[[54,170,'L'],[170,170,'H'],[90,52,'O']],lamps:[[74,141],[161,141]],trees:[[70,136],[8,176],[212,176]],helper:[88,149],out:[32,212]};
+const NAMES={almanac:['almanac',50],mill:['mill',66],farmhand:['farmhand',46],github:['the forge',50],brent:['Brent',50],skift:['skift',45]};
+const WIN={almanac:[[-11,-27],[1,-27]],mill:[[-3,-25]],farmhand:[[-12,-15]],brent:[[-12,-16]],github:[],skift:[]};
+
+// The cast. Each version is draw(c,x,y,t): stand it at x,y (feet or doorstep) and show it t seconds in.
+const HEAD=sprite(JOSH.slice(0,13)),TORSO=sprite(JOSH.slice(13)),fr=(t,n,per)=>Math.floor((t%per)/per*n),ph=(t,per)=>(t%per)/per,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),shade=(c,x,y,w)=>R(c,x-w/2,y-1,w,2,'rgba(10,6,20,.35)');
+function josh(c,x,y,o={}){const b=o.bob||0,[a,la,d,lb]=o.legs||[0,0,0,0],k=o.back?['J','j']:['j','J'];
+ R(c,x-5+a,y-4-la,4,3,PAL[k[0]]);R(c,x-5+a,y-1-la,4,1,PAL.N);R(c,x+d,y-4-lb,4,3,PAL[k[1]]);R(c,x+d,y-1-lb,4,1,PAL.N);
+ put(c,TORSO,x,y-4-b);if(o.arm){R(c,x-8,y-10-b+o.arm,3,4,PAL.H);R(c,x-8,y-6-b+o.arm,3,2,PAL.S);R(c,x+5,y-10-b-o.arm,3,4,PAL.H);R(c,x+5,y-6-b-o.arm,3,2,PAL.S)}
+ put(c,HEAD,x+(o.hx||0),y-11-b-(o.hy||0))}
+const STEP=[{legs:[-2,0,2,0],arm:1},{legs:[1,0,-1,2],bob:1},{legs:[-2,0,2,0],arm:-1,back:1},{legs:[1,2,-1,0],bob:1,back:1}];
+const BODY=sprite(["..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","OOOOOOOOOOOOOOOO","OOOOOOOOOOOOOOOO","..OOOOOOOOOOOO..","..oooooooooooo.."]);
+function claude(c,x,y,o={}){const h=o.hop||0,L=o.legs===1?[2,4,11,13]:o.legs===2?[4,6,9,11]:[3,5,10,12];for(const l of L)R(c,x-8+l,y-2-h,1,2,PAL.O);put(c,BODY,x+(o.lean||0),y-2-h);
+ const e=(o.eye||0)+(o.lean||0),ey=y-7-h+(o.ey||0);for(const q of[-4,3])o.blink?R(c,x+q+e,ey+1,1,1,PAL.X):R(c,x+q+e,ey,1,2,PAL.X)}
+const CART=sprite(["....AAAAAAAAAAAAAA....","..PPPPPPPPPPPPPPPPPP..",".PPWWPPWWPPWWPPWWPPPP.",".aaaaaaaaaaaaaaaaaaaa.","..a..............a....","..a..............a....","..a..............a....","..a..............a....","..hHHHHHHHHHHHHHHh....","..hHHHAHHHHHHAHHHh....","..hHHHHHHHHHHHHHHhaaaa","...hhhhhhhhhhhhhh....."]);
+function wheel(c,x,y,a){for(let k=0;k<20;k++){const n=k/20*6.283;R(c,x+Math.cos(n)*2.7,y+Math.sin(n)*2.7,1,1,PAL.A)}for(const q of[0,1.57]){for(const r of[-1.6,-.8,0,.8,1.6])R(c,x+Math.cos(a+q)*r,y+Math.sin(a+q)*r,1,1,q?PAL.a:PAL.A)}}
+function cart(c,x,y,t,b=0,inside){if(inside){R(c,x-7,y-14-b,12,7,PAL.O);const w=ph(t,3)>.94;for(const e of[-4,2])R(c,x+e,y-12-b+(w?1:0),1,w?1:2,PAL.X)}put(c,CART,x,y-4-b);wheel(c,x-7,y-3,t*7);wheel(c,x+4,y-3,t*7)}
+const paper=(c,x,y,closed,w=10)=>{const l=Math.round(x-w/2);if(!closed){c.drawImage(S.issue,l,y,w,9);return}R(c,l,y,w,9,PAL.X);R(c,l+1,y+1,w-2,7,C.muted);if(w>7){R(c,l+2,y+2,w-5,1,C.edge);R(c,l+w-7,y+3,6,5,C.mint);R(c,l+w-6,y+5,1,1,PAL.W);R(c,l+w-5,y+6,1,1,PAL.W);R(c,l+w-4,y+5,1,1,PAL.W);R(c,l+w-3,y+4,1,1,PAL.W)}};
+const board=(c,dx=0)=>{R(c,0,0,56,44,'#5a4a94');for(let y=5;y<44;y+=6)R(c,0,y,56,1,'#42357a');R(c,6+dx,5,44,34,C.bg);R(c,7+dx,6,42,32,PAL.a);R(c,7+dx,6,42,1,'#d3a144');for(let i=0;i<14;i++)R(c,10+dx+(i*17)%37,10+(i*11)%26,1,1,'#9a7020')};
+const big=(c,s,x,y,n)=>{c.imageSmoothingEnabled=false;c.drawImage(s,Math.round(x-s.width*n/2),Math.round(y-s.height*n/2),s.width*n,s.height*n)};
+const box=(c,x,y)=>{R(c,x,y-8,9,8,C.bg);R(c,x+1,y-7,7,6,'#d9a066');R(c,x+4,y-7,1,6,'#ecc794')};
+function tower(c,x,y,ang,col){const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;const q=l.getContext('2d');BUILDINGS.almanac.draw(q,x,y,0);q.clearRect(x-3,0,40,y-34);c.drawImage(l,0,0);
+ for(let i=0;i<12;i++){const w=Math.round(Math.sqrt(144-(11-i)**2));R(c,x-w-1,y-46+i,w*2+2,1,C.bg)}
+ for(let i=0;i<12;i++){const w=Math.round(Math.sqrt(144-(11-i)**2));R(c,x-w,y-46+i,w*2,1,i<4?'#a7ffe6':C.mint)}R(c,x-3,y-46,5,12,C.bg);
+ for(let r=0;r<13;r++)R(c,x-2+Math.cos(ang)*r,y-39-Math.sin(ang)*r,4,3,r>10?col||C.amber:C.ink)}
+const ex=(c,x,y,a=1)=>{for(let j=0;j<5;j++){R(c,x+j,y+j,1,1,`rgba(255,90,106,${a})`);R(c,x+4-j,y+j,1,1,`rgba(255,90,106,${a})`)}};
+function desk(c,x,y,t,o={}){put(c,TORSO,x-6,y-9);put(c,HEAD,x-6+(o.hx||0),y-16-(o.hy||0));
+ R(c,x-21,y-11,42,4,C.bg);R(c,x-20,y-11,40,3,'#c98a5a');R(c,x-20,y-8,40,1,'#8a5638');R(c,x-19,y-7,3,7,'#8a5638');R(c,x+16,y-7,3,7,'#8a5638');
+ R(c,x+3,y-25,17,13,C.bg);R(c,x+4,y-24,15,10,C.plumD);for(let i=0;i<3;i++)R(c,x+6,y-22+i*3,o.screen===false?7-i:4+((Math.floor(t*3)+i*3)%8),1,[C.mint,C.mag,C.amber][i]);R(c,x+9,y-12,5,1,C.muted);
+ const k=o.type?Math.floor(t*8)%2:0;if(!o.lh)R(c,x-11,y-12-k,3,2,PAL.S);if(!o.rh)R(c,x-3,y-13+k,3,2,PAL.S);if(!o.mug){R(c,x-19,y-16,4,5,C.pickle);R(c,x-19,y-17,4,1,C.lid)}}
+const phone=(c,x,y,t)=>{R(c,x,y,5,8,C.bg);R(c,x+1,y+1,3,6,'#a7ffe6');if(t!=null)for(let i=0;i<2;i++)R(c,x+1,y+1+((i*3+Math.floor(t*4))%6),3,1,'#4fa8b0')},shine=(c,x,y)=>glow(c,x,y,18,16,[90,230,210],.6);
+function home(c,x,y,on,sit){const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;const q=l.getContext('2d');house(q,x,y,on,4,sit);if(!on){q.globalCompositeOperation='source-atop';q.fillStyle='rgba(22,14,60,.45)';q.fillRect(0,0,l.width,l.height)}c.drawImage(l,0,0)}
+// farmhand, built up to hh pixels from the ground. Its window stays dark until it is done.
+function part(c,x,y,hh,t,lit){const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;const q=l.getContext('2d');BUILDINGS.farmhand.draw(q,x,y,t,{farmhand:1});if(!lit){R(q,x-12,y-15,6,6,'#2a2450')}if(hh<60)q.clearRect(0,0,l.width,y-hh);c.drawImage(l,0,0);if(lit)glow(c,x-9,y-12,20,18,[255,190,95],.6)}
+const frame=(c,x,y)=>BUILDINGS.farmhand.draw(c,x,y,0,{farmhand:0}),half=(c,x,y)=>{frame(c,x,y);part(c,x,y,9,0)};
+function hammer(c,x,y,t,on){shade(c,x,y,16);put(c,S.josh0,x,y);const up=on&&fr(t,2,.36)===0,hx=x-9,hy=y-9;R(c,hx,hy,3,3,PAL.S);if(up){R(c,hx,hy-7,2,7,'#8a5638');R(c,hx-2,hy-10,6,4,C.bg);R(c,hx-1,hy-9,4,2,C.ink)}else{R(c,hx-5,hy,6,2,'#8a5638');R(c,hx-8,hy-2,4,6,C.bg);R(c,hx-7,hy-1,2,4,C.ink);if(on){R(c,hx-11,hy-3,1,1,C.amber);R(c,hx-11,hy+4,1,1,C.amber)}}}
+const OK=sprite(["....X...XX.","XXX.X.X...X","X.X.XX...X.","X.X.X.X....","XXX.X.X..X."]);
+const ask=(c,x,y)=>{R(c,x-8,y-10,17,11,C.bg);R(c,x-7,y-9,15,9,C.ink);R(c,x-1,y+1,3,2,C.bg);R(c,x,y,1,2,C.ink);c.drawImage(OK,x-5,y-7)};
+const CAST=[
+['Me',[
+ ['me-walk','Walking','To the forge and back.',{go:22},
+  ['Shuffle',(c,x,y,t)=>{shade(c,x,y,16);put(c,fr(t,2,.29)?S.josh1:S.josh2,x,y)}],
+  ['Stride',(c,x,y,t)=>{shade(c,x,y,16);josh(c,x,y,STEP[fr(t,4,.62)])}],
+  ['Bounce',(c,x,y,t)=>{const p=ph(t,.42),h=Math.round(Math.sin(p*Math.PI)*3),o=fr(t,2,.84);shade(c,x,y,16-h*2);josh(c,x,y-(h>1?1:0),{bob:h>1?h-1:0,hy:p<.15?-1:0,legs:h>1?(o?[-1,1,1,0]:[-1,0,1,1]):[-1,0,1,0],arm:o?1:-1,back:o})}]],
+ ['me-desk','At my desk','Whenever I am home.',{room:1},
+  ['Sits still',(c,x,y,t)=>desk(c,x,y,0,{screen:false})],
+  ['Types',(c,x,y,t)=>desk(c,x,y,t,{type:1,hy:fr(t,2,.9)?0:-1})],
+  ['Types, thinks, sips',(c,x,y,t)=>{const p=t%7;if(p<3)desk(c,x,y,t,{type:1});else if(p<4.8){desk(c,x,y,0,{screen:false,rh:1,hx:-1,hy:0});R(c,x-4,y-17,3,3,PAL.S);R(c,x-3,y-14,3,3,PAL.H)}else{const u=p>5.1&&p<6.6;desk(c,x,y,0,{screen:false,lh:1,mug:1,hy:u?1:0});const my=u?y-22:y-16;R(c,x-15,my,5,5,C.pickle);R(c,x-15,my-1,5,1,C.lid);R(c,x-14,my+4,3,2,PAL.S)}}]],
+ ['me-phone','Out, on my phone','Nov 11. Still working, just not at the desk.',{night:1},
+  ['Holds it up',(c,x,y,t)=>{shade(c,x,y,16);put(c,S.josh0,x,y);phone(c,x+6,y-12);shine(c,x+8,y-8)}],
+  ['Scrolls',(c,x,y,t)=>{shine(c,x,y-9);shade(c,x,y,16);josh(c,x,y,{hy:-1});phone(c,x-2,y-10,t);R(c,x-4,y-6,2,3,PAL.S);R(c,x+3,y-6-fr(t,2,.5),2,3,PAL.S)}],
+  ['Walks and scrolls',(c,x,y,t)=>{shine(c,x,y-9);shade(c,x,y,16);const s=STEP[fr(t,4,.95)];josh(c,x,y,{...s,arm:0,hy:-1});const b=s.bob||0;phone(c,x-2,y-10-b,t);R(c,x-4,y-6-b,2,3,PAL.S);R(c,x+3,y-6-b,2,3,PAL.S)},{go:14}]],
+ ['me-leave','Leaving the house','When it goes quiet.',{night:1,H:54},
+  ['Fades to dark',(c,x,y,t)=>{const p=t%4.5;home(c,x-6,y,p<3,p<3);if(p>=2&&p<3){const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;const q=l.getContext('2d');home(q,x-6,y,false,false);for(let j=0;j<l.height;j++)for(let i=0;i<l.width;i++)if(p-2<=B4(i,j))q.clearRect(i,j,1,1);c.drawImage(l,0,0)}}],
+  ['Lights go out in turn',(c,x,y,t)=>{const p=t%5;home(c,x-6,y,p<3.4,p<1.3);if(p>=2.2&&p<3.4){R(c,x-10,y-19,11,7,'#1a1430')}}],
+  ['Walks out, then dark',(c,x,y,t)=>{const p=t%5.5,w=p-1.6;home(c,x-6,y,p<2.3,p<1.2);if(w>0){josh(c,x+15+w*11,y,STEP[fr(t,4,.62)])}}]],
+]],
+['Claude',[
+ ['claude-travel','How Claude travels','To the forge and back.',{go:22},
+  ['Pulls the carriage',(c,x,y,t)=>{shade(c,x-1,y,46);carrier(c,'model',x-2,y,1,t,null,true)}],
+  ['Pulls, wheels turn',(c,x,y,t)=>{shade(c,x-1,y,46);const b=ph(t,.8)<.16?1:0;cart(c,x-13,y,t,b);claude(c,x+13,y,{legs:fr(t,2,.25)+1})}],
+  ['Rides inside',(c,x,y,t)=>{shade(c,x,y,24);const b=ph(t,.6)<.2?1:0;cart(c,x,y,t,b,true);const s=Math.round(Math.sin(t*5));R(c,x+11,y-9-b,1,3,PAL.a);R(c,x+10+s,y-6-b,3,3,PAL.A);glow(c,x+11+s,y-5,9,8,[255,207,77],.6)}]],
+ ['claude-walk','On foot','If there is no carriage. The story does not use this yet.',{go:18,fresh:1},
+  ['Shuffle',(c,x,y,t)=>{shade(c,x,y,14);put(c,fr(t,2,.29)?S.claude1:S.claude0,x,y-fr(t,2,.29))}],
+  ['Hop',(c,x,y,t)=>{const h=Math.round(Math.sin(ph(t,.5)*Math.PI)*5);shade(c,x,y,14-h);claude(c,x,y,{hop:h,legs:h>2?2:0,ey:h>2?-1:0})}],
+  ['Scurry',(c,x,y,t)=>{shade(c,x,y,14);claude(c,x,y,{legs:fr(t,2,.14)+1,lean:1,eye:1,hop:fr(t,2,.28)?0:0});if(fr(t,3,.42)<2){R(c,x-12-fr(t,3,.42)*2,y-2-fr(t,3,.42),2,2,'rgba(255,220,240,.55)')}}]],
+ ['claude-look','Looking into an issue','Before it says "found it" or "nothing to build".',{},
+  ['Stands there',(c,x,y,t)=>{shade(c,x-6,y,14);put(c,S.claude0,x-6,y);put(c,S.issue,x+13,y-2)}],
+  ['Reads, side to side',(c,x,y,t)=>{shade(c,x-6,y,14);const e=[0,1,2,2,1,0][fr(t,6,1.8)];claude(c,x-6,y,{eye:e,blink:ph(t,3.1)>.95});put(c,S.issue,x+13,y-2);R(c,x+9,y-9+fr(t,3,5.4)*2,1+e*3,1,C.mint)}],
+  ['Thinks, then gets it',(c,x,y,t)=>{const p=t%4;const got=p>2.9;shade(c,x-6,y,14);claude(c,x-6,y,{hop:got&&p<3.2?3:0,ey:got?0:-1,eye:got?0:1});put(c,S.issue,x+13,y-2);if(!got)for(let i=0;i<Math.min(3,1+Math.floor(p/.6));i++)R(c,x-11+i*5,y-16,2,2,C.ink);else{R(c,x-7,y-22,3,6,C.amber);R(c,x-7,y-15,3,2,C.amber)}}]],
+]],
+['Plain code',[
+ ['code-who','What plain code looks like','almanac sends it. No model in there, so it does the same thing every time.',{go:20},
+  ['Pickle jar',(c,x,y,t)=>{shade(c,x,y,14);const f=fr(t,2,.29);put(c,S.jar,x,y-f);put(c,S.issue,x,y-16-f)}],
+  ['Wind-up jar',(c,x,y,t)=>{shade(c,x,y,14);const k=[4,3,1,3][fr(t,4,.8)];R(c,x-10,y-8,4,1,PAL.v);R(c,x-10,y-8-k,2,k*2+1,C.amber);put(c,S.jar,x,y);put(c,S.issue,x,y-16)},{go:20,tick:.2}],
+  ['Cart on rails, no face',(c,x,y,t)=>{for(let i=-1;i<9;i++)R(c,i*8-(t*20)%8,y,3,3,'#8a5638');R(c,0,y-1,56,1,C.muted);const b=ph(t,.7)<.12?1:0;R(c,x-11,y-13-b,22,10,C.bg);R(c,x-10,y-12-b,20,8,C.plumL);R(c,x-10,y-12-b,20,2,C.muted);R(c,x-7,y-8-b,2,2,fr(t,2,1)?C.mint:C.pickleD);R(c,x-3,y-8-b,9,1,C.plumD);R(c,x-3,y-6-b,6,1,C.plumD);wheel(c,x-6,y-4,t*7);wheel(c,x+6,y-4,t*7);put(c,S.issue,x,y-13-b)}]],
+]],
+['At the forge',[
+ ['issue-open','An issue goes up','When almanac files one.',{bg:board},
+  ['Just appears',(c,x,y,t)=>{if(t%3>.8)paper(c,22,14)}],
+  ['Flies in, gets pinned',(c,x,y,t)=>{const p=t%3,q=clamp((p-.4)/.6),e=1-(1-q)*(1-q);if(p<.4)return;const w=p>1&&p<1.6?Math.round(Math.sin((p-1)*20)*(1.6-p)*2):0;paper(c,50-28*e+w,40-26*e-Math.sin(q*3.14)*6);if(p>1){R(c,21,12,3,3,PAL.R);R(c,21,12,1,1,PAL.W)}}],
+  ['Slaps on',(c,x,y,t)=>{const p=t%3;if(p<.6)return;const n=p<.7?3:p<.8?2:1;if(p>.8&&p<.95)for(const[a,b]of[[-9,-7],[9,-7],[-9,7],[9,7]])R(c,22+a-1,18+b-1,2,2,PAL.W);n>1?big(c,S.issue,22,18,n):paper(c,22,14)},{bg:(c,t)=>board(c,t%3>.8&&t%3<.9?1:0)}]],
+ ['issue-close','An issue gets closed','Only I do this one.',{bg:board},
+  ['Changes color',(c,x,y,t)=>paper(c,22,14,t%3>1.2)],
+  ['Check gets stamped on',(c,x,y,t)=>{const p=t%3;paper(c,22,14,p>1.3);if(p>1.05&&p<1.3)big(c,S.check,24,19,p<1.13?3:p<1.21?2:1)},{bg:(c,t)=>board(c,t%3>1.3&&t%3<1.4?1:0)}],
+  ['Flips over',(c,x,y,t)=>{const q=clamp((t%3-1)/.5);paper(c,22,14,q>.5,Math.max(1,Math.round(10*Math.abs(1-2*q))))}]],
+]],
+['The buildings',[
+ ['almanac-notice','almanac notices something','Right before it sends an issue.',{H:72,night:1},
+  ['Dotted line',(c,x,y,t)=>{BUILDINGS.almanac.draw(c,x-8,y,0);const p=t%3;if(p>.8&&p<2.4)for(let k=0;k<26;k++)if((k+Math.floor(t*14))%4<2)R(c,x+4+k*1.3,y-48-Math.sin(k/25*2)*10,2,2,C.amber)}],
+  ['Telescope finds it',(c,x,y,t)=>{const p=t%4,a=p<2?.9+Math.sin(p*3)*.6:.62;tower(c,x-8,y,a,p>2&&p<3.6?PAL.R:C.amber);if(p>2&&p<3.6){const h=p<2.15?2:0;R(c,x+11,y-65-h,3,8,C.amber);R(c,x+11,y-55-h,3,3,C.amber)}}],
+  ['Searchlight',(c,x,y,t)=>{const p=t%4,f=p>2.2&&p<3.7,a=f?.45:.45+Math.sin(p*2.85)*.55;const X=x-10,Y=y-39;for(let r=13;r<46;r++){const w=r*.2;for(let k=-w;k<w;k++){const q=X+Math.cos(a)*r-Math.sin(a)*k,z=Y-Math.sin(a)*r-Math.cos(a)*k;if((Math.round(q)+Math.round(z))%2==0)R(c,q,z,1,1,f?'rgba(255,92,200,.75)':'rgba(255,224,138,.5)')}}tower(c,x-8,y,a,f?C.mag:C.amber)}]],
+ ['brent-fail','Brent has trouble','Seven calls fail.',{H:56},
+  ['X marks on the sign',(c,x,y,t)=>{BUILDINGS.brent.draw(c,x,y,0);const n=Math.min(7,Math.floor((t%4)*3));R(c,x-22,y-30,44,8,C.bg);for(let k=0;k<n;k++)ex(c,x-20+k*6,y-29)}],
+  ['X marks puff out',(c,x,y,t)=>{BUILDINGS.brent.draw(c,x,y,t);for(let k=0;k<3;k++){const p=ph(t+k*.7,2.1);c.globalAlpha=Math.min(1,2-p*2);put(c,S.fail,x+Math.sin(p*5+k*2)*9,y-26-p*20)}c.globalAlpha=1}],
+  ['Shakes, lights flicker',(c,x,y,t)=>{const p=t%2.4,b=p<1,s=b?(Math.floor(t*16)%2?1:-1):0;BUILDINGS.brent.draw(c,x+s,y,b?t*3:0);if(b&&Math.floor(t*9)%3)R(c,x-13+s,y-17,9,9,'#2a1020');if(b)put(c,S.fail,x,y-32-Math.min(4,Math.floor(p*20)))}]],
+ ['farmhand-build','I build farmhand','Dec 6. It was half built until then.',{H:62,fresh:1},
+  ['Goes up row by row',(c,x,y,t)=>{const p=t%6,h=9+clamp((p-.6)/3.4)*37,X=x-8;if(h<24)frame(c,X,y);part(c,X,y,p>4?99:h,t,p>4.2);hammer(c,x+20,y,t,p>.6&&p<4)}],
+  ['Walls, roof, light',(c,x,y,t)=>{const p=t%6,X=x-8;if(p<1.6)half(c,X,y);else part(c,X,y,p<3?22:99,t,p>4.2);for(const s of[1.6,3])if(p>s&&p<s+.25)for(const q of[-22,20])R(c,X+q,y-(s>2?30:12),3,3,'rgba(255,240,210,.8)');hammer(c,x+20,y,t,p>.4&&p<3)}],
+  ['Dust cloud, then done',(c,x,y,t)=>{const p=t%6,X=x-8,b=p>1&&p<3.6;if(p<2)half(c,X,y);else part(c,X,y,99,t,p>4.2);if(!b)hammer(c,x+20,y,t,0);if(p>.8&&p<4){const g=p<1.2?(p-.8)/.4:p>3.6?(4-p)/.4:1;for(let k=0;k<11;k++){const a=k*.57+Math.floor(t*7)*.9,r=(8+k%3*2)*g,q=X+4+Math.cos(a)*20*g,z=y-15+Math.sin(a*1.3)*13*g;for(let j=-r;j<r;j++){const w=Math.sqrt(r*r-j*j);R(c,q-w,z+j,w*2,1,k%2?'#d9c4d8':'#f0e2ee')}}if(b){const f=fr(t,2,.36);R(c,X+(f?-20:22),y-34,2,7,'#8a5638');R(c,X+(f?-22:20),y-37,6,4,C.ink)}}}]],
+ ['farmhand-ask','farmhand needs my ok','In the quiet. I am not there, so nothing happens.',{H:62,night:1,fresh:1},
+  ['Just a bubble',(c,x,y,t)=>{half(c,x,y);if(t%2.4>.8)ask(c,x,y-28)}],
+  ['Claude waits outside',(c,x,y,t)=>{const p=t%5,e=p<1.4?0:p<2.4?1:p<3.4?-1:0;half(c,x-8,y);shade(c,x+18,y,14);claude(c,x+18,y,{eye:e,hop:p<.6?Math.round(Math.abs(Math.sin(p*10))*3):0,blink:p>4.6});if(p<1.6)ask(c,x+17,y-14)}],
+  ['Light tries to come on',(c,x,y,t)=>{const p=t%4,on=p>1&&p<1.9&&Math.floor(p*12)%3>0;half(c,x,y);R(c,x-1,y-20,2,4,'#5e3826');R(c,x-3,y-16,6,6,C.bg);R(c,x-2,y-15,4,4,on?C.amber:'#4a3f6a');if(on)glow(c,x,y-13,20,16,[255,190,95],.7);if(p>2.1&&p<3.7)ask(c,x,y-28)}]],
+ ['farmhand-pack','farmhand packs up','It is moving in with mill.',{H:56},
+  ['Boxes outside',(c,x,y,t)=>{BUILDINGS.farmhand.draw(c,x-8,y,t,{farmhand:1});box(c,x+11,y);box(c,x+19,y);box(c,x+15,y-7)}],
+  ['Moving sign',(c,x,y,t)=>{BUILDINGS.farmhand.draw(c,x-8,y,t,{farmhand:1});box(c,x+11,y);R(c,x+22,y-20,2,20,PAL.a);R(c,x+12,y-26,16,10,C.bg);R(c,x+13,y-25,14,8,C.amber);const s=fr(t,2,.8);R(c,x+17-s,y-22,7,2,C.bg);R(c,x+16-s,y-23,2,4,C.bg);R(c,x+15-s,y-22,1,2,C.bg)}],
+  ['Loads a cart',(c,x,y,t)=>{const p=t%6;BUILDINGS.farmhand.draw(c,x-10,y,t,{farmhand:1});const o=p>4.4?(p-4.4)*22:0,n=Math.min(3,Math.floor(p/1.2)),q=(p%1.2)/1.2,X=x+17+o,S1=[[-9,-7],[0,-7],[-5,-14]];R(c,X-11,y-8,22,5,C.bg);R(c,X-10,y-7,20,3,PAL.H);wheel(c,X-6,y-3,o/3);wheel(c,X+6,y-3,o/3);for(let k=0;k<n;k++)box(c,X+S1[k][0],y+S1[k][1]);if(n<3){const e=clamp((q-.3)/.6);box(c,x-6+(X+S1[n][0]-x+6)*e,y+S1[n][1]*e-Math.sin(e*3.14)*12)}}]],
+ ['mill-turn','mill turns','Once it is here.',{H:74},
+  ['Stands still',(c,x,y,t)=>BUILDINGS.mill.draw(c,x,y,1)],
+  ['Turns slowly',(c,x,y,t)=>BUILDINGS.mill.draw(c,x,y,1+t*2.2)],
+  ['Turns only when it has work',(c,x,y,t)=>{const p=t%6,w=p<3.6,a=Math.floor(t/6)*3.6+Math.min(p,3.6);BUILDINGS.mill.draw(c,x,y,1+a*7);if(!w)R(c,x-4,y-26,9,9,'#2a2450');else for(let k=0;k<3;k++){const q=ph(t+k*.4,1.2);R(c,x+11+q*9,y-4-q*7,2,2,`rgba(255,240,210,${1-q})`)}}]],
+]]];
+
+const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),KEY='farm-cast';let save={};try{save=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const DAY={g:'#2b6a5e',a:'#3f8f77',b:'#235a52',p:'#cf79a3',q:'#e79cc0',r:'#9c5a86'},NITE={g:'#1f4a78',a:'#2f6796',b:'#183c66',p:'#5f3fa6',q:'#a43fc0',r:'#43307c'};
+function ground(c,o,t){const W=56,H=c.canvas.height,m=o.night?NITE:DAY,y=H-6,r=seeded(9);if(o.room){R(c,0,0,W,H,'#ffe3a0');R(c,0,0,W,3,'#8a5638');R(c,0,H-6,W,6,'#c98a5a');R(c,0,H-6,W,1,'#8a5638');return}
+ R(c,0,0,W,H,m.g);const go=o.tick?Math.floor(t/o.tick)*o.tick*o.go:t*(o.go||0);for(let i=0;i<24;i++){const gx=((r()*64-go)%64+64)%64-4,gy=r()*(H-14);R(c,gx,gy,1,2,m.a);R(c,gx+2,gy+1,1,1,r()>.5?m.b:m.a)}
+ if(o.go){R(c,0,y-4,W,9,m.p);R(c,0,y-4,W,1,m.q);R(c,0,y+4,W,1,m.r);for(let i=0;i<6;i++)R(c,((i*12-go)%72+72)%72-6,y-2+(i*5)%6,3,1,m.r)}}
+const tiles=[];
+for(const[who,rows]of CAST){$('all').insertAdjacentHTML('beforeend',`<h2>${who}</h2><div class="g"></div>`);const g=$('all').lastElementChild;
+ for(const[id,name,when,opt,...vs]of rows){const d=document.createElement('section');d.innerHTML=`<h3>${name}</h3><p>${when}</p><div class="v" role="group" aria-label="${name}"></div><input type="text" placeholder="Anything to change?" aria-label="Note about ${name}">`;g.append(d);
+  const cur=save[id]||(save[id]={}),box=d.querySelector('.v'),inp=d.querySelector('input');inp.value=cur.note||'';inp.oninput=()=>{cur.note=inp.value;keep()};
+  vs.forEach(([label,draw,more],k)=>{const o={...opt,...more},b=document.createElement('button'),c=document.createElement('canvas');c.width=56;c.height=o.H||44;b.append(c);b.insertAdjacentHTML('beforeend',`<b>${label}${k||o.fresh?'':'<small>now</small>'}</b>`);box.append(b);b.setAttribute('aria-pressed',cur.pick===label);
+   b.onclick=()=>{cur.pick=cur.pick===label?undefined:label;[...box.children].forEach((e,n)=>e.setAttribute('aria-pressed',vs[n][0]===cur.pick));keep()};tiles.push({el:c,c:c.getContext('2d'),o,draw,seen:true})})}}
+function keep(){const L=[];let n=0;for(const[,rows]of CAST)for(const[id,name]of rows){const s=save[id]||{};if(s.pick)n++;if(s.pick||s.note)L.push(`${name}: ${s.pick||'none yet'}${s.note?` (${s.note})`:''}`)}$('out').value=L.length?'Farm cast picks:\n'+L.join('\n'):'';$('cnt').textContent=`${n} of ${tiles.length/3} picked. They stay in this browser until you copy them and paste them to Claude.`;try{localStorage.setItem(KEY,JSON.stringify(save))}catch{}}
+keep();
+$('copy').onclick=async()=>{const o=$('out'),e=$('copy');o.select();let ok=false;if(o.value){try{await navigator.clipboard.writeText(o.value);ok=true}catch{ok=document.execCommand('copy')}}e.textContent=!o.value?'Nothing picked yet':ok?'Copied':'Select the text above to copy';setTimeout(()=>e.textContent='Copy my picks',2500)};
+const paint=(T,t)=>{T.o.bg?T.o.bg(T.c,t):ground(T.c,T.o,t);T.draw(T.c,28,T.el.height-6,t)};
+let speed=matchMedia('(prefers-reduced-motion:reduce)').matches?0:1,time=+(q.get('t')||0),last=0;
+const bar=[...document.querySelectorAll('#bar button')],setS=v=>{speed=v;bar.forEach(b=>b.setAttribute('aria-pressed',+b.dataset.s===v))};bar.forEach(b=>b.onclick=()=>setS(+b.dataset.s));setS(q.has('t')?0:speed);
+const io=new IntersectionObserver(es=>es.forEach(e=>{tiles.find(T=>T.el===e.target).seen=e.isIntersecting}),{rootMargin:'80px'});tiles.forEach(T=>{paint(T,time);io.observe(T.el)});
+if(!q.has('t'))requestAnimationFrame(function f(n){const d=Math.min(.1,(n-last)/1000);last=n;if(speed){time+=d*speed;for(const T of tiles)if(T.seen)paint(T,time)}requestAnimationFrame(f)});
+}
+</script></body></html>
