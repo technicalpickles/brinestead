@@ -125,3 +125,4 @@ Josh: "much better", with one note, on I build farmhand: "probably needs to show
 - When Josh is out on the phone, the house stays lit with Claude in it.
 - Still to do in the story: move everything along the new paths, merge `review/words.py` into `farm/story.json`, `me:"out"` on Nov 11, and use the cast's motions.
 - `shoot-day.sh` takes stills of page 6.
+- Josh on page 6: "is this supposed also be the sun in the night time? it's probably the moon and needs to be somewhere else in the sky". Night has a pale crescent moon now, high on the right. The sun is only there by day.
