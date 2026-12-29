@@ -245,7 +245,7 @@ function glow(c,cx,cy,rx,ry,[r,g,b],a){c.save();c.globalCompositeOperation='scre
 function house(c,x,y,on,n,sit){
  wall(c,x-31,y-28,62,28,'#b5714e','#8a5038');gable(c,x,y-45,70,16,'#7a5cc0','#5d4498');R(c,x+17,y-50,7,13,C.bg);R(c,x+18,y-49,5,12,'#8a5038');
  R(c,x-27,y-25,39,20,C.bg);R(c,x-26,y-24,37,18,on?'#ffdf98':'#2a2440');
- if(on&&sit)put(c,S.joshSit,x-13,y-8);R(c,x-25,y-9,34,3,on?'#c98a5a':'#4a3850');R(c,x-5,y-20,13,10,C.bg);if(on){R(c,x-4,y-19,11,7,C.plumD);R(c,x-3,y-17,6,1,C.mint);R(c,x-3,y-15,4,1,C.mag);R(c,x-3,y-13,7,1,C.amber)}
+ if(on&&sit){c.save();c.beginPath();c.rect(x-26,y-24,37,18);c.clip();put(c,S.joshSit,x-13,y-3);c.restore()}R(c,x-25,y-9,34,3,on?'#c98a5a':'#4a3850');R(c,x-5,y-20,13,10,C.bg);if(on){R(c,x-4,y-19,11,7,C.plumD);R(c,x-3,y-17,6,1,C.mint);R(c,x-3,y-15,4,1,C.mag);R(c,x-3,y-13,7,1,C.amber)}
  [[5,-22],[9,-19],[9,-14],[-6,-23],[0,-23],[-10,-21],[-10,-16],[9,-9]].slice(0,n).forEach(([a,b],i)=>R(c,x+a,y+b,3,3,on?['#ffe96a','#ff9ad6','#9ff0d0'][i%3]:'#6a6280'));
  R(c,x-8,y-24,1,18,'#8a5038');R(c,x-27,y-5,40,2,'#7a4630');door(c,x+21,y,C.pickleD);
  // a half-built thing, and the pickle patch

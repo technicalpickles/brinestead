@@ -94,3 +94,13 @@ Josh: "left comments, but overall looks good". Two comments: something on the No
 - Josh in chat: "'mostly' seems to be doing a lot, it wasn't doing anything when unattended". Right. Both runs that finished on the Mac (Nov 19 and Dec 6) logged "human approval required" then "approved". Unattended runs that worked before the Dec 6 move: zero.
 
 - Order changed, 2026-12-29. Josh: "did we give feedback on the cast yet? shouldn't that be before the repaint?" So Cast (7) comes before the repaint and Day into night (6). Motion agreed ("movement is good"). Originals of 07c, 08, 09, 10 and farm/ are in backup-before-repaint/. Two motions added to the cast: I build farmhand, farmhand needs my ok.
+
+## Cast, round 1 feedback (2026-12-29)
+Picks pasted by Josh: Walking: Shuffle. At my desk: Types. An issue goes up: Slaps on. An issue gets closed: Check gets stamped on. Brent has trouble: X marks puff out. I build farmhand: Dust cloud, then done. farmhand needs my ok: Claude waits outside. mill turns: Turns only when it has work. Plus 13 comments on the page. `farm/cast.js` is now round 2; round 1 is in git.
+- Fixed: legs at the desk, terminal on the screen, no sip, thinks now and then and walks around the desk; my head stays inside the house window (fixed in farm.html's `house()`, 07c-farm.html still has the old one); doubled hands (phone, hammer) come from drawing an arm over a body that already has it, so use `FREE` in cast.js.
+- Combined as asked: walks out plus fade to dark; reads side to side plus gets it; slaps on plus a pin; walks and scrolls plus stopping.
+- Carriage. Josh: "i hd imagined this carting me around when i'm driving it, vs the pickle jar when it's automous maybe?" Four things to ride in, and three ways to show Claude on its own. This replaces "Claude has the carriage" once picked. Note the jar already means plain code, so using it for Claude alone would give it two meanings.
+- Plain code: "different means of automation". Six ways, all with the jar.
+- almanac. Josh: "a collection of state of things in one place ... it's more like this is the building that writes and publishes it". The weather tower and telescope go. Three buildings to pick from. Once picked, check the words on the earlier pages for the tower or telescope.
+- farmhand packs up: boxes gone, and the arrow was wrong. mill is above farmhand in both layouts.
+- NOT done: anything outside the cast page and `house()`.

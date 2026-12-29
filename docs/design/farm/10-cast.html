@@ -7,15 +7,15 @@
 *{box-sizing:border-box}body{margin:0;background:#14111f;color:#dfe3e6;font:16px/1.45 system-ui,sans-serif;color-scheme:dark}main{max-width:1180px;margin:0 auto;padding:14px 12px 60px}
 h1{font:34px/1 VT323,monospace;color:#00e0a4;margin:0 0 6px}h2{font:30px/1 VT323,monospace;color:#ffcf4d;margin:34px 0 4px}h3{font:24px/1 VT323,monospace;margin:18px 0 0}p{margin:2px 0 8px;color:#c9b8ff;max-width:70ch}
 #bar{position:sticky;top:0;z-index:2;display:flex;gap:6px;background:#14111f;padding:8px 0}button{font:20px/1.05 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;cursor:pointer}#bar button{flex:1;min-height:44px}#bar button[aria-pressed=true]{background:#00e0a4;border-color:#00e0a4;color:#14111f}
-.g{display:grid;grid-template-columns:1fr;gap:0 28px}.v{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.v button{padding:0 0 6px;display:flex;flex-direction:column;font-size:18px}.v canvas{display:block;width:100%;image-rendering:pixelated;margin-bottom:5px}.v b{font-weight:400;padding:0 4px;margin:auto}.v small{display:block;font-size:15px;color:#ffcf4d}.v button[aria-pressed=true]{border-color:#00e0a4;background:#0f4b40;box-shadow:0 0 0 2px #00e0a4}
+.g{display:grid;grid-template-columns:1fr;gap:0 28px}.v{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.v.n2,.v.n4{grid-template-columns:repeat(2,minmax(0,1fr))}.one{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.one .v{grid-template-columns:1fr;margin-top:auto}.one section{display:flex;flex-direction:column}.v button{padding:0 0 6px;display:flex;flex-direction:column;font-size:18px}.v canvas{display:block;width:100%;image-rendering:pixelated;margin-bottom:5px}.v b{font-weight:400;padding:0 4px;margin:auto}.v small{display:block;font-size:15px;color:#ffcf4d}.v button[aria-pressed=true]{border-color:#00e0a4;background:#0f4b40;box-shadow:0 0 0 2px #00e0a4}
 input,textarea{display:block;width:100%;margin-top:6px;font:16px/1.4 system-ui,sans-serif;color:#dfe3e6;background:#1b1730;border:2px solid #2f2848;padding:7px 9px}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #ffcf4d}#copy{width:100%;min-height:54px;margin-top:8px;background:#00e0a4;border-color:#00e0a4;color:#14111f;font-size:24px}
-@media(min-width:1000px){.g{grid-template-columns:1fr 1fr}}
+@media(min-width:1000px){.g{grid-template-columns:1fr 1fr}.one{grid-template-columns:repeat(5,minmax(0,1fr))}}
 </style></head><body><main>
 <h1>The farm's cast</h1>
-<p>Every character and motion, three ways. "Now" is what the story uses today. Tap the ones you like, and add a note if none of them is right.</p>
+<p>Round 2. Six things need a pick. Below those are the ones I changed from your comments, then the ones you already settled.</p>
 <div id="bar"><button data-s="1">Full speed</button><button data-s="0.3">Slow</button><button data-s="0">Pause</button></div>
 <div id="all"></div>
-<h2>Your picks</h2><p id="cnt"></p><textarea id="out" rows="6" readonly aria-label="Your picks as text"></textarea><button id="copy">Copy my picks</button>
+<h2>Your picks</h2><p>For the single ones, tap it if it looks right, or write what is off.</p><p id="cnt"></p><textarea id="out" rows="6" readonly aria-label="Your picks as text"></textarea><button id="copy">Copy my picks</button>
 </main><script>
 {
 
@@ -233,7 +233,7 @@ function glow(c,cx,cy,rx,ry,[r,g,b],a){c.save();c.globalCompositeOperation='scre
 function house(c,x,y,on,n,sit){
  wall(c,x-31,y-28,62,28,'#b5714e','#8a5038');gable(c,x,y-45,70,16,'#7a5cc0','#5d4498');R(c,x+17,y-50,7,13,C.bg);R(c,x+18,y-49,5,12,'#8a5038');
  R(c,x-27,y-25,39,20,C.bg);R(c,x-26,y-24,37,18,on?'#ffdf98':'#2a2440');
- if(on&&sit)put(c,S.joshSit,x-13,y-8);R(c,x-25,y-9,34,3,on?'#c98a5a':'#4a3850');R(c,x-5,y-20,13,10,C.bg);if(on){R(c,x-4,y-19,11,7,C.plumD);R(c,x-3,y-17,6,1,C.mint);R(c,x-3,y-15,4,1,C.mag);R(c,x-3,y-13,7,1,C.amber)}
+ if(on&&sit){c.save();c.beginPath();c.rect(x-26,y-24,37,18);c.clip();put(c,S.joshSit,x-13,y-3);c.restore()}R(c,x-25,y-9,34,3,on?'#c98a5a':'#4a3850');R(c,x-5,y-20,13,10,C.bg);if(on){R(c,x-4,y-19,11,7,C.plumD);R(c,x-3,y-17,6,1,C.mint);R(c,x-3,y-15,4,1,C.mag);R(c,x-3,y-13,7,1,C.amber)}
  [[5,-22],[9,-19],[9,-14],[-6,-23],[0,-23],[-10,-21],[-10,-16],[9,-9]].slice(0,n).forEach(([a,b],i)=>R(c,x+a,y+b,3,3,on?['#ffe96a','#ff9ad6','#9ff0d0'][i%3]:'#6a6280'));
  R(c,x-8,y-24,1,18,'#8a5038');R(c,x-27,y-5,40,2,'#7a4630');door(c,x+21,y,C.pickleD);
  // a half-built thing, and the pickle patch
@@ -246,128 +246,129 @@ const PHONE={W:220,H:232,hz:32,sun:[118,30],almanac:[17,88],mill:[56,86],farmhan
 const NAMES={almanac:['almanac',50],mill:['mill',66],farmhand:['farmhand',46],github:['the forge',50],brent:['Brent',50],skift:['skift',45]};
 const WIN={almanac:[[-11,-27],[1,-27]],mill:[[-3,-25]],farmhand:[[-12,-15]],brent:[[-12,-16]],github:[],skift:[]};
 
-// The cast. Each version is draw(c,x,y,t): stand it at x,y (feet or doorstep) and show it t seconds in.
+// The cast, round 2. Each version is draw(c,x,y,t): stand it at x,y (feet or doorstep) and show it t seconds in.
+// Round 1, with the versions that weren't picked, is in this file's git history.
 const HEAD=sprite(JOSH.slice(0,13)),TORSO=sprite(JOSH.slice(13)),fr=(t,n,per)=>Math.floor((t%per)/per*n),ph=(t,per)=>(t%per)/per,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),shade=(c,x,y,w)=>R(c,x-w/2,y-1,w,2,'rgba(10,6,20,.35)');
+// My body with an arm lifted off it: L, R or B(oth). Draw the lifted arm yourself, or it shows twice.
+const BARE=["..HHhhBBBBhhHH..",".HHHHhWhhWhHHHH.","..HHHHWHHWHHHH..","...HHHWHHWHHH...","...HHHHHHHHHH...","...HhhhhhhhhH...","...HHHHHHHHHH..."],FULL=JOSH.slice(13).map(r=>r.padEnd(16,'.'));
+const mix=(l,r)=>sprite(FULL.map((_,i)=>l[i].slice(0,8)+r[i].slice(8))),FREE={L:mix(BARE,FULL),R:mix(FULL,BARE),B:mix(BARE,BARE)};
 function josh(c,x,y,o={}){const b=o.bob||0,[a,la,d,lb]=o.legs||[0,0,0,0],k=o.back?['J','j']:['j','J'];
  R(c,x-5+a,y-4-la,4,3,PAL[k[0]]);R(c,x-5+a,y-1-la,4,1,PAL.N);R(c,x+d,y-4-lb,4,3,PAL[k[1]]);R(c,x+d,y-1-lb,4,1,PAL.N);
- put(c,TORSO,x,y-4-b);if(o.arm){R(c,x-8,y-10-b+o.arm,3,4,PAL.H);R(c,x-8,y-6-b+o.arm,3,2,PAL.S);R(c,x+5,y-10-b-o.arm,3,4,PAL.H);R(c,x+5,y-6-b-o.arm,3,2,PAL.S)}
- put(c,HEAD,x+(o.hx||0),y-11-b-(o.hy||0))}
-const STEP=[{legs:[-2,0,2,0],arm:1},{legs:[1,0,-1,2],bob:1},{legs:[-2,0,2,0],arm:-1,back:1},{legs:[1,2,-1,0],bob:1,back:1}];
+ put(c,FREE[o.free]||TORSO,x,y-4-b);put(c,HEAD,x+(o.hx||0),y-11-b-(o.hy||0))}
+const STEP=[{legs:[-2,0,2,0]},{legs:[1,0,-1,2],bob:1},{legs:[-2,0,2,0],back:1},{legs:[1,2,-1,0],bob:1,back:1}];
 const BODY=sprite(["..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","OOOOOOOOOOOOOOOO","OOOOOOOOOOOOOOOO","..OOOOOOOOOOOO..","..oooooooooooo.."]);
 function claude(c,x,y,o={}){const h=o.hop||0,L=o.legs===1?[2,4,11,13]:o.legs===2?[4,6,9,11]:[3,5,10,12];for(const l of L)R(c,x-8+l,y-2-h,1,2,PAL.O);put(c,BODY,x+(o.lean||0),y-2-h);
  const e=(o.eye||0)+(o.lean||0),ey=y-7-h+(o.ey||0);for(const q of[-4,3])o.blink?R(c,x+q+e,ey+1,1,1,PAL.X):R(c,x+q+e,ey,1,2,PAL.X)}
-const CART=sprite(["....AAAAAAAAAAAAAA....","..PPPPPPPPPPPPPPPPPP..",".PPWWPPWWPPWWPPWWPPPP.",".aaaaaaaaaaaaaaaaaaaa.","..a..............a....","..a..............a....","..a..............a....","..a..............a....","..hHHHHHHHHHHHHHHh....","..hHHHAHHHHHHAHHHh....","..hHHHHHHHHHHHHHHhaaaa","...hhhhhhhhhhhhhh....."]);
 function wheel(c,x,y,a){for(let k=0;k<20;k++){const n=k/20*6.283;R(c,x+Math.cos(n)*2.7,y+Math.sin(n)*2.7,1,1,PAL.A)}for(const q of[0,1.57]){for(const r of[-1.6,-.8,0,.8,1.6])R(c,x+Math.cos(a+q)*r,y+Math.sin(a+q)*r,1,1,q?PAL.a:PAL.A)}}
-function cart(c,x,y,t,b=0,inside){if(inside){R(c,x-7,y-14-b,12,7,PAL.O);const w=ph(t,3)>.94;for(const e of[-4,2])R(c,x+e,y-12-b+(w?1:0),1,w?1:2,PAL.X)}put(c,CART,x,y-4-b);wheel(c,x-7,y-3,t*7);wheel(c,x+4,y-3,t*7)}
 const paper=(c,x,y,closed,w=10)=>{const l=Math.round(x-w/2);if(!closed){c.drawImage(S.issue,l,y,w,9);return}R(c,l,y,w,9,PAL.X);R(c,l+1,y+1,w-2,7,C.muted);if(w>7){R(c,l+2,y+2,w-5,1,C.edge);R(c,l+w-7,y+3,6,5,C.mint);R(c,l+w-6,y+5,1,1,PAL.W);R(c,l+w-5,y+6,1,1,PAL.W);R(c,l+w-4,y+5,1,1,PAL.W);R(c,l+w-3,y+4,1,1,PAL.W)}};
 const board=(c,dx=0)=>{R(c,0,0,56,44,'#5a4a94');for(let y=5;y<44;y+=6)R(c,0,y,56,1,'#42357a');R(c,6+dx,5,44,34,C.bg);R(c,7+dx,6,42,32,PAL.a);R(c,7+dx,6,42,1,'#d3a144');for(let i=0;i<14;i++)R(c,10+dx+(i*17)%37,10+(i*11)%26,1,1,'#9a7020')};
 const big=(c,s,x,y,n)=>{c.imageSmoothingEnabled=false;c.drawImage(s,Math.round(x-s.width*n/2),Math.round(y-s.height*n/2),s.width*n,s.height*n)};
-const box=(c,x,y)=>{R(c,x,y-8,9,8,C.bg);R(c,x+1,y-7,7,6,'#d9a066');R(c,x+4,y-7,1,6,'#ecc794')};
-function tower(c,x,y,ang,col){const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;const q=l.getContext('2d');BUILDINGS.almanac.draw(q,x,y,0);q.clearRect(x-3,0,40,y-34);c.drawImage(l,0,0);
- for(let i=0;i<12;i++){const w=Math.round(Math.sqrt(144-(11-i)**2));R(c,x-w-1,y-46+i,w*2+2,1,C.bg)}
- for(let i=0;i<12;i++){const w=Math.round(Math.sqrt(144-(11-i)**2));R(c,x-w,y-46+i,w*2,1,i<4?'#a7ffe6':C.mint)}R(c,x-3,y-46,5,12,C.bg);
- for(let r=0;r<13;r++)R(c,x-2+Math.cos(ang)*r,y-39-Math.sin(ang)*r,4,3,r>10?col||C.amber:C.ink)}
-const ex=(c,x,y,a=1)=>{for(let j=0;j<5;j++){R(c,x+j,y+j,1,1,`rgba(255,90,106,${a})`);R(c,x+4-j,y+j,1,1,`rgba(255,90,106,${a})`)}};
-function desk(c,x,y,t,o={}){put(c,TORSO,x-6,y-9);put(c,HEAD,x-6+(o.hx||0),y-16-(o.hy||0));
+const disc=(c,x,y,r,col)=>{for(let j=-r;j<=r;j++){const w=Math.round(Math.sqrt(r*r-j*j));R(c,x-w,y+j,w*2+1,1,col)}};
+function spokes(c,x,y,r,a,rim=PAL.a){for(let k=0;k<44;k++){const n=k/44*6.283;R(c,x+Math.cos(n)*r,y+Math.sin(n)*r,1,1,rim)}for(let q=0;q<3;q++)for(let k=-r+1;k<r;k++)R(c,x+Math.cos(a+q*1.05)*k,y+Math.sin(a+q*1.05)*k,1,1,PAL.H)}
+// The terminal on my desk: Claude Code in the corner, code scrolling by, a cursor.
+function term(c,x,y,t,on){R(c,x,y,19,15,C.bg);R(c,x+1,y+1,17,13,C.plumL);R(c,x+2,y+2,15,11,'#07110f');R(c,x+7,y+15,5,2,C.muted);
+ R(c,x+3,y+3,5,2,C.clay);R(c,x+4,y+3,1,1,C.bg);R(c,x+6,y+3,1,1,C.bg);R(c,x+3,y+5,1,1,C.clay);R(c,x+7,y+5,1,1,C.clay);R(c,x+10,y+4,5,1,C.muted);
+ const n=on?Math.floor(t*2.5):4;for(let i=0;i<2;i++){const k=n+i;R(c,x+3+(k*7)%4,y+7+i*2,3+(k*5)%6,1,k%5===2?C.mag:C.mint);if(k%3)R(c,x+13,y+7+i*2,2,1,'#0f8a68')}
+ R(c,x+3,y+11,1,1,C.amber);const w=on?Math.floor(t*6)%8:0;R(c,x+5,y+11,w,1,C.ink);if(on||t%1>.5)R(c,x+5+w,y+11,1,1,C.mint)}
+// me is 'type', 'think', or null when I'm up. up is where I'm walking: behind the desk or in front of it.
+function desk(c,x,y,t,me,up){if(up&&up.y<y)josh(c,up.x,up.y,STEP[fr(t,4,.62)]);
+ if(me){R(c,x-13,y-9,14,2,C.plumL);R(c,x-7,y-7,2,5,C.muted);R(c,x-10,y-2,8,1,C.muted);R(c,x-11,y-9,4,7,PAL.J);R(c,x-5,y-9,4,7,PAL.J);R(c,x-11,y-2,4,2,PAL.N);R(c,x-5,y-2,4,2,PAL.N);
+  put(c,FREE.B,x-6,y-9);put(c,HEAD,x-6+(me==='think'?1:0),y-16+(me==='type'&&fr(t,2,.9)?1:0))}
  R(c,x-21,y-11,42,4,C.bg);R(c,x-20,y-11,40,3,'#c98a5a');R(c,x-20,y-8,40,1,'#8a5638');R(c,x-19,y-7,3,7,'#8a5638');R(c,x+16,y-7,3,7,'#8a5638');
- R(c,x+3,y-25,17,13,C.bg);R(c,x+4,y-24,15,10,C.plumD);for(let i=0;i<3;i++)R(c,x+6,y-22+i*3,o.screen===false?7-i:4+((Math.floor(t*3)+i*3)%8),1,[C.mint,C.mag,C.amber][i]);R(c,x+9,y-12,5,1,C.muted);
- const k=o.type?Math.floor(t*8)%2:0;if(!o.lh)R(c,x-11,y-12-k,3,2,PAL.S);if(!o.rh)R(c,x-3,y-13+k,3,2,PAL.S);if(!o.mug){R(c,x-19,y-16,4,5,C.pickle);R(c,x-19,y-17,4,1,C.lid)}}
-const phone=(c,x,y,t)=>{R(c,x,y,5,8,C.bg);R(c,x+1,y+1,3,6,'#a7ffe6');if(t!=null)for(let i=0;i<2;i++)R(c,x+1,y+1+((i*3+Math.floor(t*4))%6),3,1,'#4fa8b0')},shine=(c,x,y)=>glow(c,x,y,18,16,[90,230,210],.6);
-function home(c,x,y,on,sit){const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;const q=l.getContext('2d');house(q,x,y,on,4,sit);if(!on){q.globalCompositeOperation='source-atop';q.fillStyle='rgba(22,14,60,.45)';q.fillRect(0,0,l.width,l.height)}c.drawImage(l,0,0)}
+ term(c,x+2,y-28,t,me==='type');R(c,x-19,y-16,4,5,C.pickle);R(c,x-19,y-17,4,1,C.lid);
+ if(me){const k=me==='type'?Math.floor(t*8)%2:0;R(c,x-13,y-14,3,3,PAL.H);R(c,x-11,y-12-k,3,2,PAL.S);R(c,x-1,y-14,3,3,PAL.H);if(me==='think'){R(c,x-2,y-16,3,3,PAL.S);for(let i=0;i<1+fr(t,3,1.8);i++)R(c,x-12+i*5,y-33,2,2,C.edge)}else R(c,x-3,y-13+k,3,2,PAL.S)}
+ if(up&&up.y>=y){shade(c,up.x,up.y,16);josh(c,up.x,up.y,STEP[fr(t,4,.62)])}}
+// Loops of walking for a seconds, then standing for b.
+const stopgo=(t,a,b)=>({go:t%(a+b)<a,d:Math.floor(t/(a+b))*a+Math.min(t%(a+b),a)}),shine=(c,x,y)=>glow(c,x,y,18,16,[90,230,210],.6);
+const layer=c=>{const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;return[l,l.getContext('2d')]};
+function home(c,x,y,on,sit){const[l,q]=layer(c);house(q,x,y,on,4,sit);if(!on){q.globalCompositeOperation='source-atop';q.fillStyle='rgba(22,14,60,.45)';q.fillRect(0,0,l.width,l.height)}c.drawImage(l,0,0)}
+function dim(c,x,y,p){home(c,x,y,p<1,false);if(p<=0||p>=1)return;const[l,q]=layer(c);home(q,x,y,false,false);for(let j=0;j<l.height;j++)for(let i=0;i<l.width;i++)if(p<=B4(i,j))q.clearRect(i,j,1,1);c.drawImage(l,0,0)}
+// Claude pulling something I ride in.
+const pull=(c,x,y,t)=>{shade(c,x-1,y,48);claude(c,x+17,y,{legs:fr(t,2,.25)+1})},rein=(c,x0,y0,x1,y1)=>{for(let i=0;i<=12;i++)R(c,x0+(x1-x0)*i/12,y0+(y1-y0)*i/12+Math.sin(i/12*3.14)*2,1,1,PAL.a)};
+const ride=(c,x,y)=>{put(c,FREE.B,x,y);put(c,HEAD,x,y-7);R(c,x-6,y-4,3,3,PAL.H);R(c,x+4,y-4,3,3,PAL.H);R(c,x-3,y-3,2,2,PAL.S);R(c,x+3,y-3,2,2,PAL.S)};
+const tire=(c,x,y,t)=>{disc(c,x,y-3,2,C.bg);R(c,x+(fr(t,2,.3)?1:-1),y-3,1,1,C.amber)};
+const jar=(c,x,y)=>{put(c,S.jar,x,y);put(c,S.issue,x,y-16)},mark=(c,x,y)=>{R(c,x,y,3,7,C.amber);R(c,x,y+8,3,3,C.amber)};
+// One page of the almanac, 9 by 11. A bad one has a line in red.
+const page=(c,x,y,bad)=>{R(c,x,y,9,11,C.bg);R(c,x+1,y+1,7,9,'#fff6e0');for(let i=0;i<4;i++)R(c,x+2,y+2+i*2,i%2?4:5,1,bad&&i===1?PAL.R:C.muted)};
 // farmhand, built up to hh pixels from the ground. Its window stays dark until it is done.
 function part(c,x,y,hh,t,lit){const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;const q=l.getContext('2d');BUILDINGS.farmhand.draw(q,x,y,t,{farmhand:1});if(!lit){R(q,x-12,y-15,6,6,'#2a2450')}if(hh<60)q.clearRect(0,0,l.width,y-hh);c.drawImage(l,0,0);if(lit)glow(c,x-9,y-12,20,18,[255,190,95],.6)}
 const frame=(c,x,y)=>BUILDINGS.farmhand.draw(c,x,y,0,{farmhand:0}),half=(c,x,y)=>{frame(c,x,y);part(c,x,y,9,0)};
-function hammer(c,x,y,t,on){shade(c,x,y,16);put(c,S.josh0,x,y);const up=on&&fr(t,2,.36)===0,hx=x-9,hy=y-9;R(c,hx,hy,3,3,PAL.S);if(up){R(c,hx,hy-7,2,7,'#8a5638');R(c,hx-2,hy-10,6,4,C.bg);R(c,hx-1,hy-9,4,2,C.ink)}else{R(c,hx-5,hy,6,2,'#8a5638');R(c,hx-8,hy-2,4,6,C.bg);R(c,hx-7,hy-1,2,4,C.ink);if(on){R(c,hx-11,hy-3,1,1,C.amber);R(c,hx-11,hy+4,1,1,C.amber)}}}
+function hammer(c,x,y,t,on){shade(c,x,y,16);josh(c,x,y,{free:'L'});const up=on&&fr(t,2,.36)===0,hx=x-10,hy=y-10;R(c,x-8,y-11,3,4,PAL.H);R(c,hx,hy,3,3,PAL.S);if(up){R(c,hx,hy-7,2,7,'#8a5638');R(c,hx-2,hy-10,6,4,C.bg);R(c,hx-1,hy-9,4,2,C.ink)}else{R(c,hx-5,hy,6,2,'#8a5638');R(c,hx-8,hy-2,4,6,C.bg);R(c,hx-7,hy-1,2,4,C.ink);if(on){R(c,hx-11,hy-3,1,1,C.amber);R(c,hx-11,hy+4,1,1,C.amber)}}}
 const OK=sprite(["....X...XX.","XXX.X.X...X","X.X.XX...X.","X.X.X.X....","XXX.X.X..X."]);
 const ask=(c,x,y)=>{R(c,x-8,y-10,17,11,C.bg);R(c,x-7,y-9,15,9,C.ink);R(c,x-1,y+1,3,2,C.bg);R(c,x,y,1,2,C.ink);c.drawImage(OK,x-5,y-7)};
+const scurry=(c,x,y,t)=>{shade(c,x,y,14);claude(c,x,y,{legs:fr(t,2,.14)+1,lean:1,eye:1,hop:fr(t,2,.28)?0:0});if(fr(t,3,.42)<2){R(c,x-12-fr(t,3,.42)*2,y-2-fr(t,3,.42),2,2,'rgba(255,220,240,.55)')}};
 const CAST=[
-['Me',[
- ['me-walk','Walking','To the forge and back.',{go:22},
-  ['Shuffle',(c,x,y,t)=>{shade(c,x,y,16);put(c,fr(t,2,.29)?S.josh1:S.josh2,x,y)}],
-  ['Stride',(c,x,y,t)=>{shade(c,x,y,16);josh(c,x,y,STEP[fr(t,4,.62)])}],
-  ['Bounce',(c,x,y,t)=>{const p=ph(t,.42),h=Math.round(Math.sin(p*Math.PI)*3),o=fr(t,2,.84);shade(c,x,y,16-h*2);josh(c,x,y-(h>1?1:0),{bob:h>1?h-1:0,hy:p<.15?-1:0,legs:h>1?(o?[-1,1,1,0]:[-1,0,1,1]):[-1,0,1,0],arm:o?1:-1,back:o})}]],
- ['me-desk','At my desk','Whenever I am home.',{room:1},
-  ['Sits still',(c,x,y,t)=>desk(c,x,y,0,{screen:false})],
-  ['Types',(c,x,y,t)=>desk(c,x,y,t,{type:1,hy:fr(t,2,.9)?0:-1})],
-  ['Types, thinks, sips',(c,x,y,t)=>{const p=t%7;if(p<3)desk(c,x,y,t,{type:1});else if(p<4.8){desk(c,x,y,0,{screen:false,rh:1,hx:-1,hy:0});R(c,x-4,y-17,3,3,PAL.S);R(c,x-3,y-14,3,3,PAL.H)}else{const u=p>5.1&&p<6.6;desk(c,x,y,0,{screen:false,lh:1,mug:1,hy:u?1:0});const my=u?y-22:y-16;R(c,x-15,my,5,5,C.pickle);R(c,x-15,my-1,5,1,C.lid);R(c,x-14,my+4,3,2,PAL.S)}}]],
- ['me-phone','Out, on my phone','Nov 11. Still working, just not at the desk.',{night:1},
-  ['Holds it up',(c,x,y,t)=>{shade(c,x,y,16);put(c,S.josh0,x,y);phone(c,x+6,y-12);shine(c,x+8,y-8)}],
-  ['Scrolls',(c,x,y,t)=>{shine(c,x,y-9);shade(c,x,y,16);josh(c,x,y,{hy:-1});phone(c,x-2,y-10,t);R(c,x-4,y-6,2,3,PAL.S);R(c,x+3,y-6-fr(t,2,.5),2,3,PAL.S)}],
-  ['Walks and scrolls',(c,x,y,t)=>{shine(c,x,y-9);shade(c,x,y,16);const s=STEP[fr(t,4,.95)];josh(c,x,y,{...s,arm:0,hy:-1});const b=s.bob||0;phone(c,x-2,y-10-b,t);R(c,x-4,y-6-b,2,3,PAL.S);R(c,x+3,y-6-b,2,3,PAL.S)},{go:14}]],
- ['me-leave','Leaving the house','When it goes quiet.',{night:1,H:54},
-  ['Fades to dark',(c,x,y,t)=>{const p=t%4.5;home(c,x-6,y,p<3,p<3);if(p>=2&&p<3){const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;const q=l.getContext('2d');home(q,x-6,y,false,false);for(let j=0;j<l.height;j++)for(let i=0;i<l.width;i++)if(p-2<=B4(i,j))q.clearRect(i,j,1,1);c.drawImage(l,0,0)}}],
-  ['Lights go out in turn',(c,x,y,t)=>{const p=t%5;home(c,x-6,y,p<3.4,p<1.3);if(p>=2.2&&p<3.4){R(c,x-10,y-19,11,7,'#1a1430')}}],
-  ['Walks out, then dark',(c,x,y,t)=>{const p=t%5.5,w=p-1.6;home(c,x-6,y,p<2.3,p<1.2);if(w>0){josh(c,x+15+w*11,y,STEP[fr(t,4,.62)])}}]],
-]],
-['Claude',[
- ['claude-travel','How Claude travels','To the forge and back.',{go:22},
-  ['Pulls the carriage',(c,x,y,t)=>{shade(c,x-1,y,46);carrier(c,'model',x-2,y,1,t,null,true)}],
-  ['Pulls, wheels turn',(c,x,y,t)=>{shade(c,x-1,y,46);const b=ph(t,.8)<.16?1:0;cart(c,x-13,y,t,b);claude(c,x+13,y,{legs:fr(t,2,.25)+1})}],
-  ['Rides inside',(c,x,y,t)=>{shade(c,x,y,24);const b=ph(t,.6)<.2?1:0;cart(c,x,y,t,b,true);const s=Math.round(Math.sin(t*5));R(c,x+11,y-9-b,1,3,PAL.a);R(c,x+10+s,y-6-b,3,3,PAL.A);glow(c,x+11+s,y-5,9,8,[255,207,77],.6)}]],
- ['claude-walk','On foot','If there is no carriage. The story does not use this yet.',{go:18,fresh:1},
-  ['Shuffle',(c,x,y,t)=>{shade(c,x,y,14);put(c,fr(t,2,.29)?S.claude1:S.claude0,x,y-fr(t,2,.29))}],
-  ['Hop',(c,x,y,t)=>{const h=Math.round(Math.sin(ph(t,.5)*Math.PI)*5);shade(c,x,y,14-h);claude(c,x,y,{hop:h,legs:h>2?2:0,ey:h>2?-1:0})}],
-  ['Scurry',(c,x,y,t)=>{shade(c,x,y,14);claude(c,x,y,{legs:fr(t,2,.14)+1,lean:1,eye:1,hop:fr(t,2,.28)?0:0});if(fr(t,3,.42)<2){R(c,x-12-fr(t,3,.42)*2,y-2-fr(t,3,.42),2,2,'rgba(255,220,240,.55)')}}]],
- ['claude-look','Looking into an issue','Before it says "found it" or "nothing to build".',{},
-  ['Stands there',(c,x,y,t)=>{shade(c,x-6,y,14);put(c,S.claude0,x-6,y);put(c,S.issue,x+13,y-2)}],
-  ['Reads, side to side',(c,x,y,t)=>{shade(c,x-6,y,14);const e=[0,1,2,2,1,0][fr(t,6,1.8)];claude(c,x-6,y,{eye:e,blink:ph(t,3.1)>.95});put(c,S.issue,x+13,y-2);R(c,x+9,y-9+fr(t,3,5.4)*2,1+e*3,1,C.mint)}],
-  ['Thinks, then gets it',(c,x,y,t)=>{const p=t%4;const got=p>2.9;shade(c,x-6,y,14);claude(c,x-6,y,{hop:got&&p<3.2?3:0,ey:got?0:-1,eye:got?0:1});put(c,S.issue,x+13,y-2);if(!got)for(let i=0;i<Math.min(3,1+Math.floor(p/.6));i++)R(c,x-11+i*5,y-16,2,2,C.ink);else{R(c,x-7,y-22,3,6,C.amber);R(c,x-7,y-15,3,2,C.amber)}}]],
-]],
-['Plain code',[
- ['code-who','What plain code looks like','almanac sends it. No model in there, so it does the same thing every time.',{go:20},
-  ['Pickle jar',(c,x,y,t)=>{shade(c,x,y,14);const f=fr(t,2,.29);put(c,S.jar,x,y-f);put(c,S.issue,x,y-16-f)}],
+['Pick one of each',[
+ ['claude-pull','Claude carts me around','When I am driving: I say what to do, Claude does the pulling.',{go:22},
+  ['Hay wagon',(c,x,y,t)=>{pull(c,x,y,t);const b=ph(t,.8)<.16?1:0;ride(c,x-12,y-12-b);R(c,x-24,y-14-b,8,4,C.amber);R(c,x-8,y-14-b,8,4,C.amber);R(c,x-22,y-15-b,4,1,PAL.a);R(c,x-6,y-15-b,4,1,PAL.a);R(c,x-26,y-11-b,28,6,C.bg);R(c,x-25,y-10-b,26,4,'#c98a5a');R(c,x-25,y-8-b,26,1,'#8a5638');R(c,x+1,y-7,8,1,'#8a5638');wheel(c,x-20,y-3,t*7);wheel(c,x-4,y-3,t*7);rein(c,x-7,y-15,x+9,y-9)}],
+  ['Rickshaw',(c,x,y,t)=>{pull(c,x,y,t);const b=ph(t,.7)<.16?1:0;R(c,x-22,y-32-b,1,20,PAL.a);R(c,x-3,y-32-b,1,20,PAL.a);ride(c,x-12,y-10-b);R(c,x-25,y-34-b,26,1,C.bg);R(c,x-24,y-33-b,24,2,C.mag);for(let i=0;i<6;i++)R(c,x-24+i*4,y-31-b,2,1,C.amber);R(c,x-22,y-10-b,20,5,C.bg);R(c,x-21,y-9-b,18,3,C.plumL);R(c,x-3,y-8,12,1,PAL.a);spokes(c,x-12,y-6,5,t*4,C.amber)}],
+  ['Little red wagon',(c,x,y,t)=>{pull(c,x,y,t);const b=ph(t,.6)<.16?1:0;ride(c,x-12,y-8-b);R(c,x-24,y-12-b,25,8,C.bg);R(c,x-23,y-11-b,23,6,'#e0344a');R(c,x-23,y-11-b,23,1,'#ff8a92');R(c,x-18,y-8-b,13,1,C.ink);for(let i=0;i<9;i++)R(c,x+i,y-6-i*.4,1,1,C.ink);tire(c,x-19,y,t);tire(c,x-5,y,t)}],
+  ['My desk chair',(c,x,y,t)=>{pull(c,x,y,t);const b=ph(t,.5)<.16?1:0;glow(c,x-12,y-17,20,16,[90,230,210],.4);R(c,x-20,y-23-b,16,14,C.bg);R(c,x-19,y-22-b,14,12,C.plumL);ride(c,x-12,y-8-b);R(c,x-20,y-9-b,17,3,C.bg);R(c,x-19,y-8-b,15,1,C.plumL);R(c,x-12,y-6,2,3,C.muted);R(c,x-18,y-3,13,1,C.muted);for(const q of[-18,-12,-6])R(c,x+q,y-2,2,2,C.bg);R(c,x-16,y-13-b,9,5,C.bg);R(c,x-15,y-12-b,7,3,C.muted);R(c,x-12,y-11-b,1,1,C.mint);R(c,x-4,y-7,13,1,PAL.a)}]],
+ ['claude-alone','Claude on its own','farmhand, on a timer, while I am away. Nobody riding.',{go:20},
+  ['Scurries on foot',(c,x,y,t)=>scurry(c,x,y,t)],
+  ['Scurries, with a wind-up key',(c,x,y,t)=>{const k=[4,3,1,3][fr(t,4,.8)];R(c,x-13,y-7,6,1,C.muted);R(c,x-14,y-7-k,2,k*2+1,C.amber);scurry(c,x,y,t)}],
+  ['Rides in a pickle jar',(c,x,y,t)=>{shade(c,x,y,24);const b=ph(t,.6)<.16?1:0;R(c,x-11,y-22-b,22,18,C.bg);R(c,x-10,y-21-b,20,16,'#7fd6cc');R(c,x-9,y-20-b,1,12,'#d8fff8');claude(c,x,y-5-b,{eye:fr(t,2,2.6)});R(c,x-11,y-25-b,22,4,C.bg);R(c,x-10,y-24-b,20,2,C.lid);tire(c,x-6,y,t);tire(c,x+6,y,t)}]],
+ ['code-who','What plain code looks like','almanac sends it with an issue. Always the pickle jar, moved along by a machine.',{go:20},
   ['Wind-up jar',(c,x,y,t)=>{shade(c,x,y,14);const k=[4,3,1,3][fr(t,4,.8)];R(c,x-10,y-8,4,1,PAL.v);R(c,x-10,y-8-k,2,k*2+1,C.amber);put(c,S.jar,x,y);put(c,S.issue,x,y-16)},{go:20,tick:.2}],
-  ['Cart on rails, no face',(c,x,y,t)=>{for(let i=-1;i<9;i++)R(c,i*8-(t*20)%8,y,3,3,'#8a5638');R(c,0,y-1,56,1,C.muted);const b=ph(t,.7)<.12?1:0;R(c,x-11,y-13-b,22,10,C.bg);R(c,x-10,y-12-b,20,8,C.plumL);R(c,x-10,y-12-b,20,2,C.muted);R(c,x-7,y-8-b,2,2,fr(t,2,1)?C.mint:C.pickleD);R(c,x-3,y-8-b,9,1,C.plumD);R(c,x-3,y-6-b,6,1,C.plumD);wheel(c,x-6,y-4,t*7);wheel(c,x+6,y-4,t*7);put(c,S.issue,x,y-13-b)}]],
+  ['Toy train',(c,x,y,t)=>{for(let i=-1;i<9;i++)R(c,i*8-(t*20)%8,y,3,3,'#8a5638');R(c,0,y-1,56,1,C.muted);jar(c,x-9,y-5);R(c,x-18,y-6,18,3,C.bg);R(c,x-17,y-5,16,1,C.plumL);R(c,x,y-4,3,1,C.muted);R(c,x+3,y-13,17,10,C.bg);R(c,x+4,y-9,15,5,'#e0344a');R(c,x+4,y-12,6,4,'#e0344a');R(c,x+5,y-11,3,2,C.glass);R(c,x+14,y-15,4,6,C.bg);R(c,x+15,y-14,2,5,C.amber);for(const q of[-14,-4,7,15])tire(c,x+q,y,t);for(let k=0;k<3;k++){const p=ph(t+k*.4,1.2);R(c,x+14-p*12,y-18-p*9,3,3,`rgba(240,226,238,${.8-p*.8})`)}}],
+  ['Conveyor belt',(c,x,y,t)=>{const X=(t*18)%84-14;R(c,0,y-7,56,8,C.bg);R(c,0,y-6,56,2,C.muted);for(let i=0;i<8;i++)R(c,(i*8+t*18)%64-4,y-6,2,2,C.ink);for(let i=0;i<7;i++){disc(c,4+i*8,y-2,1,C.plumL);R(c,4+i*8+(fr(t,2,.3)?1:-1),y-2,1,1,C.ink)}jar(c,X,y-6)},{go:0}],
+  ['Propeller',(c,x,y,t)=>{shade(c,x,y,10);const Y=y-11+Math.round(Math.sin(t*4));put(c,S.jar,x,Y);R(c,x,Y-18,1,4,C.muted);const w=[12,7,2,7][fr(t,4,.22)];R(c,x-w,Y-19,w*2+1,1,C.ink);R(c,x-w,Y-20,w,1,C.muted);R(c,x-4,Y,1,2,PAL.a);R(c,x+3,Y,1,2,PAL.a);put(c,S.issue,x,Y+11)}],
+  ['Robot vacuum',(c,x,y,t)=>{shade(c,x,y,24);jar(c,x,y-5);R(c,x-12,y-6,24,5,C.bg);R(c,x-11,y-5,22,3,C.edge);R(c,x-11,y-5,22,1,C.muted);R(c,x+7,y-4,2,1,fr(t,2,.8)?C.mint:C.pickleD);R(c,x-9,y-1,4,1,C.bg);R(c,x+5,y-1,4,1,C.bg);for(let k=0;k<2;k++)R(c,x+14+k*3+fr(t,2,.3),y-1-k,1,1,PAL.a)}],
+  ['Through a pipe',(c,x,y,t)=>{const X=t%2.4*46-20;R(c,0,y-20,56,21,C.bg);R(c,0,y-19,56,19,'#2a4a6a');for(let k=0;k<4;k++)R(c,X-14-k*5,y-15+k*4,4,1,'#9fe8e0');put(c,S.jar,X,y-2);put(c,S.issue,X+13,y-5);R(c,0,y-18,56,1,'#9fe8e0');R(c,0,y-16,56,1,'#4f7a9a');for(const q of[8,44]){R(c,q,y-22,5,25,C.bg);R(c,q+1,y-21,3,23,C.muted);R(c,q+1,y-21,1,23,C.ink)}},{go:0}]],
+ ['almanac-house',"What almanac's building is",'It writes down the state of everything, and prints it. When one line is bad, that becomes an issue.',{H:72,night:1},
+  ['Print shop',(c,x,y,t)=>{const X=x-6,p=t%4;wall(c,X-20,y-30,40,30,'#2f7a72','#215a58');gable(c,X,y-46,48,15,C.plumL,C.plum);R(c,X-8,y-42,16,9,C.bg);R(c,X-7,y-41,7,7,'#fff6e0');R(c,X,y-41,7,7,'#fff6e0');R(c,X,y-41,1,7,C.muted);for(let i=0;i<3;i++){R(c,X-6,y-40+i*2,5,1,C.muted);R(c,X+2,y-40+i*2,4,1,C.muted)}
+   R(c,X-17,y-26,23,20,C.bg);R(c,X-16,y-25,21,18,'#ffdf98');for(const[q,k]of[[-10,4],[-1,-4]]){disc(c,X+q,y-19,4,C.plumD);spokes(c,X+q,y-19,3,t*k,C.muted)}R(c,X-16,y-14,21,2,'#fff6e0');for(let i=0;i<4;i++)R(c,X-16+(i*5+t*9)%20,y-14,1,1,C.muted);R(c,X-16,y-10,21,3,'#8a5638');door(c,X+13,y,C.lid);
+   for(let i=0;i<3;i++)R(c,X+22,y-2-i*2,9,1,'#fff6e0');if(p<2)page(c,X+21,y-22+clamp(p/.9)*5,0);else{page(c,X+21,y-17-clamp((p-2)/.5)*14,1);if(p>2.5)mark(c,X+24,y-45)}}],
+  ['A big open book',(c,x,y,t)=>{const p=t%5,n=Math.floor(clamp(p/2.6)*6),bad=p>1.75,X=x-4;wall(c,X-16,y-28,32,28,'#2f7a72','#215a58');windowLit(c,X-13,y-20);windowLit(c,X+7,y-20);door(c,X,y,C.lid);
+   for(let i=0;i<22;i++){const h=Math.round(i*.35);for(const q of[X-i-1,X+i]){R(c,q,y-47-h,1,20,C.bg);R(c,q,y-46-h,1,17,i>20?C.muted:'#fff6e0');R(c,q,y-29-h,1,2,C.mag)}}R(c,X-1,y-47,2,20,C.muted);
+   for(let i=0;i<6;i++){const full=i<n?1:i===n&&p<2.6?ph(p,2.6/6):0;for(let k=0;k<13*full;k++){const d=(i<3?-17:4)+k;R(c,X+d,y-44+i%3*5-Math.round(Math.abs(d)*.35),1,1,i===3&&bad?PAL.R:C.plum)}}
+   if(p<2.6){const d=(n<3?-17:4)+13*ph(p,2.6/6),Y=y-44+n%3*5-Math.abs(d)*.35;for(let k=0;k<9;k++)R(c,X+d+k*.7,Y-k,k>2?3:1,1,k>2?C.glass:C.bg)}
+   if(p>3){const u=p-3;page(c,X+8+u*6,y-56-Math.sin(clamp(u/1.4)*3.14)*6,1);if(u<1.2)mark(c,X-2,y-65)}}],
+  ['Dials and a paper strip',(c,x,y,t)=>{const p=t%4,bad=p>2&&p<3.7,X=x-6;wall(c,X-20,y-28,40,28,'#2f7a72','#215a58');gable(c,X,y-42,48,13,C.plumL,C.plum);
+   R(c,X-11,y-56,1,17,C.ink);const w=[7,4,1,4][fr(t,4,.6)];R(c,X-11-w,y-56,w*2+1,1,C.ink);R(c,X-12-w,y-57,3,3,C.mag);R(c,X-12+w,y-57,3,3,C.mag);R(c,X+9,y-54,1,14,C.ink);R(c,X+5,y-50,9,1,C.amber);R(c,X+12,y-51,2,3,C.amber);
+   for(let i=0;i<3;i++){const q=X-14+i*9,hot=bad&&i===1,a=hot?.4:1.6+Math.sin(t*1.3+i*2)*.7;disc(c,q,y-20,4,C.bg);disc(c,q,y-20,3,hot?'#ff9aa4':'#fff6e0');for(let r=0;r<4;r++)R(c,q+Math.cos(a)*r,y-20-Math.sin(a)*r,1,1,hot?PAL.r:C.bg)}
+   R(c,X-17,y-12,20,3,C.bg);R(c,X-14,y-10,8,10,'#fff6e0');for(let i=0;i<3;i++)R(c,X-13,y-10+(i*3+t*4)%9,5,1,bad&&i===1?PAL.R:C.muted);for(let i=0;i<8;i++)R(c,X-14-i*1.5,y-1+Math.round(Math.sin(i*1.4+t)),7,2,'#fff6e0');
+   door(c,X+13,y,C.lid);if(bad){mark(c,X+24,y-34);page(c,X+21,y-20,1)}}]],
+ ['me-phone','Out, on my phone','You liked walking, scrolling and sometimes stopping. This is only about how I hold it.',{night:1,pos:t=>stopgo(t,4.2,2.4).d*14},
+  ['Screen faces me',(c,x,y,t)=>{const g=stopgo(t,4.2,2.4),s=g.go?STEP[fr(t,4,.95)]:{},b=s.bob||0;shade(c,x,y,16);shine(c,x,y-15-b);josh(c,x,y,{...s,free:'B'});R(c,x-6,y-10-b,3,3,PAL.H);R(c,x+3,y-10-b,3,3,PAL.H);R(c,x-3,y-12-b,6,8,C.bg);R(c,x-2,y-11-b,4,6,C.plumL);R(c,x-1,y-10-b,1,1,C.ink);R(c,x-2,y-13-b,4,1,'#a7ffe6');R(c,x-5,y-8-b,2,3,PAL.S);R(c,x+3,y-8-b-(g.go?0:fr(t,2,.5)),2,3,PAL.S)}],
+  ['Out to the side',(c,x,y,t)=>{const g=stopgo(t,4.2,2.4),s=g.go?STEP[fr(t,4,.95)]:{},b=s.bob||0;shade(c,x,y,16);shine(c,x+11,y-15-b);josh(c,x,y,{...s,free:'R',hx:1});R(c,x+5,y-10-b,4,3,PAL.H);R(c,x+9,y-11-b,3,3,PAL.S);R(c,x+9,y-20-b,7,10,C.bg);R(c,x+10,y-19-b,5,8,'#a7ffe6');for(let i=0;i<3;i++)R(c,x+10,y-19-b+(i*3+Math.floor(t*4))%8,3+i%2,1,'#2f8f98')}]],
+ ['farmhand-pack','farmhand packs up','No more boxes. mill is straight above farmhand on the map, so the arrow points up.',{H:62},
+  ['Bags by the door',(c,x,y,t)=>{BUILDINGS.farmhand.draw(c,x-8,y,t,{farmhand:1});disc(c,x+14,y-5,5,C.bg);disc(c,x+14,y-5,4,C.mag);R(c,x+11,y-11,7,3,C.bg);R(c,x+12,y-10,5,1,C.amber);R(c,x+20,y-6,8,6,C.bg);R(c,x+21,y-5,6,4,'#4f8fd0');R(c,x+22,y-5,1,4,C.amber);R(c,x+25,y-5,1,4,C.amber)}],
+  ['Sign to mill',(c,x,y,t)=>{BUILDINGS.farmhand.draw(c,x-8,y,t,{farmhand:1});R(c,x+18,y-18,2,18,PAL.a);R(c,x+11,y-32,17,17,C.bg);R(c,x+12,y-31,15,15,C.amber);const u=fr(t,2,.8);for(let i=0;i<3;i++)R(c,x+15-i,y-27-u+i,1+i*2,1,C.bg);R(c,x+15,y-25-u,1,6,C.bg);R(c,x+22,y-24,3,7,C.plum);for(let q=0;q<4;q++)for(let r=0;r<4;r++)R(c,x+23+Math.cos(t+q*1.57)*r,y-25+Math.sin(t+q*1.57)*r,1,1,C.plum)}],
+  ['The house gets wheels',(c,x,y,t)=>{const p=t%5,b=p>1.5&&ph(t,.4)<.2?1:0,d=Math.round(clamp((p-1.5)/3.5)*7);BUILDINGS.farmhand.draw(c,x-3+d,y-5-b,t,{farmhand:1});R(c,x-22+d,y-6-b,38,3,C.bg);R(c,x-21+d,y-5-b,36,1,'#8a5638');for(const q of[-15,-3,9])wheel(c,x+q+d,y-3,d*.6)}]],
 ]],
-['At the forge',[
- ['issue-open','An issue goes up','When almanac files one.',{bg:board},
-  ['Just appears',(c,x,y,t)=>{if(t%3>.8)paper(c,22,14)}],
-  ['Flies in, gets pinned',(c,x,y,t)=>{const p=t%3,q=clamp((p-.4)/.6),e=1-(1-q)*(1-q);if(p<.4)return;const w=p>1&&p<1.6?Math.round(Math.sin((p-1)*20)*(1.6-p)*2):0;paper(c,50-28*e+w,40-26*e-Math.sin(q*3.14)*6);if(p>1){R(c,21,12,3,3,PAL.R);R(c,21,12,1,1,PAL.W)}}],
-  ['Slaps on',(c,x,y,t)=>{const p=t%3;if(p<.6)return;const n=p<.7?3:p<.8?2:1;if(p>.8&&p<.95)for(const[a,b]of[[-9,-7],[9,-7],[-9,7],[9,7]])R(c,22+a-1,18+b-1,2,2,PAL.W);n>1?big(c,S.issue,22,18,n):paper(c,22,14)},{bg:(c,t)=>board(c,t%3>.8&&t%3<.9?1:0)}]],
- ['issue-close','An issue gets closed','Only I do this one.',{bg:board},
-  ['Changes color',(c,x,y,t)=>paper(c,22,14,t%3>1.2)],
-  ['Check gets stamped on',(c,x,y,t)=>{const p=t%3;paper(c,22,14,p>1.3);if(p>1.05&&p<1.3)big(c,S.check,24,19,p<1.13?3:p<1.21?2:1)},{bg:(c,t)=>board(c,t%3>1.3&&t%3<1.4?1:0)}],
-  ['Flips over',(c,x,y,t)=>{const q=clamp((t%3-1)/.5);paper(c,22,14,q>.5,Math.max(1,Math.round(10*Math.abs(1-2*q))))}]],
-]],
-['The buildings',[
- ['almanac-notice','almanac notices something','Right before it sends an issue.',{H:72,night:1},
-  ['Dotted line',(c,x,y,t)=>{BUILDINGS.almanac.draw(c,x-8,y,0);const p=t%3;if(p>.8&&p<2.4)for(let k=0;k<26;k++)if((k+Math.floor(t*14))%4<2)R(c,x+4+k*1.3,y-48-Math.sin(k/25*2)*10,2,2,C.amber)}],
-  ['Telescope finds it',(c,x,y,t)=>{const p=t%4,a=p<2?.9+Math.sin(p*3)*.6:.62;tower(c,x-8,y,a,p>2&&p<3.6?PAL.R:C.amber);if(p>2&&p<3.6){const h=p<2.15?2:0;R(c,x+11,y-65-h,3,8,C.amber);R(c,x+11,y-55-h,3,3,C.amber)}}],
-  ['Searchlight',(c,x,y,t)=>{const p=t%4,f=p>2.2&&p<3.7,a=f?.45:.45+Math.sin(p*2.85)*.55;const X=x-10,Y=y-39;for(let r=13;r<46;r++){const w=r*.2;for(let k=-w;k<w;k++){const q=X+Math.cos(a)*r-Math.sin(a)*k,z=Y-Math.sin(a)*r-Math.cos(a)*k;if((Math.round(q)+Math.round(z))%2==0)R(c,q,z,1,1,f?'rgba(255,92,200,.75)':'rgba(255,224,138,.5)')}}tower(c,x-8,y,a,f?C.mag:C.amber)}]],
- ['brent-fail','Brent has trouble','Seven calls fail.',{H:56},
-  ['X marks on the sign',(c,x,y,t)=>{BUILDINGS.brent.draw(c,x,y,0);const n=Math.min(7,Math.floor((t%4)*3));R(c,x-22,y-30,44,8,C.bg);for(let k=0;k<n;k++)ex(c,x-20+k*6,y-29)}],
-  ['X marks puff out',(c,x,y,t)=>{BUILDINGS.brent.draw(c,x,y,t);for(let k=0;k<3;k++){const p=ph(t+k*.7,2.1);c.globalAlpha=Math.min(1,2-p*2);put(c,S.fail,x+Math.sin(p*5+k*2)*9,y-26-p*20)}c.globalAlpha=1}],
-  ['Shakes, lights flicker',(c,x,y,t)=>{const p=t%2.4,b=p<1,s=b?(Math.floor(t*16)%2?1:-1):0;BUILDINGS.brent.draw(c,x+s,y,b?t*3:0);if(b&&Math.floor(t*9)%3)R(c,x-13+s,y-17,9,9,'#2a1020');if(b)put(c,S.fail,x,y-32-Math.min(4,Math.floor(p*20)))}]],
- ['farmhand-build','I build farmhand','Dec 6. It was half built until then.',{H:62,fresh:1},
-  ['Goes up row by row',(c,x,y,t)=>{const p=t%6,h=9+clamp((p-.6)/3.4)*37,X=x-8;if(h<24)frame(c,X,y);part(c,X,y,p>4?99:h,t,p>4.2);hammer(c,x+20,y,t,p>.6&&p<4)}],
-  ['Walls, roof, light',(c,x,y,t)=>{const p=t%6,X=x-8;if(p<1.6)half(c,X,y);else part(c,X,y,p<3?22:99,t,p>4.2);for(const s of[1.6,3])if(p>s&&p<s+.25)for(const q of[-22,20])R(c,X+q,y-(s>2?30:12),3,3,'rgba(255,240,210,.8)');hammer(c,x+20,y,t,p>.4&&p<3)}],
+['Changed from your comments. Look right?',[
+ ['me-desk','At my desk','I have legs, and the screen is a terminal. I type, think now and then, and walk around the desk.',{room:1},
+  ['Types, thinks, walks',(c,x,y,t)=>{const p=t%15;if(p<5||p>13)desk(c,x,y,t,'type');else if(p<7.5)desk(c,x,y,t,'think');else{const A=[[-6,-3],[-19,-3],[-19,3],[17,3],[17,-3],[-6,-3]],L=[13,6,36,6,23];let d=(p-7.5)/5.5*84,i=0;while(i<4&&d>L[i])d-=L[i++];const f=clamp(d/L[i]);desk(c,x,y,t,null,{x:x+A[i][0]+(A[i+1][0]-A[i][0])*f,y:y+A[i][1]+(A[i+1][1]-A[i][1])*f})}}]],
+ ['me-leave','Leaving the house','My head stays inside the window. I walk out, then the house fades to dark.',{night:1,H:54},
+  ['Walks out, then fades',(c,x,y,t)=>{const p=t%7,w=p-1.5;if(w<0)home(c,x-6,y,true,true);else{dim(c,x-6,y,clamp((p-3.4)/1.3));josh(c,x+15+w*11,y,STEP[fr(t,4,.62)])}}]],
+ ['claude-look','Looking into an issue','Reads side to side, then gets it.',{},
+  ['Reads, then gets it',(c,x,y,t)=>{const p=t%6,got=p>4.2,e=[0,1,2,2,1,0][fr(t,6,1.4)];shade(c,x-6,y,14);claude(c,x-6,y,got?{hop:p<4.5?3:0}:{eye:e,blink:p>2.7&&p<2.8});put(c,S.issue,x+13,y-2);if(got)mark(c,x-7,y-23);else R(c,x+9,y-9+Math.floor(p/1.4)*2,1+e*3,1,C.mint)}]],
+ ['issue-open','An issue goes up','Slaps on, then gets a pin.',{bg:(c,t)=>board(c,t%3.4>.8&&t%3.4<.9?1:0)},
+  ['Slaps on, then a pin',(c,x,y,t)=>{const p=t%3.4;if(p<.6)return;const n=p<.7?3:p<.8?2:1;if(p>.8&&p<.95)for(const[a,b]of[[-9,-7],[9,-7],[-9,7],[9,7]])R(c,22+a-1,18+b-1,2,2,PAL.W);n>1?big(c,S.issue,22,18,n):paper(c,22,14);if(p>1.3){const h=Math.round((1-clamp((p-1.3)/.18))*10);R(c,20+h/2,11-h,5,5,C.bg);R(c,21+h/2,12-h,3,3,PAL.R);R(c,21+h/2,12-h,1,1,PAL.W)}}]],
+ ['farmhand-build','I build farmhand','One hand fewer.',{H:62},
   ['Dust cloud, then done',(c,x,y,t)=>{const p=t%6,X=x-8,b=p>1&&p<3.6;if(p<2)half(c,X,y);else part(c,X,y,99,t,p>4.2);if(!b)hammer(c,x+20,y,t,0);if(p>.8&&p<4){const g=p<1.2?(p-.8)/.4:p>3.6?(4-p)/.4:1;for(let k=0;k<11;k++){const a=k*.57+Math.floor(t*7)*.9,r=(8+k%3*2)*g,q=X+4+Math.cos(a)*20*g,z=y-15+Math.sin(a*1.3)*13*g;for(let j=-r;j<r;j++){const w=Math.sqrt(r*r-j*j);R(c,q-w,z+j,w*2,1,k%2?'#d9c4d8':'#f0e2ee')}}if(b){const f=fr(t,2,.36);R(c,X+(f?-20:22),y-34,2,7,'#8a5638');R(c,X+(f?-22:20),y-37,6,4,C.ink)}}}]],
- ['farmhand-ask','farmhand needs my ok','In the quiet. I am not there, so nothing happens.',{H:62,night:1,fresh:1},
-  ['Just a bubble',(c,x,y,t)=>{half(c,x,y);if(t%2.4>.8)ask(c,x,y-28)}],
-  ['Claude waits outside',(c,x,y,t)=>{const p=t%5,e=p<1.4?0:p<2.4?1:p<3.4?-1:0;half(c,x-8,y);shade(c,x+18,y,14);claude(c,x+18,y,{eye:e,hop:p<.6?Math.round(Math.abs(Math.sin(p*10))*3):0,blink:p>4.6});if(p<1.6)ask(c,x+17,y-14)}],
-  ['Light tries to come on',(c,x,y,t)=>{const p=t%4,on=p>1&&p<1.9&&Math.floor(p*12)%3>0;half(c,x,y);R(c,x-1,y-20,2,4,'#5e3826');R(c,x-3,y-16,6,6,C.bg);R(c,x-2,y-15,4,4,on?C.amber:'#4a3f6a');if(on)glow(c,x,y-13,20,16,[255,190,95],.7);if(p>2.1&&p<3.7)ask(c,x,y-28)}]],
- ['farmhand-pack','farmhand packs up','It is moving in with mill.',{H:56},
-  ['Boxes outside',(c,x,y,t)=>{BUILDINGS.farmhand.draw(c,x-8,y,t,{farmhand:1});box(c,x+11,y);box(c,x+19,y);box(c,x+15,y-7)}],
-  ['Moving sign',(c,x,y,t)=>{BUILDINGS.farmhand.draw(c,x-8,y,t,{farmhand:1});box(c,x+11,y);R(c,x+22,y-20,2,20,PAL.a);R(c,x+12,y-26,16,10,C.bg);R(c,x+13,y-25,14,8,C.amber);const s=fr(t,2,.8);R(c,x+17-s,y-22,7,2,C.bg);R(c,x+16-s,y-23,2,4,C.bg);R(c,x+15-s,y-22,1,2,C.bg)}],
-  ['Loads a cart',(c,x,y,t)=>{const p=t%6;BUILDINGS.farmhand.draw(c,x-10,y,t,{farmhand:1});const o=p>4.4?(p-4.4)*22:0,n=Math.min(3,Math.floor(p/1.2)),q=(p%1.2)/1.2,X=x+17+o,S1=[[-9,-7],[0,-7],[-5,-14]];R(c,X-11,y-8,22,5,C.bg);R(c,X-10,y-7,20,3,PAL.H);wheel(c,X-6,y-3,o/3);wheel(c,X+6,y-3,o/3);for(let k=0;k<n;k++)box(c,X+S1[k][0],y+S1[k][1]);if(n<3){const e=clamp((q-.3)/.6);box(c,x-6+(X+S1[n][0]-x+6)*e,y+S1[n][1]*e-Math.sin(e*3.14)*12)}}]],
- ['mill-turn','mill turns','Once it is here.',{H:74},
-  ['Stands still',(c,x,y,t)=>BUILDINGS.mill.draw(c,x,y,1)],
-  ['Turns slowly',(c,x,y,t)=>BUILDINGS.mill.draw(c,x,y,1+t*2.2)],
-  ['Turns only when it has work',(c,x,y,t)=>{const p=t%6,w=p<3.6,a=Math.floor(t/6)*3.6+Math.min(p,3.6);BUILDINGS.mill.draw(c,x,y,1+a*7);if(!w)R(c,x-4,y-26,9,9,'#2a2450');else for(let k=0;k<3;k++){const q=ph(t+k*.4,1.2);R(c,x+11+q*9,y-4-q*7,2,2,`rgba(255,240,210,${1-q})`)}}]],
+]],
+['Settled, from your picks',[
+ ['me-walk','Walking','',{go:22},['Shuffle',(c,x,y,t)=>{shade(c,x,y,16);put(c,fr(t,2,.29)?S.josh1:S.josh2,x,y)}]],
+ ['issue-close','An issue gets closed','',{bg:board},['Check gets stamped on',(c,x,y,t)=>{const p=t%3;paper(c,22,14,p>1.3);if(p>1.05&&p<1.3)big(c,S.check,24,19,p<1.13?3:p<1.21?2:1)},{bg:(c,t)=>board(c,t%3>1.3&&t%3<1.4?1:0)}]],
+ ['brent-fail','Brent has trouble','',{H:56},['X marks puff out',(c,x,y,t)=>{BUILDINGS.brent.draw(c,x,y,t);for(let k=0;k<3;k++){const p=ph(t+k*.7,2.1);c.globalAlpha=Math.min(1,2-p*2);put(c,S.fail,x+Math.sin(p*5+k*2)*9,y-26-p*20)}c.globalAlpha=1}]],
+ ['farmhand-ask','farmhand needs my ok','',{H:62,night:1},['Claude waits outside',(c,x,y,t)=>{const p=t%5,e=p<1.4?0:p<2.4?1:p<3.4?-1:0;half(c,x-8,y);shade(c,x+18,y,14);claude(c,x+18,y,{eye:e,hop:p<.6?Math.round(Math.abs(Math.sin(p*10))*3):0,blink:p>4.6});if(p<1.6)ask(c,x+17,y-14)}]],
+ ['mill-turn','mill turns','',{H:74},['Turns only when it has work',(c,x,y,t)=>{const p=t%6,w=p<3.6,a=Math.floor(t/6)*3.6+Math.min(p,3.6);BUILDINGS.mill.draw(c,x,y,1+a*7);if(!w)R(c,x-4,y-26,9,9,'#2a2450');else for(let k=0;k<3;k++){const q=ph(t+k*.4,1.2);R(c,x+11+q*9,y-4-q*7,2,2,`rgba(255,240,210,${1-q})`)}}]],
 ]]];
 
-const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),KEY='farm-cast';let save={};try{save=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),KEY='farm-cast-2';let save={};try{save=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
 const DAY={g:'#2b6a5e',a:'#3f8f77',b:'#235a52',p:'#cf79a3',q:'#e79cc0',r:'#9c5a86'},NITE={g:'#1f4a78',a:'#2f6796',b:'#183c66',p:'#5f3fa6',q:'#a43fc0',r:'#43307c'};
 function ground(c,o,t){const W=56,H=c.canvas.height,m=o.night?NITE:DAY,y=H-6,r=seeded(9);if(o.room){R(c,0,0,W,H,'#ffe3a0');R(c,0,0,W,3,'#8a5638');R(c,0,H-6,W,6,'#c98a5a');R(c,0,H-6,W,1,'#8a5638');return}
- R(c,0,0,W,H,m.g);const go=o.tick?Math.floor(t/o.tick)*o.tick*o.go:t*(o.go||0);for(let i=0;i<24;i++){const gx=((r()*64-go)%64+64)%64-4,gy=r()*(H-14);R(c,gx,gy,1,2,m.a);R(c,gx+2,gy+1,1,1,r()>.5?m.b:m.a)}
- if(o.go){R(c,0,y-4,W,9,m.p);R(c,0,y-4,W,1,m.q);R(c,0,y+4,W,1,m.r);for(let i=0;i<6;i++)R(c,((i*12-go)%72+72)%72-6,y-2+(i*5)%6,3,1,m.r)}}
+ R(c,0,0,W,H,m.g);const go=o.pos?o.pos(t):o.tick?Math.floor(t/o.tick)*o.tick*o.go:t*(o.go||0);for(let i=0;i<24;i++){const gx=((r()*64-go)%64+64)%64-4,gy=r()*(H-14);R(c,gx,gy,1,2,m.a);R(c,gx+2,gy+1,1,1,r()>.5?m.b:m.a)}
+ if(o.go||o.pos){R(c,0,y-4,W,9,m.p);R(c,0,y-4,W,1,m.q);R(c,0,y+4,W,1,m.r);for(let i=0;i<6;i++)R(c,((i*12-go)%72+72)%72-6,y-2+(i*5)%6,3,1,m.r)}}
 const tiles=[];
-for(const[who,rows]of CAST){$('all').insertAdjacentHTML('beforeend',`<h2>${who}</h2><div class="g"></div>`);const g=$('all').lastElementChild;
- for(const[id,name,when,opt,...vs]of rows){const d=document.createElement('section');d.innerHTML=`<h3>${name}</h3><p>${when}</p><div class="v" role="group" aria-label="${name}"></div><input type="text" placeholder="Anything to change?" aria-label="Note about ${name}">`;g.append(d);
+for(const[who,rows]of CAST){$('all').insertAdjacentHTML('beforeend',`<h2>${who}</h2><div class="${rows[0].length>5?'g':'one'}"></div>`);const g=$('all').lastElementChild;
+ for(const[id,name,when,opt,...vs]of rows){const d=document.createElement('section');d.innerHTML=`<h3>${name}</h3><p>${when}</p><div class="v n${vs.length}" role="group" aria-label="${name}"></div><input type="text" placeholder="Anything to change?" aria-label="Note about ${name}">`;g.append(d);
   const cur=save[id]||(save[id]={}),box=d.querySelector('.v'),inp=d.querySelector('input');inp.value=cur.note||'';inp.oninput=()=>{cur.note=inp.value;keep()};
-  vs.forEach(([label,draw,more],k)=>{const o={...opt,...more},b=document.createElement('button'),c=document.createElement('canvas');c.width=56;c.height=o.H||44;b.append(c);b.insertAdjacentHTML('beforeend',`<b>${label}${k||o.fresh?'':'<small>now</small>'}</b>`);box.append(b);b.setAttribute('aria-pressed',cur.pick===label);
+  vs.forEach(([label,draw,more],k)=>{const o={...opt,...more},b=document.createElement('button'),c=document.createElement('canvas');c.width=56;c.height=o.H||44;b.append(c);b.insertAdjacentHTML('beforeend',`<b>${label}</b>`);box.append(b);b.setAttribute('aria-pressed',cur.pick===label);
    b.onclick=()=>{cur.pick=cur.pick===label?undefined:label;[...box.children].forEach((e,n)=>e.setAttribute('aria-pressed',vs[n][0]===cur.pick));keep()};tiles.push({el:c,c:c.getContext('2d'),o,draw,seen:true})})}}
-function keep(){const L=[];let n=0;for(const[,rows]of CAST)for(const[id,name]of rows){const s=save[id]||{};if(s.pick)n++;if(s.pick||s.note)L.push(`${name}: ${s.pick||'none yet'}${s.note?` (${s.note})`:''}`)}$('out').value=L.length?'Farm cast picks:\n'+L.join('\n'):'';$('cnt').textContent=`${n} of ${tiles.length/3} picked. They stay in this browser until you copy them and paste them to Claude.`;try{localStorage.setItem(KEY,JSON.stringify(save))}catch{}}
+function keep(){const L=[];let n=0;for(const[,rows]of CAST)for(const[id,name,,,...vs]of rows){const s=save[id]||{};if(s.pick&&vs.length>1)n++;if(s.pick||s.note)L.push(`${name}: ${s.pick||'none yet'}${s.note?` (${s.note})`:''}`)}$('out').value=L.length?'Farm cast picks:\n'+L.join('\n'):'';$('cnt').textContent=`${n} of ${CAST[0][1].length} picked. They stay in this browser until you copy them and paste them to Claude.`;try{localStorage.setItem(KEY,JSON.stringify(save))}catch{}}
 keep();
 $('copy').onclick=async()=>{const o=$('out'),e=$('copy');o.select();let ok=false;if(o.value){try{await navigator.clipboard.writeText(o.value);ok=true}catch{ok=document.execCommand('copy')}}e.textContent=!o.value?'Nothing picked yet':ok?'Copied':'Select the text above to copy';setTimeout(()=>e.textContent='Copy my picks',2500)};
 const paint=(T,t)=>{T.o.bg?T.o.bg(T.c,t):ground(T.c,T.o,t);T.draw(T.c,28,T.el.height-6,t)};
