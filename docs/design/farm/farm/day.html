@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The farm, day into night</title>
+<meta name="claude:search" content="A pixel-art vaporwave farm painted at five moments, by day and by night. Pick a moment and the scene changes from sunset to neon night. Anything lit is running, a dark house means nobody is working in it, and one moment shows the owner out with a phone while the house stays lit.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#14111f;color:#dfe3e6;font:16px/1.45 system-ui,sans-serif;color-scheme:dark}
+main{max-width:1180px;margin:0 auto;padding:16px}h1{font:32px/1 VT323,monospace;color:#00e0a4;margin:0 0 4px}p{margin:0 0 10px;max-width:75ch}
+#stage{position:relative;overflow:hidden}canvas{display:block;width:100%;image-rendering:pixelated}
+#stage span{position:absolute;transform:translate(-50%,-100%);font:clamp(13px,1.9vw,21px)/1 VT323,monospace;background:#14111fd9;color:#dfe3e6;padding:1px 5px 2px;white-space:nowrap}#stage span.off{opacity:.55}#stage span.y{background:none;color:#ffcf4d;text-shadow:0 0 3px #14111f,0 0 3px #14111f,0 0 3px #14111f}
+.b{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.b button{flex:1 1 140px;min-height:48px;font:20px/1.1 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;cursor:pointer}.b button[aria-pressed=true]{background:#00e0a4;color:#14111f;border-color:#00e0a4}.b button:focus-visible{outline:3px solid #ffcf4d}
+</style></head><body><main>
+<h1>The farm, day into night</h1>
+<p>Lit means it's running. Tap a moment and watch the light change. This page is a still picture. Things move on the Story page.</p>
+<div id="stage"><canvas id="cv"></canvas><div id="tags"></div></div>
+<div class="b" id="btn"></div><p id="cap"></p></main>
+<script>
+{/*ART*/
+/*PEOPLE*/
+/*SCENE*/
+const M=[
+ {b:'Nov 11: out, on my phone',day:1,lit:1,out:1,n:2,book:1,things:[0,0],run:['almanac','brent','github'],iss:['o'],t:"I'm out in the yard on my phone, and still working. My house stays lit, because my interactive sessions are running in there."},
+ {b:'Nov 12: I close it',day:1,lit:1,n:3,book:1,things:[0,0],run:['almanac','brent','github'],iss:['c'],t:"I'm at my desk, and the sun's still up. The fix is in, and the issue is closed. farmhand is still half built, and so are two things under my desk."},
+ {b:'Nov 27: quiet',n:5,ask:1,book:1,things:[0,0],run:['almanac','brent','github'],iss:['c','o'],t:"I'm away, so my house is dark. almanac and Brent are still running. The issue is waiting, and so is Claude, because farmhand needs my ok."},
+ {b:'Dec 7: farmhand',n:8,walk:1,hi:1,book:1,things:[0,0],run:['almanac','brent','github','farmhand'],iss:['c','o'],t:"I'm still away, but there's one more light on. A timer sends Claude from farmhand to the forge, to look into the issue that lights up."},
+ {b:'Today',day:1,lit:1,n:6,pack:1,book:1,things:[1,0],run:['almanac','brent','github','farmhand','mill','skift'],iss:['c','c'],t:"Everything's running. farmhand has its sign up, ready to move in with mill. One thing under my desk is finished."}];
+const $=i=>document.getElementById(i),view=$('cv'),cache={},q=new URLSearchParams(location.search);let cur=+(q.get('m')||0),P=null,run=0;
+const get=k=>cache[P.W+'-'+k]||(cache[P.W+'-'+k]=scene(P,M[k]));
+function words(){const m=M[cur];$('cap').textContent=m.t;[...$('btn').children].forEach((e,k)=>e.setAttribute('aria-pressed',k==cur));
+ $('tags').innerHTML=Object.entries(PLACES).map(([n,[t,h]])=>{const on=m.run.includes(n),u=(P.under||{})[n],[x,y]=u||[P[n][0],P[n][1]-(on?h:11)];return`<span class="${on?'':'off'}" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`}).join('')+P.names.map(([t,x,y])=>`<span class="y" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`).join('')}
+function show(k,from){cur=k;words();const c=view.getContext('2d'),to=get(k);cancelAnimationFrame(run);if(from==null||matchMedia('(prefers-reduced-motion:reduce)').matches){c.drawImage(to,0,0);return}
+ const a=from.getImageData(0,0,P.W,P.H),b=to.getContext('2d').getImageData(0,0,P.W,P.H),o=new ImageData(P.W,P.H),t0=performance.now();
+ const f=t=>{const p=Math.min(1,(t-t0)/1500);for(let y=0;y<P.H;y++){const v=p*1.5-y/P.H*.5;for(let x=0;x<P.W;x++){const i=(y*P.W+x)*4,s=v>B4(x,y)?b:a;o.data[i]=s.data[i];o.data[i+1]=s.data[i+1];o.data[i+2]=s.data[i+2];o.data[i+3]=255}}c.putImageData(o,0,0);if(p<1)run=requestAnimationFrame(f)};run=requestAnimationFrame(f)}
+function size(){const n=$('stage').clientWidth<600?PHONE:WIDE;if(n==P)return;P=n;view.width=P.W;view.height=P.H;show(cur)}
+$('btn').innerHTML=M.map(m=>`<button>${m.b}</button>`).join('');[...$('btn').children].forEach((e,k)=>e.onclick=()=>{if(k!=cur)show(k,view.getContext('2d'))});
+const ro=new ResizeObserver(size);ro.observe($('stage'));size();
+}
+</script></body></html>

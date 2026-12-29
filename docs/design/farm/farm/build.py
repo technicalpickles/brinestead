@@ -15,3 +15,6 @@ if len(sys.argv)>1:
 # the cast page shares the farm's art
 farm=(d/'farm.html').read_text();art=farm[farm.index('<script>\n{')+10:farm.index('function lot(')]
 (d.parent/'10-cast.html').write_text((d/'cast.html').read_text().replace('/*ART*/',art).replace('/*CAST*/',(d/'cast.js').read_text()))
+# day into night: the same art and cast, standing on the shared farm
+cast=(d/'cast.js').read_text()
+(d.parent/'07c-farm.html').write_text((d/'day.html').read_text().replace('/*ART*/',art[:art.index('const WIDE=')]).replace('/*PEOPLE*/',cast[:cast.index('const CAST=')]).replace('/*SCENE*/',(d/'scene.js').read_text()))

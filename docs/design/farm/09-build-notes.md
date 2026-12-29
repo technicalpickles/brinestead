@@ -117,3 +117,11 @@ Picks pasted by Josh, with notes. Settled: Walking, An issue gets closed, Brent 
 
 ## Cast, round 3 feedback (2026-12-29)
 Josh: "much better", with one note, on I build farmhand: "probably needs to show me below the hammer? or at least the arm? ... should start swinging hammer a few times before full dust mode. also can put down the hammer when done". Round 4 does all three. Everything else is settled, so the repaint can start.
+
+## The repaint (2026-12-29)
+- One painter for the farm now: `farm/scene.js`, with positions, ground, hedge, river and the house. `farm/build.py` puts it, the art from `farm/farm.html` and the helpers from `farm/cast.js` into `farm/day.html`, and writes `07c-farm.html`. Don't edit `07c-farm.html` by hand.
+- Day into night (6) goes first. The story (8) moves to the same painter once Josh is happy with 6.
+- The house is open at the front, using the desk from the cast. Two half-built things sit under the desk, and one is finished by Today. farmhand's lot is half built until Dec 6.
+- When Josh is out on the phone, the house stays lit with Claude in it.
+- Still to do in the story: move everything along the new paths, merge `review/words.py` into `farm/story.json`, `me:"out"` on Nov 11, and use the cast's motions.
+- `shoot-day.sh` takes stills of page 6.
