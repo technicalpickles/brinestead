@@ -447,6 +447,19 @@ class Case(unittest.TestCase):
         self.assertTrue(self.node("app#2")["result"].startswith("Works:"))
         self.assertEqual((self.verbs().count("restart"), self.tasks(), self.failures()), (0, [], 1))
 
+    def test_fixed_on_main_during_the_check(self):
+        self.answer(BROKEN)
+        self.addCleanup(self.git, "reset", "-q", "--hard", self.head, cwd=self.origin)
+        (self.case / "meanwhile").write_text(
+            f'subprocess.run(["git", "-C", {str(self.origin)!r}, "commit", "-q", "--allow-empty", "-m", "by hand"], check=True)')
+        self.run_it()
+        (self.case / "meanwhile").unlink()
+        self.assertEqual((self.verbs().count("restart"), self.node("app#2")["status"]), (0, "open"))
+        self.answer(WORKS)
+        self.run_it()
+        self.assertTrue(self.node("app#2")["result"].startswith("Works:"))
+        self.assertEqual((self.verbs().count("restart"), self.tasks()), (0, []))
+
     def test_main_moved_and_it_is_still_broken(self):
         self.broken_with_the_vm_stopped()
         self.main_moves()

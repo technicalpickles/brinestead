@@ -24,8 +24,8 @@ the round, so it's recorded once. A round ends when Josh completes the task that
 then checked again. A try is a comment on the `validate` node, written before the session starts, so a crash counts.
 A result that skift refuses is dropped, so it's a failed try too.
 
-A result is only as good as the commit it was reached on. Before one that was kept is recorded, or a restart is tried
-again, the default branch must still be at that commit. If it moved, the work is checked again: "broken" was then about
+A result is only as good as the commit it was reached on. Before one that was kept is recorded, or mill starts anything
+over, the default branch must still be at that commit. If it moved, the work is checked again: "broken" was then about
 the old commit, and "works" completes the node. While the work node or the `validate` node is held, nothing is written.
 
 It doesn't claim the node. scripts/mill-tick starts nothing in a repository where a node is claimed, and a crash
@@ -573,6 +573,9 @@ def validate(check):
         raise NoVerdict(f"skift refused the result: {e}") from None
     say(f"{check.ref}: {verdict['outcome']}, recorded for {check.work}")
     if (now := read(check.ref)).ready and now.broken:
+        if moved(now, now.broken):
+            say(f"{check.ref}: `{check.base}` moved while it was checked, so the next run checks {check.work} again")
+            return
         restart_once(now)
 
 
