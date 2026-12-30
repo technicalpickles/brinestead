@@ -457,8 +457,8 @@ def occupied(node, others, started, waited):
     gates = [n for n in others if GATE_LABEL in (n.get("labels") or [])]
     if stuck := refs(n for n in gates if MERGE_GATE_LABEL not in n["labels"]):
         return f"mill's gate {stuck} is about a run that stopped short, in the same repository"
-    # An answered run goes on whatever else is unfinished or waiting: it opens no pull request, and two
-    # that held each other back would hold the repository for good.
+    # An answered run goes on whatever else is unfinished or waiting, because two that held each other
+    # back would hold the repository for good. After `mill restart` it is a whole new run.
     if node["reference"] in waited:
         return None
     if unfinished := refs(n for n in others if n.get("reference") in started and n.get("reference") != node["reference"]
