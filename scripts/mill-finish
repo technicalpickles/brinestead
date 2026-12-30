@@ -53,23 +53,23 @@ VALIDATE_LABEL = "validate"
 # The check of a merged commit. A later run knows its node by the commit in the body.
 VALIDATION_TITLE = "Validate: {title} ({work})"
 VALIDATION_BODY = """## Context
-{work} is merged into `{base}` of {repo} as {commit}. Merged isn't the same as done. This node checks that \
-what {work} asked for is true, from outside the workflow that built it. {work} depends on this node, so it \
+{work} is merged into `{base}` of {repo} as {commit}. Merged isn't the same as done. This node stands for a check \
+that what {work} asked for is true, from outside the workflow that built it. {work} depends on this node, so it \
 stays open until this one closes.
 
-## Deliverables
-A verdict on every request in {work}'s title, body and comments, each with what you ran and what you saw. \
-Check it on this Mac, against `{base}` and the real setup, not only with the project's own tests. Don't read \
-the pull request, or the build and review notes attached to {work}: they are the claims being checked.
+scripts/mill-validate does the check by itself, on Josh's Mac, and records the result. Don't claim this node: mill \
+starts nothing in a repository where a node is claimed.
 
-Fix nothing. Don't change {work}'s code, settings or installs.
+## What it records
+- Everything works: it completes this node with the proof
+- Something is broken or missing: it says so in a comment on {work}, and files a task for Josh that blocks this node
+- A step is left that only Josh can do: it files that step as a task that blocks this node, and checks again after
 
 ## Acceptance criteria
-- [ ] Everything works: complete this node with the proof
-- [ ] Something is broken or missing: say so in a comment on {work}, enough for someone starting cold, and \
-leave this node open
-- [ ] A step is left that only Josh should do: file it as a task for a person that blocks this node, and \
-leave this node open
+- [ ] Every request in {work}'s title, body and comments has a verdict, with what was run and what was seen. It's \
+checked against `{base}` and the real setup, not only with the project's own tests
+
+Don't complete this node when something is broken. mill would mark {work} done.
 """
 
 
