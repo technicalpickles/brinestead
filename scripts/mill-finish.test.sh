@@ -44,6 +44,9 @@ cat >"$TMP/bin/gh" <<'STUB'
 import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
+if args[:2] == ["repo", "view"]:
+    print("main")
+    sys.exit()
 if args[:2] != ["pr", "list"]:
     sys.exit(f"gh stub: not a read mill-finish makes: {args}")
 world = json.loads((Path(os.environ["CASE"]) / "world.json").read_text())
@@ -76,7 +79,7 @@ gate = {"reference": "app#2", "parent_id": "W1", "status": "open",
         "labels": ["mill-gate", "mill-run-01M9", "mill-step-merge-decision"],
         "body": f"Pull request: {url}\nNode: app#1 (do a thing)\n"}
 pr = {"repo": "technicalpickles/app", "number": 5, "url": url, "state": "MERGED", "headRefName": "mill/app-1",
-      "isCrossRepository": False, "mergedBy": {"login": "technicalpickles"}, "mergeCommit": {"oid": "abc123"}}
+      "isCrossRepository": False, "baseRefName": "main", "mergedBy": {"login": "technicalpickles"}, "mergeCommit": {"oid": "abc123"}}
 world = {"gates": [gate], "prs": [pr], "nodes": [{"id": "W1", "reference": "app#1"}],
          "projects": {"app": "https://github.com/technicalpickles/app.git"}}
 exec(sys.argv[2])
@@ -122,6 +125,7 @@ left "a branch that is not the run's" "no pull request from mill/app-1" 'pr["hea
 left "a fork's branch of the same name" "no pull request from mill/app-1" 'pr["isCrossRepository"] = True'
 left "a newer pull request from the branch" "the newest pull request from mill/app-1 is #6" \
   'world["prs"].append(dict(pr, number=6, state="OPEN"))'
+left "merged into another branch" "pull/5 goes to side, not main" 'pr["baseRefName"] = "side"'
 left "a gate under no work node" "under no work node" 'del gate["parent_id"]'
 left "a gate that names no pull request" "does not name one" 'gate["body"] = "see the run"'
 left "a parked run's gate" "not a merge gate" 'gate["labels"][2] = "mill-step-test-park"'

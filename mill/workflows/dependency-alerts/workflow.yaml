@@ -326,7 +326,8 @@ steps:
             account, any secret alert included, is the fix-alerts artifact on
             {{.NodeRef}}.
 
-          Then merge, file what is left, and complete THIS node, not
+          File what is left, then merge. scripts/mill-finish completes this node
+          before the next tick. To do it by hand, complete THIS node, not
           {{.NodeRef}}. mill then marks {{.NodeRef}} done at its next run, merged
           or not, and every alert on it leaves the backlog.
 

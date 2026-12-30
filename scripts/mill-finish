@@ -8,7 +8,8 @@ It reads skift's open mill-gate nodes, and completes a merge gate only when all 
 
   - the gate is not held, and it sits under a work node
   - the pull request it names is in the repository that node's skift project delivers to (vcs_url)
-  - it is the newest pull request from that repository's own mill/<slug>-<n> branch, the run's
+  - it is the newest pull request from that repository's own mill/<slug>-<n> branch, the run's,
+    and it goes to the default branch
   - GitHub says it merged, and technicalpickles merged it
 
 The gate's text only picks which pull request to check. Every other fact comes from skift's graph and
@@ -36,7 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MERGE_GATE_STEP = "mill-step-merge-decision"
 GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
-FIELDS = "number,url,state,mergedBy,mergeCommit,isCrossRepository"
+FIELDS = "number,url,state,mergedBy,mergeCommit,isCrossRepository,baseRefName"
 
 
 def load_mill_tick():
@@ -102,6 +103,9 @@ def locate(gate):
     newest = max(own, key=lambda p: p["number"])
     if newest["number"] != number:
         raise Leave(f"it names #{number}, and the newest pull request from {branch} is #{newest['number']}")
+    default = run("gh", "repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name").strip()
+    if newest["baseRefName"] != default:
+        raise Leave(f"{newest['url']} goes to {newest['baseRefName']}, not {default}")
     return repo, newest
 
 
