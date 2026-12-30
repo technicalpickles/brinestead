@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
-# Install what the committed change needs, build it, and run the repository's tests.
+# Run the tests the repository declares, as declared-test.py beside this reads it from the commit the run branched
+# from: its mise task named test, else npm (install, build, test).
 #
 # mill hands a failed check's stderr to the session as its next prompt and drops stdout, so all output
-# goes to stderr. The install is here because mill skips the toolchain step on its local workspace.
-#
-# Only npm is known, because the repositories opted in are tested with npm. Anything else fails instead of
-# passing untested. docs/mill-tick.md says what to do before opting such a repository in.
+# goes to stderr. npm's install is here because mill skips the toolchain step on its local workspace. A mise
+# task installs its own dependencies. The tools are the VM's (mill/vm/mise.toml): mise installs none here.
 set -euo pipefail
 # mill runs a check as itself, beside its credentials, and the session wrote what this reads. So it runs in
 # mill-box, and nowhere if there is none (docs/runbooks/mill-runner.md#the-box).
 [ "${1:-}" = --boxed ] || exec mill-box "$0" --boxed
 exec >&2
 
-if [ ! -f package.json ]; then
-  echo "Nothing was tested: there is no package.json here, and this step only knows npm."
-  echo "The change can't fix that, so don't add one. Say so in the summary, for a person to read."
-  exit 1
+kind=$(python3 -I "$(dirname "$0")/declared-test.py")
+
+# The box's home outlasts the session, which can write settings there that change what a command does.
+HOME=$(mktemp -d "${TMPDIR:-/tmp}/test-home.XXXXXX")
+export HOME
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+# mise also reads configs in the directories above where it runs. In the box those are the session's home.
+MISE_CEILING_PATHS=$(dirname "$(pwd -P)")
+export MISE_CEILING_PATHS
+
+if [ "$kind" = mise ]; then
+  export MISE_TRUSTED_CONFIG_PATHS="$PWD" MISE_AUTO_INSTALL=false MISE_TASK_RUN_AUTO_INSTALL=false
+  exec mise run --force test
 fi
 
 npm ci --no-audit --no-fund

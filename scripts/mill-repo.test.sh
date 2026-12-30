@@ -12,6 +12,9 @@ mkdir "$TMP/bin"
 # The script under test, beside the mill-tick it loads, in a root whose tiers.toml each case writes.
 mkdir -p "$TMP/root/scripts"
 cp "$here/mill-repo" "$here/mill-tick" "$TMP/root/scripts/"
+step=mill/workflows/gated-quick-fix/scripts
+mkdir -p "$TMP/root/$step"
+cp "$here/../$step/declared-test.py" "$TMP/root/$step/"
 
 # gh answers from $CASE/api/<path without the query>. No file is a 404. Anything but a plain GET fails.
 cat >"$TMP/bin/gh" <<'STUB'
@@ -207,6 +210,33 @@ edit rulesets '.[0].enforcement = "disabled"'
 run
 check "disabled lock is named" yes "$(line 'merge lock' | grep -q 'not switched on: main-owner-approved' && echo yes || echo no)"
 
+# --- a repository tested by a mise task -----------------------------------------------------------------
+
+new
+tree "${FILES[@]/package.json}" mise.toml
+api contents/mise.toml $'[tools]\ngo = "1.26"\n[tasks.test]\nrun = "go test ./..."'
+run
+check "a mise task named test is a test command" ok "$(status 'test command')"
+check "and it says where" 1 "$(line 'test command' | grep -c 'mise run test, declared in mise.toml' || true)"
+new
+tree "${FILES[@]/package.json}" mise-tasks/test
+run
+check "so is a file task" ok "$(status 'test command')"
+new
+tree "${FILES[@]/package.json}" mise.toml
+api contents/mise.toml $'[tasks.lint]\nrun = "x"'
+run
+check "another task is not one" missing "$(status 'test command')"
+new
+tree "${FILES[@]}" mise.toml
+api contents/mise.toml 'not toml ['
+run
+check "a mise config that isn't TOML" missing "$(status 'test command')"
+new
+tree "${FILES[@]}" mise.toml
+run
+check "a mise config that can't be read" unknown "$(status 'test command')"
+
 # --- other locks that hold ----------------------------------------------------------------------------
 
 new
@@ -303,8 +333,6 @@ for a, b, c, d in pairs:
     print(*sorted(quoted(ours, a, b) ^ quoted(theirs, c, d)), end="")
 PY
 )"
-check "gated-quick-fix still knows npm only" yes \
-  "$(grep -q 'this step only knows npm' "$here/../mill/workflows/gated-quick-fix/scripts/test" && echo yes || echo no)"
 check "the starter's label is the installer's" 1 \
   "$(grep -c '^label=com.technicalpickles.brined-almanac.mill-start$' "$here/install-mill-start")"
 
