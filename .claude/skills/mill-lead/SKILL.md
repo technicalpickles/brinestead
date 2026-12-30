@@ -1,6 +1,6 @@
 ---
 name: mill-lead
-description: "Use when Josh wants a session on the Mac to lead mill: plan work into skift nodes for it, watch its runs, sort out one that is waiting, parked or stuck, answer or explain a gate, hold work back when usage is high, or report what mill did. Also for \"what is mill doing\", \"why is this run stuck\" and \"what does mill need from me\"."
+description: "Use when Josh wants a session on the Mac to lead mill: plan work into skift nodes for it, watch its runs, sort out one that is waiting, parked or stuck, answer or explain a gate, hold work back when usage is high, suggest what mill could take next, or report what mill did. Also for \"what is mill doing\", \"what could mill take\", \"why is this run stuck\" and \"what does mill need from me\"."
 ---
 
 # mill-lead
@@ -42,13 +42,14 @@ When Josh asks what mill could take, give him a short list he can answer in one 
 3. **Sort them.** Suggest a node only when all of these hold:
    - The outcome is clear. "Decide", "look into" and "A or B" aren't outcomes.
    - mill can check it. The repository's own tests, or one the change adds, can prove it in mill's box. A check that needs a Mac, a login, a live service or another repository can't run there.
+   - It doesn't touch `.github/workflows`. mill's GitHub token can't push a change there.
    - Nothing in it is for Josh: no decision, credential, deploy, wider permission, or post under his name.
    - Its text may be public if the repository is, because the pull request can quote it.
    - It's still true. Check this last, only on the few that are left. Fetch, then look at the files it names on the repository's `origin/main`, its merged pull requests, and the node's comments (`skift node show <ref> -o json`). Older nodes often describe something already fixed or removed.
 4. **Show at most five,** highest priority first, then oldest. For each, give the title and reference, what mill would change, and the check that proves it. If the body doesn't say those two, include the lines you'd add to it. Suggesting none is a good answer.
-5. **Then the near misses,** five at most: what stopped each, and the smallest change that would fix it. Count the rest by reason. List nodes that are already done apart, for Josh to close, and say how many `mill-ready` nodes already wait.
+5. **Then the near misses,** five at most: what stopped each, and the smallest change that would fix it. Count the rest by reason. List nodes that are already done apart, for Josh to close, and say how many nodes already wait for mill, from `skift node list -p <project> -l mill-ready --status open -o json`.
 
-Label only what he picks, because the next tick may start it. First add the lines he agreed to with `skift update <ref> --body - < <file>`, which replaces the body, so include what was there. Then read the node's labels again and set all of them, because `-l` replaces them too:
+Label only what he picks, because the next tick may start it. Check [usage](#when-usage-is-high) before you do. First add the lines he agreed to with `skift update <ref> --body - < <file>`, which replaces the body, so include what was there. Most nodes have none, and `jq -r '.node.body // empty'` keeps the word `null` out. Then read the node's labels again and set all of them, because `-l` replaces them too:
 
 ```bash
 skift update <ref> -l mill-ready -l <each label it already has>
