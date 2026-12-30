@@ -85,6 +85,7 @@ def pr(number, lines=10, **over):
             "headRefName": f"branch-{number}", "baseRefName": "main", "isCrossRepository": False,
             "mergeable": "MERGEABLE", "additions": lines, "deletions": 0, "changedFiles": 1,
             "files": [{"path": "src/a.py", "additions": lines, "deletions": 0}], "reviews": [],
+            "commits": [{"oid": head(number), "committedDate": "2026-01-01T00:00:00Z"}],
             "comments": [marker(head(number))], "statusCheckRollup": [check()], **over}
 
 
@@ -94,6 +95,7 @@ def review(state, sha, login=OWNER):
 
 def gate(number, pull, step="mill-step-merge-decision", body=None):
     return {"reference": f"widget#{number}", "title": f"Merge {pull}", "labels": ["mill-gate", step],
+            "created_at": "2026-01-01T00:01:00.5Z",
             "body": body or f"Pull request: https://github.com/{REPO}/pull/{pull}\n\nA model wrote this "
                             "change and nobody has reviewed it."}
 
@@ -148,6 +150,19 @@ class List(Case):
         self.assertEqual(self.listed(out), [1])
         self.assertIn("nobody reviewed it; mill's own checks passed (gate widget#9)", out)
         self.assertIn("Look at: src/a.py", out)
+
+    def test_a_push_after_mills_gate_needs_a_new_verification(self):
+        late = {"labelled": False, "commits": [{"oid": head(1), "committedDate": "2026-01-01T00:02:00Z"}]}
+        self.have(pr(1, comments=[], **late), gates=[gate(9, 1)])
+        out = self.run_script()
+        self.assertEqual(self.listed(out), [])
+        self.assertIn("pull/1: pushed since mill opened its gate widget#9", out)
+        self.have(pr(1, **late), gates=[gate(9, 1)])
+        self.assertEqual(self.listed(self.run_script()), [1])
+
+    def test_no_ci_is_said(self):
+        self.have(pr(1, statusCheckRollup=[]))
+        self.assertIn("Verified by: an agent; no CI ran on it", self.run_script())
 
     def test_a_parent_comes_before_its_smaller_child(self):
         self.have(pr(1, 1, baseRefName="branch-2"), pr(2, 90), pr(3, 30))
@@ -256,6 +271,7 @@ class Ready(Case):
             ({"isDraft": True}, None, "it is a draft"),
             ({"mergeable": "CONFLICTING"}, None, "it has a merge conflict"),
             ({"statusCheckRollup": [check("lint", "FAILURE")]}, None, "CI is red: lint"),
+            ({"statusCheckRollup": [check("slow", None)]}, None, "CI is still running: slow"),
         ]
         for over, sha, reason in cases:
             with self.subTest(reason=reason, sha=sha):

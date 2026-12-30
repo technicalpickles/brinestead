@@ -27,6 +27,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,7 +44,7 @@ OWNER_STATUS = "owner-approved"
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
 PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 FIELDS = ("number,url,title,body,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,"
-          "additions,deletions,changedFiles,files,reviews,comments,statusCheckRollup")
+          "additions,deletions,changedFiles,files,commits,reviews,comments,statusCheckRollup")
 LIMIT = 5
 RETRY_SECONDS = 2
 PR_REF = re.compile(r"(?:https://github\.com/)?(?:([A-Za-z0-9-]+)/)?([A-Za-z0-9._-]+)(?:#|/pull/)(\d+)/?")
@@ -146,6 +147,13 @@ def verification(pr):
     return None
 
 
+def pushed_after(pr, gate):
+    """Whether a commit is newer than mill's gate. GitHub doesn't say when a commit was pushed, so one made
+    before the gate and pushed after it gets by."""
+    opened = datetime.fromisoformat(gate["created_at"])
+    return any(datetime.fromisoformat(c["committedDate"]) > opened for c in pr["commits"])
+
+
 def blocker(pr, gate):
     """Why this pull request isn't ready for review, or None."""
     if pr["isDraft"]:
@@ -161,13 +169,14 @@ def blocker(pr, gate):
         return f"CI is still running: {', '.join(running)}"
     if owners_review(pr) == "CHANGES_REQUESTED":
         return "you asked for changes on this head"
-    if not gate:
-        found = verification(pr)
-        if not found:
-            return "labelled, with no record of which head was verified"
-        if found[0] != pr["headRefOid"]:
-            return f"pushed since it was verified ({found[0][:7]} then, {pr['headRefOid'][:7]} now)"
-    return None
+    found = verification(pr)
+    if found and found[0] == pr["headRefOid"]:
+        return None
+    if gate:
+        return f"pushed since mill opened its gate {gate['reference']}" if pushed_after(pr, gate) else None
+    if not found:
+        return "labelled, with no record of which head was verified"
+    return f"pushed since it was verified ({found[0][:7]} then, {pr['headRefOid'][:7]} now)"
 
 
 def about(body):
@@ -191,6 +200,8 @@ def entry(repo, pr, gate):
     else:
         reviewed = "nobody reviewed it" if "nobody has reviewed" in gate["body"] else "no agent review recorded"
         by, look = f"{reviewed}; mill's own checks passed (gate {gate['reference']})", ""
+    if not pr["statusCheckRollup"]:
+        by += "; no CI ran on it"
     if not look:
         files = sorted(pr["files"], key=lambda f: -(f["additions"] + f["deletions"]))
         look = ", ".join(one_line(f["path"]) for f in files[:4])
@@ -365,9 +376,11 @@ def refusal(pr, head):
         return "it is a draft"
     if pr["mergeable"] == "CONFLICTING":
         return "it has a merge conflict"
-    failed, _, _ = checks(pr)
+    failed, running, _ = checks(pr)
     if failed:
         return f"CI is red: {', '.join(failed)}"
+    if running:
+        return f"CI is still running: {', '.join(running)}"
     return None
 
 

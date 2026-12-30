@@ -44,6 +44,6 @@ The session that verified the pull request sets it, at the end of verifying: aft
   --look "<what Josh should look at>"
 ```
 
-It creates the label in a repository that lacks it, comments with the head, and adds the label. It refuses a head that moved, a draft, a conflict or red CI. `--dry-run` checks and writes nothing. In a public repository the comment is public, so keep private names out of `--by` and `--look`.
+It creates the label in a repository that lacks it, comments with the head, and adds the label. It refuses a head that moved, a draft, a conflict, or CI that is red or still running. `--dry-run` checks and writes nothing. In a public repository the comment is public, so keep private names out of `--by` and `--look`.
 
 Don't add the label by hand. Without the comment the script can't tell which head was verified, and lists it as not ready. Removing the label takes a pull request out of the queue.
