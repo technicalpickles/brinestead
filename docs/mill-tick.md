@@ -14,9 +14,24 @@ A security finding goes first. When none is eligible, the tick looks at the open
 
 **Marking a node puts it in line,** if its repository declares `fair_game` and the LaunchAgent serves it. The next tick there may take it. Marked nodes in every other repository are passed over.
 
-**Tests run before the pull request.** After the commit, the `test` step runs `npm ci`, the repository's `build` script if it has one, and `npm test`. If any of them fails, the output goes back to the `implement` step, which gets one more try. If it fails again, mill [parks the run](#time-limits), and there is no pull request.
+**Tests run before the pull request.** After the commit, the `test` step runs the tests the repository declares. If they fail, the output goes back to the `implement` step, which gets one more try. If they fail again, mill [parks the run](#time-limits), and there is no pull request.
 
-**The `test` step only knows npm.** In a repository with no `package.json` at the root it fails, so the run parks. Passing would open a pull request that looks tested and isn't. `sb` and `dotfiles` both test with npm, so nothing else is supported yet. Before you opt in one that doesn't, teach `mill/workflows/gated-quick-fix/scripts/test` how to test it. Any other tool its tests need has to be in `mill/vm/mise.toml`, and linked by `scripts/mill-vm-bootstrap`, because mill doesn't install what a repository pins.
+**How a repository declares its tests.** The first of these, as the commit the run branched from has it:
+
+| Declared | What runs | Installs |
+|---|---|---|
+| A mise task named `test`, in a config file or as a file task at the root | `mise run test` | The task does its own. |
+| `package.json` at the root | `npm ci`, the `build` script if there is one, `npm test` | `npm ci` |
+
+With neither, the step fails and the run parks. Passing would open a pull request that looks tested and isn't. The files mise looks for are listed in [`declared-test`](../mill/workflows/gated-quick-fix/scripts/declared-test), which `scripts/mill-repo` reads too. A task reached only through `[task_config] includes` isn't seen.
+
+**A run can't change how it's tested.** For a mise task, every mise config, task file, `.tool-versions` and `.npmrc` at the root has to be as that commit has it, including files git ignores. For npm, `.npmrc` and the install, build and test scripts in `package.json` do. Otherwise nothing runs, so a node that asks for one of those changes parks, for a person to make. Three things this doesn't cover:
+
+- The tests themselves and whatever the command calls. Those are in the pull request's diff.
+- Files git ignores that a test run reads, such as build output.
+- The commit the run branched from comes from the checkout's `origin/HEAD`, which the session can move. mill gives a check no base of its own. A run that did that to hide a change would still show it in the pull request.
+
+**The box has only the VM's tools.** They're in `mill/vm/mise.toml`: Node, shellcheck, mill and skift, besides the system's git and Python. mise installs nothing for the task, whatever the repository pins. It has no Go, Cargo or uv, and [its list of hosts](../mill/vm/box/allowed-hosts) has no PyPI, Go module proxy or crate downloads. So before you opt in a repository that needs one of those, add the tool to `mill/vm/mise.toml`, have `scripts/mill-vm-bootstrap` link it, and add the hosts its install needs.
 
 **What it leaves:**
 
