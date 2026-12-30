@@ -99,6 +99,20 @@ Where `tiers.toml` has `merge_on_approval`, approving is enough: `scripts/mill-l
 
 It leaves a gate that a person has reopened, held, edited or commented on in skift, and one whose `validate` node was dropped. It leaves every finding's gate, a parked run's and a `mill-blocked` one. `scripts/mill-finish --dry-run` says why for each. A gate I complete by hand gets no `validate` node from anyone.
 
+After each tick `scripts/mill-start` also starts `scripts/mill-validate`, which takes one ready `validate` node and checks on the Mac that what the task asked for is true. The check is a fresh Claude that can read the Mac, write only in a temporary folder, and reach neither skift nor GitHub. The script records what it finds:
+
+| Outcome | What happens in skift |
+| --- | --- |
+| Works | The `validate` node completes with the proof, and mill closes the work node at a later tick |
+| Broken | The work node gets a comment with what's wrong. mill starts it over, and the `validate` node completes once `mill explain` confirms that |
+| Broken again, after mill had the work back | The work node gets another comment, and I get a task. mill starts work over by itself only once |
+| A step only I can do | I get that step as a task. When I complete it, the work is checked again |
+| No verdict | Nothing is recorded as a result. It tries again 3 hours later, and after 3 tries I get a task to look at it |
+
+A result holds for the commit it was reached on. If the default branch moves before mill has started broken work over, the work is checked again, so a fix I push by hand counts. To keep the script off some work, hold the work node or its `validate` node: nothing is recorded, started over or asked until I release it.
+
+Don't complete a `validate` node whose work is broken: mill would mark the work done. If mill never confirms the restart, 3 tries 3 hours apart, I get a task for that. `scripts/mill-validate --restart <work>` does it by hand, for a second broken result too. `scripts/mill-validate --dry-run <work>` runs a check and prints what it would write.
+
 When a step runs out of retries, mill parks the run: it files a gate of its own that asks a person what to do, and exits 0. The node is blocked the same way, but the tick logs the run as `parked`, exits 1 and counts it as bad.
 
 When mill can't go on with a node at all, because its project has no repository or the workflow is missing, the run fails and mill files a gate labelled `mill-blocked`. Before 0.4.0 it placed a hold. Fix the cause, then complete the gate. mill can keep its lease on the node after that until it expires, 15 minutes by default.

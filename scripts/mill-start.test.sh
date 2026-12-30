@@ -34,6 +34,17 @@ with open(case + "/landed", "a") as f:
     f.write(f"mill-land {' '.join(sys.argv[1:])}, calls before it: {open(case + '/calls').read().splitlines()}\n")
 sys.exit(1 if os.path.exists(case + "/land-fails") else 0)
 STUB
+# And a stub mill-validate, which takes longer than any case.
+cat >"$host/mill-validate" <<'STUB'
+#!/usr/bin/env python3
+import os, sys, time
+with open(os.environ["CASE"] + "/validate-calls", "a") as f:
+    f.write(" ".join([*sys.argv[1:], "leader" if os.getsid(0) == os.getpid() else "",
+                      "after" if os.path.getsize(os.environ["CASE"] + "/started") else ""]).rstrip() + "\n")
+print("stub mill-validate ran", flush=True)
+time.sleep(1)
+open(os.environ["CASE"] + "/validated", "w")
+STUB
 
 # The VM's checkout: the real tick, with a budget rule that says what the case says.
 root=$TMP/root
@@ -296,6 +307,29 @@ new
 run --dry-run sb
 check "a dry run doesn't run it" no "$([ -e "$CASE/landed" ] && echo yes || echo no)"
 
+# --- checking merged work ----------------------------------------------------------------------------
+# validating: waits for the stub to start, and prints how it was called.
+validating() {
+  for _ in $(seq 100); do
+    cat "$CASE/validate-calls" 2>/dev/null && return
+    sleep 0.1
+  done
+}
+new
+run sb
+check "starts mill-validate, and doesn't wait for it" "0 not yet" "$rc $([ -e "$CASE/validated" ] || echo not yet)"
+check "  after the tick, when idle, in a session launchd leaves alone" "--when-idle leader after" "$(validating)"
+check "  with a log of its own" "no yes" \
+  "$(says "stub mill-validate" out) $(grep -q 'stub mill-validate ran' "$CASE"/state*/mill-validate.log && echo yes)"
+new
+echo 1 >"$CASE/status"
+run sb
+check "  even when no tick can start" "1 --when-idle leader" "$rc $(validating)"
+new
+run --dry-run sb
+sleep 0.5
+check "  not on a dry run" "0 no" "$rc $([ -e "$CASE/validate-calls" ] && echo yes || echo no)"
+
 # --- several repositories ---------------------------------------------------------------------------
 # marked <repo>...: each repository named has one node a person marked for mill.
 marked() {
@@ -454,7 +488,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mac=$TMP/mac
 git init -q "$mac"
 mkdir "$mac/scripts"
-cp "$host/mill-start" "$host/mill-finish" "$host/mill-land" "$mac/scripts/"
+cp "$host/mill-start" "$host/mill-finish" "$host/mill-land" "$host/mill-validate" "$mac/scripts/"
 tree=$(git -C "$mac" mktree </dev/null)
 old=$(git -C "$mac" commit-tree -m old "$tree")
 main=$(git -C "$mac" commit-tree -m main -p "$old" "$tree")

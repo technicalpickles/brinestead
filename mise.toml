@@ -26,13 +26,17 @@ description = "Run the unit and integration tests"
 depends = ["test:portable", "test:macos"]
 
 [tasks."test:portable"]
-depends = ["test:review-batch", "test:mill-land"]
+depends = ["test:review-batch", "test:mill-validate", "test:mill-land"]
 description = "Run the tests that need nothing macOS-specific (CI runs these on Linux)"
 run = "node --test .github/owner-approved/owner-approved.test.mjs && cargo test && puller/pull.test.sh && puller/fetch-report.test.sh && checks/puller-age.test.sh && checks/farmhand-age.test.sh && checks/almanac-awaiting.test.sh && checks/stack-health.test.sh && checks/collect.test.sh && scripts/fence-line.test.sh && scripts/fence-test.test.sh && scripts/check-forbidden.test.sh && scripts/farmhand-harvest.test.sh && scripts/budget-check.test.sh && scripts/farmhand-run.test.sh && scripts/farmhand-skift.test.sh && scripts/install-farmhand.test.sh && scripts/almanac-gh.test.sh && scripts/almanac-close.test.sh && scripts/github-app-token.test.sh && scripts/mill-tick.test.sh && scripts/mill-finish.test.sh && scripts/mill-may-claim.test.sh && scripts/mill-token.test.sh && scripts/runner-vm-bootstrap.test.sh && scripts/mill-vm-bootstrap.test.sh && mill/vm/box/checks.test.sh && scripts/deploy.test.sh && scripts/deploy-compose.test.sh && scripts/switch.test.sh && scripts/restore.test.sh && scripts/check-mill-gates.test.sh && mill/workflows/dependency-alerts/scripts/audit-lockfiles.test.sh && mill/workflows/dependency-alerts/scripts/open-pr.test.sh && scripts/mill-start.test.sh && scripts/install-mill-start.test.sh && scripts/mill-mcp.test.sh && scripts/mill-repo.test.sh && scripts/backup-loop.test.sh && mill/workflows/dependency-alerts/scripts/audit-lockfiles.ci.test.sh && mill/workflows/dependency-alerts/scripts/audit-lockfiles.cargo.ci.test.sh && mill/workflows/gated-quick-fix/scripts/test.test.sh"
 
 [tasks."test:mill-land"]
 description = "Test scripts/mill-land against a stub gh and skift and a real git repository"
 run = "python3 scripts/mill-land.test.py"
+
+[tasks."test:mill-validate"]
+description = "Test scripts/mill-validate against a stub skift, Claude and VM"
+run = "python3 scripts/mill-validate.test.py"
 
 [tasks."test:review-batch"]
 description = "Test scripts/review-batch against a stub gh and skift"
