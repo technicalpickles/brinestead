@@ -76,7 +76,7 @@ gh pr list -R <owner>/<repo> --state all --limit 100 --json number,title,state,c
 
 | The pull request | What to report |
 |---|---|
-| Merged | The work is done and the run is left over. It isn't stuck, and nothing is urgent. See [Gates](#gates) for closing it. |
+| Merged | The change is in. It isn't stuck, and nothing is urgent. `scripts/mill-finish` closes its gate and files a `validate` node that keeps the work open until it's checked, see [Gates](#gates). |
 | Open | It waits for Josh to review and merge. Give the link and the CI state. |
 | Closed, not merged | Ask Josh whether he rejected it. |
 | None | Call `explain`, then `inspect` and `logs` for the step it names. Report the cause, not the status. |
@@ -90,7 +90,7 @@ gh pr list -R <owner>/<repo> --state all --limit 100 --json number,title,state,c
 | Why it waits | Who answers | How |
 |---|---|---|
 | The model provider was down and used up the retries | You, once it's back | A model step in that VM must have succeeded since, with a `usage` line in its `logs`. Your own session working proves nothing about the VM. Never complete the gate while the provider is down: the new attempts fail within a minute. With no such step, tell Josh. |
-| The merge gate of a pull request Josh merged | You | Check `gh pr view <number> -R <owner>/<repo> --json mergedBy,mergeCommit`. If it isn't Josh, stop and tell him now. File nodes for whatever the run left undone, because once the gate is complete, mill's next tick closes the node. Then complete it with the pull request and merge commit. |
+| The merge gate of a pull request Josh merged | `scripts/mill-finish`, before each tick | Run `scripts/mill-finish --dry-run`, which says why it's left or what it would do. A closed gate means merged, not done: the work node waits on its `validate` node. If the script leaves the gate, tell Josh why. Don't complete it or comment on it for him: written as Josh, either one is the last word on it. If someone other than Josh merged it, stop and tell him now. |
 | A merge or a plan to approve | Josh | Link it, and recommend. |
 | Retries spent on real findings | Josh | Say what each round found and what the session said it couldn't do, and recommend. |
 | A decision the session wouldn't make | Josh | Give the requirement in its own words, the options with their costs, and a recommendation. |

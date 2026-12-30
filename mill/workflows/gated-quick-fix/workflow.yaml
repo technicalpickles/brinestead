@@ -194,7 +194,7 @@ steps:
     kind: gate
     gate:
       ask:
-        title: 'Merge the pull request for {{.NodeRef}}, then complete this'
+        title: 'Merge the pull request for {{.NodeRef}}'
         body: |
           Pull request: {{.PullRequest}}
           Node: {{.NodeRef}} ({{.NodeTitle}})
@@ -204,8 +204,15 @@ steps:
           to {{.NodeRef}}. Wait for CI, read the diff, and open any page it
           changes in a browser, at phone width too.
 
-          Then merge, and complete THIS node, not {{.NodeRef}}. mill marks
-          {{.NodeRef}} done at its next run, merged or not.
+          Then merge. That's all. Within about half an hour
+          scripts/mill-finish files a validate node, makes it block
+          {{.NodeRef}}, and completes this node. A closed gate means merged,
+          not done: {{.NodeRef}} stays open until the validate node closes.
+          Dropping the validate node skips the check.
+
+          It leaves this node alone once you've reopened it, held it or
+          commented on it in skift. Then it's yours to complete, and if no
+          validate node blocks {{.NodeRef}}, mill marks it done unchecked.
 
           If you won't merge, close the pull request and delete its branch, then
           do one of these:

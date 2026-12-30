@@ -13,6 +13,19 @@ mkdir "$TMP/bin" "$TMP/vm"
 # Where the turn is kept. Each case has its own.
 unset BRINED_ALMANAC_STATE
 
+# The Mac's copy of mill-start, beside a stub mill-finish, so no case reaches the real skift or GitHub.
+host=$TMP/host/scripts
+mkdir -p "$host"
+cp "$here/mill-start" "$host/"
+cat >"$host/mill-finish" <<'STUB'
+#!/usr/bin/env python3
+import os, sys
+with open(os.environ["CASE"] + "/calls", "a") as f:
+    f.write(" ".join(["mill-finish", *sys.argv[1:]]) + "\n")
+print("stub mill-finish ran", flush=True)
+sys.exit(1 if os.path.exists(os.environ["CASE"] + "/finish-fails") else 0)
+STUB
+
 # The VM's checkout: the real tick, with a budget rule that says what the case says.
 root=$TMP/root
 mkdir -p "$root/scripts" "$root/mill"
@@ -141,7 +154,7 @@ run() {
   : >"$CASE/started"
   : >"$CASE/probed"
   rc=0
-  "$here/mill-start" --transcripts "$CASE/projects" "$@" >"$CASE/out" 2>"$CASE/err" || rc=$?
+  "$host/mill-start" --transcripts "$CASE/projects" "$@" >"$CASE/out" 2>"$CASE/err" || rc=$?
 }
 lines() { wc -l <"$CASE/$1" | tr -d ' '; }
 says() { if grep -qF -- "$1" "$CASE/$2"; then echo yes; else echo no; fi; }
@@ -242,6 +255,24 @@ check "the unit takes a time just sent, however old the time" ok "$(pre 5)"
 # seconds as less than no minutes.
 sleep 1
 check "the unit refuses a time sent longer ago than its limit" refused "$(pre 0)"
+
+# --- finishing merged pull requests ------------------------------------------------------------------
+new
+run sb
+check "runs mill-finish before it looks at the VM" "mill-finish" "$(head -1 "$CASE/calls")"
+new
+echo 1 >"$CASE/status"
+run sb
+check "  even when no tick can start" "1 mill-finish" "$rc $(head -1 "$CASE/calls")"
+new
+touch "$CASE/finish-fails"
+run sb
+check "mill-finish fails: said, and the tick still starts" "0 yes start --no-block mill-tick@sb.service"   "$rc $(says "mill-finish failed (1)" err) $(cat "$CASE/started")"
+new
+mv "$host/mill-finish" "$host/mill-finish.away"
+run sb
+mv "$host/mill-finish.away" "$host/mill-finish"
+check "mill-finish missing: the tick still starts" "0 start --no-block mill-tick@sb.service" "$rc $(cat "$CASE/started")"
 
 # --- several repositories ---------------------------------------------------------------------------
 # marked <repo>...: each repository named has one node a person marked for mill.
@@ -401,7 +432,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mac=$TMP/mac
 git init -q "$mac"
 mkdir "$mac/scripts"
-cp "$here/mill-start" "$mac/scripts/"
+cp "$host/mill-start" "$host/mill-finish" "$mac/scripts/"
 tree=$(git -C "$mac" mktree </dev/null)
 old=$(git -C "$mac" commit-tree -m old "$tree")
 main=$(git -C "$mac" commit-tree -m main -p "$old" "$tree")

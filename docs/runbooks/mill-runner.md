@@ -440,6 +440,8 @@ scripts/install-mill-start sb
 
 It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`.
 
+Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-finish`, which [closes the gate](../mill-tick.md#time-limits) of each pull request I've merged and files the node that validates it. Its lines go to the same log. If it fails, or takes more than 5 minutes, `mill-start` says so and carries on.
+
 **Merging doesn't update the VM.** Its checkout, which has `budget.toml`, `tiers.toml`, the tick and the workflows, moves only when you run `scripts/mill-vm-bootstrap`. When it's behind the `origin/main` the Mac last fetched, `mill-start` logs a `WARNING` line before the line that says what happened, and carries on. It doesn't fetch, so a Mac checkout that hasn't fetched since the merge says nothing.
 
 There is one agent, and it serves the repositories you name, so installing again replaces the whole list. Add one only after [Giving mill a repository](#giving-mill-a-repository) is done for it, `tiers.toml` declares it, and the VM has been bootstrapped since:
