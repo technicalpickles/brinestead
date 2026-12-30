@@ -87,7 +87,7 @@ function draw(){const ph=force?force=='phone':$('stage').clientWidth<560,g=ph?G.
  o+=R(hx,hy,hw,hh,home)+T(hx+hw/2,hy+10,'home',z,'font-weight:700')+R(hx+hw*.1,hy+hh*.52,hw*.42,hh*.32,'#6f6f6f')+[...Array(st.n).keys()].map(k=>R(hx+hw*.1+2+(k%4)*7,hy+hh*.52-6+(k>3?7:0),5,5)).join('')+[.75,.87].map((d,k)=>{const x=hx+hw*d,w=hw*.1;return!k&&st.done?R(x,hy+hh*.46,w,hh*.4)+T(x+w/2,hy+hh*.74,'✓',8,'font-weight:700'):R(x,hy+hh*.46,w,hh*.4,'#fff','stroke-dasharray="3 2"')+R(x,hy+hh*.68,w,hh*.18,'#bbb')}).join('');
  if(L&&st.out){const[x,y]=g.out;o+=actor([hx+hw*.64,hy+hh*.68],'model')+actor([x,y],'josh')+R(x+(ph?6:7),y-(ph?2.5:3.5),ph?2.4:4,ph?4.5:6.5,'#222')}else if(L&&st.josh==null&&!(st.build>0))o+=actor([hx+hw*.64,hy+hh*.68],'josh');
  if(st.cart!=null)o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':''});else o+=actor(at(g.cart,0),'cart');
- if(st.model!=null)o+=pull(at(g.down,st.model),'phone');
+ if(st.model!=null){const p=at(g.down,st.model),[x,y]=p;o+=actor(p,'model')+R(x-5,y-19,10,14,'#fff','rx="1.5"')+`<circle cx="${x}" cy="${y-13}" r="2.8" fill="#fff" stroke="#222" stroke-width="1.4"/><path d="M${x-8} ${y-15}Q${x-10} ${y-12} ${x-8} ${y-9}" fill="none" stroke="#222"/>`}
  if(st.josh!=null)o+=b.d=='Nov 12'&&st.josh>0?pull(at(g.down,st.josh),'chair'):actor(at(g.down,st.josh),'josh');
  if(st.build>0){const[x,y]=at(g.lot,st.build);o+=actor([x,y],'josh');if(st.hit){const u=Math.sin(s*14)*2.5;o+=`<path d="M${x-3} ${y-4}L${x-7} ${y-10+u}" stroke="#222" stroke-width="1.6"/>`+R(x-11,y-13+u,7,4,'#222')}}
  if(st.helper!=null||st.fh>=1)o+=pull(at(g.helper,st.helper||0),'jar');

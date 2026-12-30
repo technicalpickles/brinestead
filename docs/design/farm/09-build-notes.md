@@ -150,3 +150,10 @@ Josh: "it is looking good. it is mostly animation bugs spotted", then "make sure
 - Josh, on the bubble: "perfect". Couch, coffee and a walk stay.
 - Josh, on the Story: "now it looks like i'm walking on the back wall. think floor needs to be a different color". The floor was a two-pixel strip, so the path behind the desk was on the wall. It's now a plum floor, deep enough for the whole walk.
 - Two older Cast comments had been missed: "need a keyboard, if going to be typing" and "make it a coffee cup". Both are on the desk now.
+
+## Cast round 7 (2026-12-29)
+- Phone: Josh picked "On its back, no cart" ("perfection"). So Claude has the call on its back on the Storyboard, Motion and the Story too.
+- Chair: "looks like i have no lap for the laptop now?" I sit with my thighs toward you now, and the laptop rests on them.
+- Walk: "more like the shuffle, this looks weird". The shuffle is now the only walk: phone, desk, bubble, and leaving the house.
+- Thinking dots: white with a black edge, on the wall beside my head, so they clear the roof and my hair.
+- "Doesn't cross the bridge" and "not attached" were read right. Josh confirmed both.

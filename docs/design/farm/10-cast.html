@@ -12,7 +12,7 @@ input,textarea{display:block;width:100%;margin-top:6px;font:16px/1.4 system-ui,s
 @media(min-width:1000px){.g{grid-template-columns:1fr 1fr}.one{grid-template-columns:repeat(4,minmax(0,1fr))}#all>.one:first-of-type{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style></head><body><main>
 <h1>The farm's cast</h1>
-<p>Round 6. Three smaller phones to pick from. The rest is settled.</p>
+<p>Round 7. Three changed, from your notes. The rest is settled.</p>
 <div id="bar"><button data-s="1">Full speed</button><button data-s="0.3">Slow</button><button data-s="0">Pause</button></div>
 <div id="all"></div>
 <h2>Your picks</h2><p>Tap it if it looks right, or write what is off.</p><p id="cnt"></p><textarea id="out" rows="6" readonly aria-label="Your picks as text"></textarea><button id="copy">Copy my picks</button>
@@ -224,16 +224,18 @@ function house(c,x,y,on,n,sit){
  const h=x-46;R(c,h-6,y-14,2,14,'#c98a5a');R(c,h+5,y-9,2,9,'#c98a5a');R(c,h-7,y-9,15,2,'#c98a5a');R(c,h-9,y-3,8,3,'#a8703f');R(c,h-1,y-5,5,2,'#a8703f');vine(c,x+41,y+1,3);}
 
 
-// The cast, round 6. Each version is draw(c,x,y,t): stand it at x,y (feet or doorstep) and show it t seconds in.
+// The cast, round 7. Each version is draw(c,x,y,t): stand it at x,y (feet or doorstep) and show it t seconds in.
 // Rounds 1 to 3, with the versions that weren't picked, are in this file's git history.
 const HEAD=sprite(JOSH.slice(0,13)),TORSO=sprite(JOSH.slice(13)),fr=(t,n,per)=>Math.floor((t%per)/per*n),ph=(t,per)=>(t%per)/per,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),shade=(c,x,y,w)=>R(c,x-w/2,y-1,w,2,'rgba(10,6,20,.35)');
 // My body with an arm lifted off it: L, R or B(oth). Draw the lifted arm yourself, or it shows twice.
 const BARE=["..HHhhBBBBhhHH..",".HHHHhWhhWhHHHH.","..HHHHWHHWHHHH..","...HHHWHHWHHH...","...HHHHHHHHHH...","...HhhhhhhhhH...","...HHHHHHHHHH..."],FULL=JOSH.slice(13).map(r=>r.padEnd(16,'.'));
 const mix=(l,r)=>sprite(FULL.map((_,i)=>l[i].slice(0,8)+r[i].slice(8))),FREE={L:mix(BARE,FULL),R:mix(FULL,BARE),B:mix(BARE,BARE)};
 function josh(c,x,y,o={}){const b=o.bob||0,[a,la,d,lb]=o.legs||[0,0,0,0],k=o.back?['J','j']:['j','J'];
- R(c,x-5+a,y-4-la,4,3,PAL[k[0]]);R(c,x-5+a,y-1-la,4,1,PAL.N);R(c,x+d,y-4-lb,4,3,PAL[k[1]]);R(c,x+d,y-1-lb,4,1,PAL.N);
+ if(o.step!=null)put(c,LEGS[o.step],x,y);else{R(c,x-5+a,y-4-la,4,3,PAL[k[0]]);R(c,x-5+a,y-1-la,4,1,PAL.N);R(c,x+d,y-4-lb,4,3,PAL[k[1]]);R(c,x+d,y-1-lb,4,1,PAL.N)}
  put(c,FREE[o.free]||TORSO,x,y-4-b);put(c,HEAD,x+(o.hx||0),y-11-b-(o.hy||0))}
-const STEP=[{legs:[-2,0,2,0]},{legs:[1,0,-1,2],bob:1},{legs:[-2,0,2,0],back:1},{legs:[1,2,-1,0],bob:1,back:1}];
+const LEGS=[["...JJJJjJJJJ....","...jjjj.JJJJJ...","...NNNN..JJJJ...",".........NNNN..."],["...JJJJjJJJJ....","..JJJJJ.jjjj....","..JJJJ..NNNN....","..NNNN.........."]].map(l=>sprite(l));
+// The shuffle, for when my arms are busy too.
+const STEP=[{step:1},{step:0}],step=(t,per=.29)=>STEP[fr(t,2,per)];
 const BODY=sprite(["..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","OOOOOOOOOOOOOOOO","OOOOOOOOOOOOOOOO","..OOOOOOOOOOOO..","..oooooooooooo.."]);
 function claude(c,x,y,o={}){const h=o.hop||0,L=o.legs===1?[2,4,11,13]:o.legs===2?[4,6,9,11]:[3,5,10,12];for(const l of L)R(c,x-8+l,y-2-h,1,2,PAL.O);put(c,BODY,x+(o.lean||0),y-2-h);
  const e=(o.eye||0)+(o.lean||0),ey=y-7-h+(o.ey||0);for(const q of[-4,3])o.blink?R(c,x+q+e,ey+1,1,1,PAL.X):R(c,x+q+e,ey,1,2,PAL.X)}
@@ -251,12 +253,12 @@ function term(c,x,y,t,on){R(c,x,y,19,15,C.bg);R(c,x+1,y+1,17,13,C.plumL);R(c,x+2
 const floor=(c,x,y,w,on)=>{R(c,x,y-9,w,9,on?'#7a5a9a':'#2c2648');R(c,x,y-10,w,1,on?'#8a5638':'#221d3a');for(let i=0;i<3;i++)R(c,x,y-7+i*3,w,1,on?'#694b88':'#262040')};
 // Coffee, still hot.
 const coffee=(c,x,y,t)=>{R(c,x-1,y-6,6,6,C.bg);R(c,x-3,y-5,2,4,C.bg);R(c,x-2,y-4,1,2,'#fff6e0');R(c,x,y-5,4,5,'#fff6e0');R(c,x,y-5,4,1,'#6b3f26');R(c,x,y-3,4,1,C.pink||'#f060b8');for(let i=0;i<3;i++)R(c,x+1+Math.round(Math.sin(t*2.5+i*1.4)),y-8-i*2,1,1,'#a98fb8')};
-function desk(c,x,y,t,me,up,boxes){if(up&&up.y<y)josh(c,up.x,up.y,STEP[fr(t,4,.62)]);
+function desk(c,x,y,t,me,up,boxes){if(up&&up.y<y)josh(c,up.x,up.y,step(t));
  if(me){R(c,x-14,y-19,16,14,C.bg);R(c,x-13,y-18,14,12,C.plumL);josh(c,x-6,y-1,{free:'B',hx:me==='think'?1:0,hy:me==='type'&&fr(t,2,.9)?-1:0});R(c,x-7,y-1,2,1,C.muted);R(c,x-12,y,12,1,C.muted)}
  R(c,x-21,y-9,42,4,C.bg);R(c,x-20,y-9,40,3,'#c98a5a');R(c,x-20,y-6,40,1,'#8a5638');R(c,x-19,y-5,3,5,'#8a5638');R(c,x+16,y-5,3,5,'#8a5638');
  term(c,x+2,y-26,t,me==='type');coffee(c,x-19,y-9,t);R(c,x-15,y-10,17,3,C.bg);for(let i=0;i<7;i++)R(c,x-14+i*2+(i>5?1:0),y-10,1,1,'#cfd6ff');R(c,x-13,y-9,13,1,'#6a6f9e');
- if(me){const k=me==='type'?Math.floor(t*8)%2:0;R(c,x-13,y-12,3,3,PAL.H);R(c,x-11,y-10-k,3,2,PAL.S);R(c,x-1,y-12,3,3,PAL.H);if(me==='think'){R(c,x-2,y-14,3,3,PAL.S);for(let i=0;i<1+fr(t,3,1.8);i++)R(c,x-12+i*5,y-29,2,2,C.edge)}else R(c,x-3,y-11+k,3,2,PAL.S)}
- if(boxes)boxes();if(up&&up.y>=y){shade(c,up.x,up.y,16);josh(c,up.x,up.y,STEP[fr(t,4,.62)])}}
+ if(me){const k=me==='type'?Math.floor(t*8)%2:0;R(c,x-13,y-12,3,3,PAL.H);R(c,x-11,y-10-k,3,2,PAL.S);R(c,x-1,y-12,3,3,PAL.H);if(me==='think'){R(c,x-2,y-14,3,3,PAL.S);for(let i=0;i<1+fr(t,3,1.8);i++){R(c,x-22+i*3,y-27,4,4,C.bg);R(c,x-21+i*3,y-26,2,2,'#fff')}}else R(c,x-3,y-11+k,3,2,PAL.S)}
+ if(boxes)boxes();if(up&&up.y>=y){shade(c,up.x,up.y,16);josh(c,up.x,up.y,step(t))}}
 // Loops of walking for a seconds, then standing for b.
 const stopgo=(t,a,b)=>({go:t%(a+b)<a,d:Math.floor(t/(a+b))*a+Math.min(t%(a+b),a)}),shine=(c,x,y)=>glow(c,x,y,18,16,[90,230,210],.6);
 const layer=c=>{const l=document.createElement('canvas');l.width=c.canvas.width;l.height=c.canvas.height;return[l,l.getContext('2d')]};
@@ -276,31 +278,31 @@ const OK=sprite(["....X...XX.","XXX.X.X...X","X.X.XX...X.","X.X.X.X....","XXX.X.
 const ask=(c,x,y)=>{R(c,x-8,y-10,17,11,C.bg);R(c,x-7,y-9,15,9,C.ink);R(c,x-1,y+1,3,2,C.bg);R(c,x,y,1,2,C.ink);c.drawImage(OK,x-5,y-7)};
 const scurry=(c,x,y,t)=>{shade(c,x,y,14);claude(c,x,y,{legs:fr(t,2,.14)+1,lean:1,eye:1,hop:fr(t,2,.28)?0:0});if(fr(t,3,.42)<2){R(c,x-12-fr(t,3,.42)*2,y-2-fr(t,3,.42),2,2,'rgba(255,220,240,.55)')}};
 // Me driving: Claude pulls my desk chair.
-const chairRide=(c,x,y,t)=>{shade(c,x-1,y,48);claude(c,x+17,y,{legs:fr(t,2,.25)+1});const b=ph(t,.5)<.16?1:0,Y=y-b;glow(c,x-12,y-18,20,16,[90,230,210],.4);R(c,x-20,Y-25,16,16,C.bg);R(c,x-19,Y-24,14,14,C.plumL);ride(c,x-12,Y-9);R(c,x-21,Y-10,18,4,C.bg);R(c,x-20,Y-9,16,2,C.plumL);
-   R(c,x-17,Y-9,10,1,PAL.J);R(c,x-17,Y-8,4,3,PAL.J);R(c,x-11,Y-8,4,3,PAL.J);R(c,x-17,Y-5,4,1,PAL.N);R(c,x-11,Y-5,4,1,PAL.N);R(c,x-13,y-5,2,2,C.muted);R(c,x-18,y-3,13,1,C.muted);for(const q of[-18,-12,-6])R(c,x+q,y-2,2,2,C.bg);
-   R(c,x-16,Y-14,9,5,C.bg);R(c,x-15,Y-13,7,3,C.muted);R(c,x-12,Y-12,1,1,C.mint);R(c,x-3,y-7,12,1,PAL.a)};
+const chairRide=(c,x,y,t)=>{shade(c,x-1,y,48);claude(c,x+17,y,{legs:fr(t,2,.25)+1});const b=ph(t,.5)<.16?1:0,Y=y-b;glow(c,x-12,y-20,20,16,[90,230,210],.4);
+   R(c,x-13,y-5,2,2,C.muted);R(c,x-18,y-3,13,1,C.muted);for(const q of[-18,-12,-6])R(c,x+q,y-2,2,2,C.bg);
+   R(c,x-20,Y-28,16,18,C.bg);R(c,x-19,Y-27,14,16,C.plumL);ride(c,x-12,Y-12);R(c,x-21,Y-9,18,4,C.bg);R(c,x-20,Y-8,16,2,C.plumL);
+   // thighs come toward you and make the lap, then shins and shoes
+   R(c,x-19,Y-12,14,5,PAL.J);R(c,x-19,Y-8,14,1,PAL.j);R(c,x-12,Y-11,1,4,PAL.j);R(c,x-18,Y-7,4,4,PAL.J);R(c,x-10,Y-7,4,4,PAL.J);R(c,x-19,Y-3,5,2,PAL.N);R(c,x-10,Y-3,5,2,PAL.N);
+   // laptop sits on the lap: lid up, base flat on the thighs, a hand on each side
+   R(c,x-16,Y-17,9,5,C.bg);R(c,x-15,Y-16,7,4,C.muted);R(c,x-12,Y-15,1,1,C.mint);R(c,x-17,Y-12,11,2,C.bg);R(c,x-16,Y-12,9,1,C.muted);R(c,x-18,Y-12,2,2,PAL.S);R(c,x-7,Y-12,2,2,PAL.S);
+   R(c,x-3,y-7,12,1,PAL.a)};
 // A timer driving: Claude pulls the jar.
 const pad=(c,x,y)=>{R(c,x-10,y-2,20,4,C.bg);for(let i=0;i<6;i++)R(c,x-9+i*3,y-1,3,2,i%2?C.plumL:C.amber)};
 const jarRide=(c,x,y,t,still)=>{const b=!still&&ph(t,.4)<.14?1:0,X=x-11,Y=y-6-b;shade(c,x-1,y,46);put(c,S.jar,X,Y);R(c,X-9,Y-1,18,3,C.bg);R(c,X-8,Y-1,16,1,C.plumL);tire(c,X-5,y,still?0:t);tire(c,X+5,y,still?0:t);disc(c,X,Y-19,4,C.bg);disc(c,X,Y-19,3,'#fff6e0');const a=1.57-Math.floor(t*4)*.52;for(let r=0;r<3;r++)R(c,X+Math.cos(a)*r,Y-19-Math.sin(a)*r,1,1,PAL.R);rein(c,X+6,Y-8,x+7,y-7);
    const l=X+27;if(still){shade(c,l,y,14);claude(c,l,y,{blink:t%3.7>3.5})}else scurry(c,l,y,t)};
-// Me driving from my phone: Claude brings the phone along, with me on a call.
+// Me driving from my phone: Claude carries the phone on its back, with me on a call.
 const FACE=sprite(["..KKKK..",".KKKKKK.",".KSSSSK.",".GGSGGG.",".SWSWSS.",".SBBBBS.",".BBmmBB.","..BBBB.."]);
 const pixel=(c,x,y,r,col)=>{for(let j=-r;j<=r;j++){const w=Math.floor(Math.sqrt(r*r+r*.6-j*j));R(c,x-w,y+j,w*2+1,1,col)}};
 // Small and upright: call screen on top, hang-up and mute at the bottom, and it rings a little.
-function phoneCall(c,x,y,t,video){const n=fr(t,3,1.2);R(c,x-6,y-19,13,19,C.bg);R(c,x-7,y-18,15,17,C.bg);R(c,x-6,y-18,13,17,video?'#3f8f9c':'#2b2f5e');R(c,x-1,y-18,3,1,C.bg);
- if(video){R(c,x-6,y-7,13,1,'#2b2f5e');put(c,FACE,x,y-7);R(c,x+3,y-17,3,3,PAL.O)}else{pixel(c,x,y-12,4,'#8fe3d4');put(c,FACE,x,y-8);for(let i=0;i<3;i++)R(c,x-2+i*2,y-6,1,1,i<=n?C.ink:'#5a5f96')}
- R(c,x-4,y-4,3,3,'#ff4f64');R(c,x+2,y-4,3,3,video?'#cfd6ff':C.mint)}
+function phoneCall(c,x,y,t){const n=fr(t,3,1.2);R(c,x-6,y-19,13,19,C.bg);R(c,x-7,y-18,15,17,C.bg);R(c,x-6,y-18,13,17,'#2b2f5e');R(c,x-1,y-18,3,1,C.bg);
+ pixel(c,x,y-12,4,'#8fe3d4');put(c,FACE,x,y-8);for(let i=0;i<3;i++)R(c,x-2+i*2,y-6,1,1,i<=n?C.ink:'#5a5f96');R(c,x-4,y-4,3,3,'#ff4f64');R(c,x+2,y-4,3,3,C.mint)}
 const waves=(c,x,y,t)=>{const n=fr(t,4,1.2);for(let i=0;i<n;i++){const h=3+i*3;R(c,x-i*3,y-h/2,1,h,'#a7ffe6');R(c,x-i*3+1,y-h/2-1,1,1,'#a7ffe6');R(c,x-i*3+1,y+h/2,1,1,'#a7ffe6')}};
-const callCart=video=>(c,x,y,t,still)=>{const b=!still&&ph(t,.4)<.14?1:0,X=x-10,Y=y-6-b;shade(c,x+1,y,38);glow(c,X,Y-9,14,15,[90,230,210],.4);phoneCall(c,X,Y,t,video);waves(c,X-10,Y-12,t);
- R(c,X-8,Y-1,17,3,C.bg);R(c,X-7,Y-1,15,1,C.plumL);tire(c,X-4,y,still?0:t);tire(c,X+5,y,still?0:t);rein(c,X+8,Y-3,x+6,y-7);if(still){shade(c,x+15,y,14);claude(c,x+15,y,{blink:t%3.7>3.5})}else scurry(c,x+15,y,t)};
-const phoneRide=callCart(0);
-// No cart: Claude carries the call on its back.
-const callBack=(c,x,y,t)=>{const b=ph(t,.4)<.14?1:0;glow(c,x,y-20,14,15,[90,230,210],.4);scurry(c,x,y,t);phoneCall(c,x,y-9-b,t,0);waves(c,x-10,y-21-b,t)};
+const phoneRide=(c,x,y,t,still)=>{const b=!still&&ph(t,.4)<.14?1:0;glow(c,x,y-20,14,15,[90,230,210],.4);if(still){shade(c,x,y,14);claude(c,x,y,{blink:t%3.7>3.5})}else scurry(c,x,y,t);phoneCall(c,x,y-9-b,t);waves(c,x-10,y-21-b,t)};
 // Me somewhere off the farm, in a bubble that points off the right edge.
 const elsewhere=(c,x,y,t)=>{const k=fr(t,3,9.6),L=x-25,T=y-19;for(let i=0;i<9;i++)R(c,x+24+i,y-6+i*.5,1,11-i,C.ink);R(c,L-1,T-2,52,42,C.ink);R(c,L-2,T-1,54,40,C.ink);c.save();c.beginPath();c.rect(L,T,50,38);c.clip();
    if(k==0){R(c,L,T,50,38,'#4a3a78');R(c,L,T+31,50,7,'#352a5c');R(c,L+1,T+15,28,16,C.bg);R(c,L+2,T+16,26,9,'#38b68c');josh(c,x-10,y+12);R(c,L+2,T+24,26,7,'#2a8a6c');R(c,L+2,T+24,26,1,'#5fd3a8');const f=['#a7ffe6','#ff9ad6','#ffe08a'][fr(t,3,1.5)];R(c,L+36,T+13,3,15,C.bg);R(c,L+37,T+14,1,13,f);R(c,L+34,T+28,11,3,C.bg);glow(c,L+33,T+20,16,16,[167,255,230],.35)}
    else if(k==1){R(c,L,T,50,38,'#ffdf98');R(c,L+30,T+4,13,12,C.bg);R(c,L+31,T+5,11,10,'#f060b8');R(c,L+31,T+10,11,5,'#6a3a86');josh(c,x-8,y+16,{free:'R'});const up=t%3.2>2;R(c,x-3,y+4,4,3,PAL.H);R(c,x+(up?-3:1),y+(up?-1:2),5,5,C.bg);R(c,x+(up?-2:2),y+(up?0:3),3,3,'#fff6e0');for(let i=0;i<3;i++)R(c,x+(up?-1:3)+Math.round(Math.sin(t*3+i)),y-(up?4:1)-i*2,1,1,'#c98a5a');R(c,L,T+31,50,7,'#c98a5a');R(c,L,T+31,50,1,'#8a5638')}
-   else{gradient(c,L,T,50,22,['#8a3c9e','#f060b8','#ffb870']);R(c,L,T+20,50,18,'#2f7f6a');R(c,L,T+31,50,5,'#cf93b4');for(let i=0;i<3;i++){const q=((i*27-t*10)%81+81)%81;tree(c,L-12+q,T+29,i%2+1)}josh(c,x,y+15,STEP[fr(t,4,.62)])}
+   else{gradient(c,L,T,50,22,['#8a3c9e','#f060b8','#ffb870']);R(c,L,T+20,50,18,'#2f7f6a');R(c,L,T+31,50,5,'#cf93b4');for(let i=0;i<3;i++){const q=((i*27-t*10)%81+81)%81;tree(c,L-12+q,T+29,i%2+1)}josh(c,x,y+15,step(t))}
    c.restore()};
 // Plain code with an issue.
 const flyJar=(c,x,y,t,empty,lift=1)=>{shade(c,x,y,8);const Y=y-Math.round(17*lift)+(lift<1?0:Math.round(Math.sin(t*4)));put(c,S.jar,x,Y);R(c,x,Y-18,1,4,C.muted);const w=lift>0?[12,7,2,7][fr(t,4,.22)]:9;R(c,x-w,Y-19,w*2+1,1,C.ink);R(c,x-w,Y-20,w,1,C.muted);R(c,x-4,Y,1,2,PAL.a);R(c,x+3,Y,1,2,PAL.a);if(!empty)put(c,S.issue,x,Y+11)};
@@ -316,7 +318,7 @@ const almanacHouse=(c,x,y,t,p=t%9)=>{const X=x-14,out=p<2.6?1:p<3.4?1-(p-2.6)/.8
    R(c,X-17,y-12,20,3,C.bg);R(c,X-14,y-10,8,10,'#fff6e0');for(let i=0;i<3;i++)R(c,X-13,y-10+(i*3+(busy?Math.floor(t*10):0))%9,5,1,bad&&i===1?PAL.R:C.muted);for(let i=0;i<4;i++)R(c,X-14-i*1.5,y-1+Math.round(Math.sin(i*1.4+(busy?t*3:0))),7,2,'#fff6e0');
    door(c,X+13,y,C.lid);if(p>6.4)mark(c,B+4,y-43)};
 // Out on my phone.
-const phoneWalk=(c,x,y,t)=>{const g=stopgo(t,4.2,2.8),s=g.go?STEP[fr(t,4,.95)]:{},b=s.bob||0;shade(c,x,y,16);if(g.go){shine(c,x,y-15-b);josh(c,x,y,{...s,free:'B'});R(c,x-6,y-10-b,3,3,PAL.H);R(c,x+3,y-10-b,3,3,PAL.H);R(c,x-3,y-12-b,6,8,C.bg);R(c,x-2,y-11-b,4,6,C.plumL);R(c,x-1,y-10-b,1,1,C.ink);R(c,x-2,y-13-b,4,1,'#a7ffe6');R(c,x-5,y-8-b,2,3,PAL.S);R(c,x+3,y-8-b,2,3,PAL.S)}
+const phoneWalk=(c,x,y,t)=>{const g=stopgo(t,4.2,2.8),s=g.go?step(t,.5):{},b=s.bob||0;shade(c,x,y,16);if(g.go){shine(c,x,y-15-b);josh(c,x,y,{...s,free:'B'});R(c,x-6,y-10-b,3,3,PAL.H);R(c,x+3,y-10-b,3,3,PAL.H);R(c,x-3,y-12-b,6,8,C.bg);R(c,x-2,y-11-b,4,6,C.plumL);R(c,x-1,y-10-b,1,1,C.ink);R(c,x-2,y-13-b,4,1,'#a7ffe6');R(c,x-5,y-8-b,2,3,PAL.S);R(c,x+3,y-8-b,2,3,PAL.S)}
    else{shine(c,x+11,y-15);josh(c,x,y,{free:'R',hx:1});R(c,x+5,y-10,4,3,PAL.H);R(c,x+9,y-11,3,3,PAL.S);R(c,x+9,y-20,7,10,C.bg);R(c,x+10,y-19,5,8,'#a7ffe6');for(let i=0;i<3;i++)R(c,x+10,y-19+(i*3+Math.floor(t*4))%8,3+i%2,1,'#2f8f98')}};
 // farmhand with its sign up.
 const parked=(c,P,t)=>{const[x,y]=P.pad;flyJar(c,x,y,t,1,0)};
@@ -329,25 +331,25 @@ const buildFarm=(c,x,y,t)=>{const p=t%8.5,X=x-8,busy=p>.4&&p<2.6,g=clamp((p-2)/.
    if(p>=2.7&&p<=4.9){const f=fr(t,2,.36),a=x+(f?14:4),z=y-(f?36:31);R(c,a,z+6,4,20,PAL.H);R(c,a,z+3,4,3,PAL.S);R(c,a+1,z-4,2,7,'#8a5638');R(c,a-3,z-8,9,5,C.bg);R(c,a-2,z-7,7,3,C.ink)}
    if(g>0)for(let k=0;k<14;k++){const a=k*.45+Math.floor(t*7)*.9,r=(8+k%3*2)*g,q=X+9+Math.cos(a)*22*g,z=y-10+Math.sin(a*1.3)*9*g;for(let j=-r;j<r;j++){const w=Math.sqrt(r*r-j*j);R(c,q-w,z+j,w*2,1,k%2?'#d9c4d8':'#f0e2ee')}}};
 const CAST=[
-['Which one?',[
- ['phone-pull','Claude carts my phone around','Smaller, and now it is a phone call. The story uses the first one for now.',{go:20},['A call, ringing',phoneRide],['A video call',callCart(1)],['On its back, no cart',callBack]],
+['Changed, from your notes. Look right?',[
+ ['claude-pull','Claude carts me around','Now with a lap, and the laptop sits on it.',{go:22},
+  ['My desk chair',chairRide]],
+ ['me-phone','Out, on my phone','The shuffle now, with the phone in front of me. Then I stop and hold it out.',{night:1,pos:t=>stopgo(t,4.2,2.8).d*14},
+  ['Walks, stops, looks',phoneWalk]],
+ ['me-desk','At my desk','The shuffle here too. White dots with a black edge when I think.',{room:1,W:76},['Types, thinks, walks',atDesk]],
 ]],
 ['Settled',[
+ ['phone-pull','Claude carries my phone','When I am driving from my phone.',{go:20},['On its back, no cart',phoneRide]],
  ['elsewhere','Me, somewhere else','While I am away from the farm. The bubble points off the edge of the screen.',{H:62,W:76},['Couch, coffee, a walk',(c,x,y,t)=>elsewhere(c,x-4,y-22,t)]],
  ['farmhand-build','I build farmhand','A few swings first, then dust. My arm is on the hammer, and I put it down when I finish.',{H:62},['Hammers, dust, done',buildFarm]],
- ['claude-pull','Claude carts me around','When I am driving. Now with legs.',{go:22},
-  ['My desk chair',chairRide]],
  ['claude-alone','Claude on its own','A timer is driving, so the jar rides and Claude pulls. Same idea as me in the chair.',{go:20},
   ['Scurries, pulling the jar',jarRide]],
  ['code-who','What plain code looks like','almanac sends it with an issue. It flies higher now.',{go:20},
   ['Propeller',flyJar]],
  ['almanac-house',"almanac's building",'The dials watch, the strip prints. The book slides out with the latest, and goes back in to be updated.',{H:72,W:76,night:1},
   ['Dials, a paper strip, and the book',almanacHouse]],
- ['me-phone','Out, on my phone','Both ways. I walk with it in front of me, then stop and hold it out.',{night:1,pos:t=>stopgo(t,4.2,2.8).d*14},
-  ['Walks, stops, looks',phoneWalk]],
- ['me-desk','At my desk','A lower desk, so I fit it. I walk round the open side now.',{room:1,W:76},['Types, thinks, walks',atDesk]],
  ['me-leave','Leaving the house','It starts going dark as soon as I am out the door.',{night:1,H:54},
-  ['Walks out, then fades',(c,x,y,t)=>{const p=t%6,w=p-1.5;if(w<0)home(c,x-6,y,true,true);else{dim(c,x-6,y,clamp((w-.2)/1.1));josh(c,x+15+w*11,y,STEP[fr(t,4,.62)])}}]],
+  ['Walks out, then fades',(c,x,y,t)=>{const p=t%6,w=p-1.5;if(w<0)home(c,x-6,y,true,true);else{dim(c,x-6,y,clamp((w-.2)/1.1));josh(c,x+15+w*11,y,step(t))}}]],
  ['issue-open','An issue goes up','A smaller pin, already in it when it lands.',{bg:(c,t)=>board(c,t%3>.8&&t%3<.9?1:0)},
   ['Slaps on, pin and all',(c,x,y,t)=>{const p=t%3;if(p<.6)return;const n=p<.7?3:p<.8?2:1;if(p>.8&&p<.95)for(const[a,b]of[[-9,-7],[9,-7],[-9,7],[9,7]])R(c,22+a-1,18+b-1,2,2,PAL.W);n>1?big(c,PINNED,22,18,n):c.drawImage(PINNED,17,13)}]],
  ['mill-turn','mill turns','When it has work. Then a pull request goes up at the forge, for me to merge.',{H:74,W:80},
@@ -362,7 +364,7 @@ const CAST=[
  ['farmhand-ask','farmhand needs my ok','',{H:62,night:1},['Claude waits outside',(c,x,y,t)=>{const p=t%5,e=p<1.4?0:p<2.4?1:p<3.4?-1:0;half(c,x-8,y);shade(c,x+18,y,14);claude(c,x+18,y,{eye:e,hop:p<.6?Math.round(Math.abs(Math.sin(p*10))*3):0,blink:p>4.6});if(p<1.6)ask(c,x+17,y-14)}]],
 ]]];
 
-const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),KEY='farm-cast-6';let save={};try{save=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),KEY='farm-cast-7';let save={};try{save=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
 const DAY={g:'#2b6a5e',a:'#3f8f77',b:'#235a52',p:'#cf79a3',q:'#e79cc0',r:'#9c5a86'},NITE={g:'#1f4a78',a:'#2f6796',b:'#183c66',p:'#5f3fa6',q:'#a43fc0',r:'#43307c'};
 function ground(c,o,t){const W=c.canvas.width,H=c.canvas.height,m=o.night?NITE:DAY,y=H-6,r=seeded(9);if(o.room){R(c,0,0,W,H,'#ffe3a0');R(c,0,0,W,3,'#8a5638');floor(c,0,H-3,W,1);R(c,0,H-3,W,3,'#5f437c');return}
  R(c,0,0,W,H,m.g);const go=o.pos?o.pos(t):o.tick?Math.floor(t/o.tick)*o.tick*o.go:t*(o.go||0);for(let i=0;i<24;i++){const gx=((r()*64-go)%64+64)%64-4,gy=r()*(H-14);R(c,gx,gy,1,2,m.a);R(c,gx+2,gy+1,1,1,r()>.5?m.b:m.a)}

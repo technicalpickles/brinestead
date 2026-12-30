@@ -272,7 +272,7 @@ function backdrop(st,m,now,t){const k=keyOf(m);if(k!=key){if(key&&!calm&&!q.has(
 const line=pts=>{const d=[0];for(let k=1;k<pts.length;k++)d.push(d[k-1]+Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]));return p=>{const w=cl(p)*d[d.length-1];let k=1;while(k<d.length-1&&d[k]<w)k++;const t=(w-d[k-1])/((d[k]-d[k-1])||1);return[pts[k-1][0]+(pts[k][0]-pts[k-1][0])*t,pts[k-1][1]+(pts[k][1]-pts[k-1][1])*t]}};
 function routes(){const L=P.lane+5,gx=P.github[0]+13,door=[gx,P.github[1]+8],[hx,hy]=P.home,own=[[hx+32,hy+1],[P.path,hy+1],[P.path,L]],[fx,fy]=P.farmhand;
  const out={home:own,farmhand:[[fx+7,fy+2],[fx+7,L]],almanac:[P.pad,[P.pad[0],L]],mill:[[P.mill[0],P.mill[1]+2],[P.mill[0],L]],skift:[[P.skift[0]+14,P.skift[1]+2],[P.skift[0]+14,L]]};
- const wide=k=>k=='ride'||k=='phone'||k=='timer';
+ const wide=k=>k=='ride'||k=='timer';
  P.route=T=>line([...(wide(T.who)&&T.from=='home'?[[P.path+16,hy+1],[P.path+16,hy-44],[P.path+3,L+10]]:T.who=='timer'&&T.from=='farmhand'?[P.cart,[P.cart[0]+12,L]]:out[T.from]),...(T.to=='door'?[[gx,L],T.who=='ride'?[gx+(P==PHONE?3:8),door[1]+2]:door]:[[T.from=='home'?gx-7:P.helper[0],L]])]);
  P.toLot=line([...own,[fx+30,L],[fx+28,fy]]);P.away=line([[hx+32,hy+1],[P.W+14,hy+1]])}
 // A small canvas of its own for anything that moves, redrawn ten times a second.
