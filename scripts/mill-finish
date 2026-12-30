@@ -62,7 +62,15 @@ query($owner: String!, $name: String!, $number: Int!, $reviewer: String!) {
   repository(owner: $owner, name: $name) {
     viewerDefaultMergeMethod
     pullRequest(number: $number) {
-      state isDraft headRefOid mergeable mergeStateStatus reviewDecision
+      state isDraft headRefOid baseRefName mergeable mergeStateStatus reviewDecision
+      timelineItems(itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT, REOPENED_EVENT],
+                    last: 1) {
+        nodes {
+          ... on BaseRefChangedEvent { createdAt }
+          ... on AutomaticBaseChangeSucceededEvent { createdAt }
+          ... on ReopenedEvent { createdAt }
+        }
+      }
       reviews(last: 100, author: $reviewer) { nodes { state submittedAt commit { oid } } }
       commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
         pageInfo { hasNextPage }
@@ -228,6 +236,12 @@ def approved(repo, pr, mode):
         raise Leave(f"{url}: {tick.OWNER}'s last review is {last['state']}")
     if (last["commit"] or {}).get("oid") != head:
         raise Leave(f"{url} changed after {tick.OWNER} approved it")
+    if live["baseRefName"] != pr["baseRefName"]:
+        raise Leave(f"{url} moved to {live['baseRefName']} while it was being read")
+    # The same head merges something else into a new base, so an earlier approval doesn't carry over.
+    # .github/owner-approved has the same rule.
+    if any(e["createdAt"] >= last["submittedAt"] for e in live["timelineItems"]["nodes"]):
+        raise Leave(f"{url} got a new base or was reopened after {tick.OWNER} approved it")
     if live["reviewDecision"] == "CHANGES_REQUESTED":
         raise Leave(f"{url} has a request for changes")
     if live["isDraft"]:

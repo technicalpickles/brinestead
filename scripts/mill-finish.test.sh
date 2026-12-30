@@ -110,7 +110,8 @@ review = {"state": "APPROVED", "submittedAt": "2026-12-28T12:00:00Z", "commit": 
 check = {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
 status = {"__typename": "StatusContext", "context": "owner-approved", "state": "SUCCESS"}
 checks = [check, status]
-live = {"state": "OPEN", "isDraft": False, "headRefOid": "h1", "mergeable": "MERGEABLE",
+live = {"state": "OPEN", "isDraft": False, "headRefOid": "h1", "baseRefName": "main",
+        "timelineItems": {"nodes": []}, "mergeable": "MERGEABLE",
         "mergeStateStatus": "CLEAN", "reviewDecision": None, "reviews": {"nodes": [review]},
         "commits": {"nodes": [{"commit": {"oid": "h1", "statusCheckRollup": {"contexts": {
             "pageInfo": {"hasNextPage": False}, "nodes": checks}}}}]}}
@@ -238,6 +239,9 @@ unapproved() {
 unapproved "nobody's review" "hasn't approved it" 'live["reviews"]["nodes"] = []'
 unapproved "only a comment" "hasn't approved it" 'review["state"] = "COMMENTED"'
 unapproved "a push after the approval" "changed after technicalpickles approved it" 'review["commit"]["oid"] = "h0"'
+unapproved "a new base or a reopen after the approval" "got a new base or was reopened after" \
+  'live["timelineItems"]["nodes"] = [{"createdAt": "2026-12-28T12:00:01Z"}]'
+unapproved "a base that moved since it was listed" "moved to side while" 'live["baseRefName"] = "side"'
 unapproved "a review of a commit that is gone" "changed after" 'review["commit"] = None'
 later='live["reviews"]["nodes"].append(dict(review, submittedAt="2026-12-28T13:00:00Z", state=STATE))'
 unapproved "changes requested afterwards" "last review is CHANGES_REQUESTED" "STATE = 'CHANGES_REQUESTED'; $later"
@@ -279,6 +283,8 @@ kept "a required check that never ran" "required check build hasn't run" \
   'world["protection"]["required_status_checks"]["contexts"].append("build")'
 kept "behind a branch that must be current" "is approved, but behind main" 'world["behind"] = 2'
 kept "a push after the approval" "changed after" 'review["commit"]["oid"] = "h0"'
+kept "a new base or a reopen after the approval" "got a new base or was reopened after" \
+  'live["timelineItems"]["nodes"] = [{"createdAt": "2026-12-28T12:00:01Z"}]'
 kept "GitHub says BEHIND" "is approved, but behind main" 'live["mergeStateStatus"] = "BEHIND"'
 
 new "${locked}world['protection'] = 'broken'"
