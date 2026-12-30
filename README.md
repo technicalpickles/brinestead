@@ -80,3 +80,7 @@ BRENT_TRANSCRIPTS=path/to/pulls mise run live -- backfill   # files issues, then
 ```
 
 `live` sets `ALMANAC_MODE=live`, builds `DATABASE_URL` from this checkout's `DB_PORT`, and takes the token from `gh auth token`, so it needs a `gh` login with the `repo` scope. Run `backfill` a second time to see the store do its job: every issue comes back as unchanged.
+
+## What to review next
+
+Tell a Claude session on the Mac "next review batch". The `review-batch` skill (`.claude/skills/review-batch/SKILL.md`) runs `scripts/review-batch`, which lists the pull requests waiting on a review: the ones an agent marked `ready-for-josh` after verifying them, and mill's, from their open gates in skift. It checks each one on GitHub as it reads, and it never approves or merges.

@@ -1,16 +1,19 @@
 # gated-quick-fix: make the change one ordinary node asks for, and stop at a
 # pull request a person merges.
 #
-# The steps are steading-ai/mill's workflows/quick-fix at v0.3.0, and the skills
-# are quick-fix's own, borrowed from the mill release mill/vm/mise.toml pins.
+# The steps are steading-ai/mill's workflows/quick-fix at v0.3.0, plus the
+# review step from workflows/feature. The skills are those two workflows' own,
+# borrowed from the mill release mill/vm/mise.toml pins.
 # scripts/mill-vm-bootstrap links them beside this directory in the VM, so a
 # checkout without them can't load this workflow.
 #
-# There are two changes. quick-fix ends in a gate that approves itself and
-# merges. Here the last step waits for a person, and mill never merges: the
-# gate closes on the answer (evidence: gate) and not on the forge. And the
-# test step is new, so a change that fails its tests gets no pull request. It
-# has a name of its own so that it can't be taken for quick-fix in mill's store.
+# There are three changes to quick-fix. It ends in a gate that approves itself
+# and merges. Here the last step waits for a person, and mill never merges: the
+# gate closes on the answer (evidence: gate) and not on the forge. The test
+# step is new, so a change that fails its tests gets no pull request. So is the
+# review step, which holds the pull request back until a second session
+# approves the change. It has a name of its own so that it can't be taken for
+# quick-fix in mill's store.
 #
 # scripts/mill-tick runs it on a node a person labelled mill-ready. Run by
 # hand, it needs --workflow-dir pointing at this directory, because mill finds
@@ -144,6 +147,33 @@ steps:
     retries: 0
     timeout: 20m
 
+  # A second session judges the commit before anything is pushed. It's
+  # feature's review step, moved ahead of pr. A `revise` verdict goes straight
+  # to implement with the findings, twice at most, and the third one parks the
+  # run. The session is denied the write tools and has no write capability, but
+  # mill-box mounts the checkout writable, so its shell could still write. No
+  # output_schema: mill then asks for its own verdict schema, and a path here
+  # would be read from this directory rather than from the borrowed skill's.
+  - name: review
+    kind: skill
+    session: review
+    skill: feature/review
+    evidence: verdict
+    capabilities:
+      - read
+    harness:
+      claude:
+        model: opus
+        effort: high
+        tools:
+          deny:
+            - Write
+            - Edit
+            - NotebookEdit
+    on_failure: revise implement
+    retries: 2
+    timeout: 45m
+
   - name: pr
     kind: skill
     session: implement
@@ -169,9 +199,10 @@ steps:
           Pull request: {{.PullRequest}}
           Node: {{.NodeRef}} ({{.NodeTitle}})
 
-          A model wrote this change and nobody has reviewed it. Wait for CI,
-          read the diff, and open any page it changes in a browser, at phone
-          width too.
+          A model wrote this change and a second model session approved it.
+          No person has reviewed it. Its verdict, with any notes, is attached
+          to {{.NodeRef}}. Wait for CI, read the diff, and open any page it
+          changes in a browser, at phone width too.
 
           Then merge, and complete THIS node, not {{.NodeRef}}. mill marks
           {{.NodeRef}} done at its next run, merged or not.

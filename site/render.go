@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-//go:embed loop.toml templates static
+//go:embed loop.toml templates static farm
 var files embed.FS
 
 // numberedLap is a lap and the number its first step carries, so numbering runs across laps.
@@ -59,10 +59,22 @@ func Build(root, out string, today time.Time) error {
 		return err
 	}
 
-	if err := os.MkdirAll(out, 0o755); err != nil {
+	parts, err := fs.Sub(files, "farm")
+	if err != nil {
+		return err
+	}
+	farm, err := farmPage(parts)
+	if err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(filepath.Join(out, "farm"), 0o755); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(out, "index.html"), index.Bytes(), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(out, "farm", "index.html"), farm, 0o644); err != nil {
 		return err
 	}
 	static, err := fs.Sub(files, "static")
