@@ -85,6 +85,11 @@ READY_WORKFLOW = "gated-quick-fix"
 WAIT_DAYS = 7
 # The label mill puts on every gate it files (steading-ai/mill, GateLabel).
 GATE_LABEL = "mill-gate"
+# The label that says a gate is a workflow's last step, where a pull request waits for a person: mill-step-
+# and the step's name. A run that parked or can't go on files a gate without it (mill's GateLabels).
+MERGE_GATE_LABEL = "mill-step-merge-decision"
+# How many of mill's pull requests may wait in a repository before it starts no other ordinary node there.
+MAX_OPEN_PRS = 3
 
 # A run may last RUN_SECONDS: one pass of the workflow's steps at their own timeouts, and room for
 # retries. A gate doesn't count, because with --no-ask mill files it and exits. The next claim on a
@@ -442,20 +447,30 @@ def passed_over(node, repo, tiers, bad_runs, only):
     return None
 
 
-def occupied(node, others, started):
-    """Why a repository has no room for a marked node, or None: one open pull request at a time.
-    `started` are the nodes the log has a run for. Such a node still being open means its run is not
-    over, so a run goes on before another begins."""
+def occupied(node, others, started, waited):
+    """Why a repository has no room for a marked node, or None. Its pull requests may wait at their merge
+    gates side by side, MAX_OPEN_PRS of them, and everything else still goes one run at a time.
+    `others` are the repository's open nodes, `started` those the log has a run for, and `waited` those
+    whose run got as far as the merge gate. One of those that is no longer blocked has its answer."""
     if claimed := refs(n for n in others if n.get("claimed")):
         return f"a worker has {claimed}, in the same repository"
-    if gates := refs(n for n in others if GATE_LABEL in (n.get("labels") or [])):
-        return f"mill's gate {gates} waits for a person, in the same repository"
-    if unfinished := refs(n for n in others if n.get("reference") in started and n.get("reference") != node["reference"]):
+    gates = [n for n in others if GATE_LABEL in (n.get("labels") or [])]
+    if stuck := refs(n for n in gates if MERGE_GATE_LABEL not in n["labels"]):
+        return f"mill's gate {stuck} is about a run that stopped short, in the same repository"
+    # An answered run goes on whatever else is unfinished or waiting: it opens no pull request, and two
+    # that held each other back would hold the repository for good.
+    if node["reference"] in waited:
+        return None
+    if unfinished := refs(n for n in others if n.get("reference") in started and n.get("reference") != node["reference"]
+                          and not (n.get("reference") in waited and n.get("blocked"))):
         return f"the run of {unfinished} is not finished, in the same repository"
+    if len(gates) >= MAX_OPEN_PRS:
+        return (f"{len(gates)} of mill's pull requests wait for a person in the same repository, at {refs(gates)}, "
+                f"and {MAX_OPEN_PRS} is the most")
     return None
 
 
-def judge_marked(nodes, tiers, projects, bad_runs, started, only):
+def judge_marked(nodes, tiers, projects, bad_runs, waited, only):
     """One verdict per marked node, in the order mill would take them."""
     verdicts, others = [], {}
     for n in marked(nodes):
@@ -466,7 +481,7 @@ def judge_marked(nodes, tiers, projects, bad_runs, started, only):
         if not why:
             if repo not in others:
                 others[repo] = open_nodes(repo, projects)
-            why = occupied(n, others[repo], started)
+            why = occupied(n, others[repo], set(bad_runs), waited)
         verdicts.append({"repo": repo, "node": n["reference"], "id": n["id"], "ok": why is None,
                          "reason": why or f"eligible, {n['priority']}"})
     return verdicts
@@ -492,8 +507,9 @@ class Journal:
             raise Stop(f"could not write {self.path}: {e}") from None
 
     def runs(self):
-        """The nodes that had a run, each with how many of its runs did not end well."""
-        started, good, number = [], set(), 0
+        """The nodes that had a run, each with how many of its runs did not end well, and the nodes with
+        a run that got as far as the workflow's gate."""
+        started, good, waited, number = [], set(), set(), 0
         try:
             with open(self.path, opener=regular_file) as f:
                 text = f.read()
@@ -503,13 +519,15 @@ class Journal:
                     started.append((r["tick"], r["node"]))
                 elif r["event"] == "outcome" and r["outcome"] in ("done", "waiting"):
                     good.add(r["tick"])
+                    if r["outcome"] == "waiting":
+                        waited.add(r["node"])
         except FileNotFoundError:
-            return {}
+            return {}, set()
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise Stop(f"{self.path} line {number} can't be read, so earlier runs can't be counted: {e!r} "
                        "(docs/mill-tick.md)") from None
         bad = [node for tick, node in started if tick not in good]
-        return {node: bad.count(node) for _, node in started}
+        return {node: bad.count(node) for _, node in started}, waited
 
 
 def regular_file(path, flags):
@@ -811,7 +829,7 @@ def decide(args, journal, record):
         print("decision: skip, the budget rule says wait")
         return None
 
-    tiers, runs = load_tiers(), journal.runs()
+    tiers, (runs, waited) = load_tiers(), journal.runs()
     projects = {p.get("slug"): str(p.get("vcs_url")) for p in skift_list("projects", "project", "list")}
     nodes = skift_list("nodes", "node", "list", "-l", "almanac", "--view", "summary")
     only = args.repo and f"{OWNER}/{args.repo}"
@@ -829,7 +847,7 @@ def decide(args, journal, record):
         more = f" ({len(eligible) - 1} other eligible, next tick)" if len(eligible) > 1 else ""
     else:
         nodes = skift_list("nodes", "node", "list", "-l", READY_LABEL, "--status", "open", "--view", "summary")
-        waiting = judge_marked(nodes, tiers, projects, runs, set(runs), only)
+        waiting = judge_marked(nodes, tiers, projects, runs, waited, only)
         record["marked"] = [{k: v[k] for k in ("repo", "node", "ok", "reason")} for v in waiting]
         eligible = [v for v in waiting if v["ok"]]
         for v in waiting:

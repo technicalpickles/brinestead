@@ -862,13 +862,16 @@ reset
 work 3 alpha p2 untrusted-input | marked
 over "ordinary-untrusted" "it is labelled untrusted-input"
 
-# One open pull request per repository.
+# One run at a time per repository.
 fair
 work 3 alpha p2 | marked
 echo '[{"reference": "alpha.web#2", "status": "open", "claimed": true}]' >"$TMP/others.json"
 over "ordinary-beside-a-worker" "a worker has alpha.web#2, in the same repository"
-echo '[{"reference": "alpha#8", "status": "open", "labels": ["mill-gate", "mill-run-x"]}]' >"$TMP/others.json"
-over "ordinary-beside-an-open-gate" "mill's gate alpha#8 waits for a person, in the same repository"
+# A gate that isn't the merge gate asks about a run that parked or can't go on.
+for label in mill-step-test-park mill-blocked; do
+  echo "[{\"reference\": \"alpha#8\", \"status\": \"open\", \"labels\": [\"mill-gate\", \"mill-run-x\", \"$label\"]}]" >"$TMP/others.json"
+  over "ordinary-beside-a-$label-gate" "mill's gate alpha#8 is about a run that stopped short, in the same repository"
+done
 
 ran() { # ran TICK NODE [OUTCOME]: the log lines of an earlier run
   mkdir -p "$ALMANAC_MILL_LOG_DIR"
@@ -892,6 +895,64 @@ over "an-unmarked-unfinished-run-holds-the-rest-back" "the run of alpha#7 is not
 work 3 alpha p0 | others
 try
 has "a-finished-run-holds-nothing-back" "$TMP/out" "decision: take alpha#3"
+
+# Pull requests that wait at their merge gates don't hold the next node back, up to the cap.
+# merge_gate N: mill's merge gate, N. at_gate N: the node whose run waits there.
+merge_gate() {
+  jq -nc --arg ref "alpha#$1" '{reference: $ref, status: "open", ready: true,
+    labels: ["mill-gate", "mill-run-\($ref)", "mill-step-merge-decision"]}'
+}
+at_gate() { work "$1" alpha p0 | as 'del(.ready) | .blocked = true'; }
+fair
+work 3 alpha p2 | marked
+{ at_gate 4; merge_gate 14; at_gate 5; merge_gate 15; } | others
+ran a alpha#4 waiting
+ran b alpha#5 waiting
+try
+has "two-waiting-pull-requests-leave-room" "$TMP/out" "decision: take alpha#3"
+try --run --repo alpha
+check "a-run-starts-beside-waiting-pull-requests" "0 done alpha#3" "$rc $(ticks '.[-1].outcome') $(sed -n 2p "$TMP/worker-argv")"
+
+fair
+work 3 alpha p2 | marked
+{ at_gate 4; merge_gate 14; at_gate 5; merge_gate 15; at_gate 6; merge_gate 16; } | others
+for n in 4 5 6; do ran "t$n" "alpha#$n" waiting; done
+over "three-waiting-pull-requests-are-the-most" \
+  "3 of mill's pull requests wait for a person in the same repository, at alpha#14, alpha#15, alpha#16, and 3 is the most"
+
+# A run that hasn't reached its gate still holds the repository, beside one that waits there. So does a
+# blocked node whose run never got that far.
+for how in failed killed parked ""; do
+  fair
+  work 3 alpha p2 | marked
+  { at_gate 4; merge_gate 14; at_gate 5; } | others
+  ran a alpha#4 waiting
+  ran b alpha#5 $how
+  over "a-run-short-of-its-gate [$how]" "the run of alpha#5 is not finished"
+done
+
+# An answered gate's run goes first: its node is ready again, and no other starts before it.
+fair
+{ work 3 alpha p0; work 7 alpha p3; } | marked
+{ work 3 alpha p0; work 7 alpha p3; at_gate 4; merge_gate 14; at_gate 5; merge_gate 15; at_gate 6; merge_gate 16; } | others
+for n in 7 4 5 6; do ran "t$n" "alpha#$n" waiting; done
+try
+has "an-answered-run-goes-first-even-at-the-cap" "$TMP/out" "decision: take alpha#7"
+has "an-answered-run-holds-new-ones-back" "$TMP/out" "passed over alpha#3 (technicalpickles/alpha): the run of alpha#7 is not finished"
+
+# Two answered gates: the runs go on one after the other, and neither holds the other back.
+fair
+{ work 3 alpha p0; work 7 alpha p2; work 8 alpha p1; } | tee "$TMP/edited" | marked
+others <"$TMP/edited"
+ran a alpha#7 waiting
+ran b alpha#8 waiting
+try
+has "two-answered-runs-do-not-deadlock" "$TMP/out" "decision: take alpha#8"
+has "the-second-answered-run-is-next" "$TMP/out" "eligible alpha#7 (technicalpickles/alpha): eligible, p2, behind alpha#8"
+# Nor does a finishing run that was cut off.
+ran c alpha#8 killed
+try
+has "a-cut-off-finishing-run-is-resumed" "$TMP/out" "decision: take alpha#8"
 
 fair
 work 3 alpha p2 | marked

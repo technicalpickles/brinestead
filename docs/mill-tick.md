@@ -10,6 +10,8 @@ In the mill-runner VM, root starts it as `mill-tick@<repo>.service`, and `script
 
 A security finding goes first. When none is eligible, the tick looks at the open nodes labelled `mill-ready` and takes the one with the highest priority, then the oldest. It runs the `gated-quick-fix` workflow, which opens a pull request and waits at a gate. [The design](plans/2026-12-15-mill-general-lane.md) has the reasons.
 
+**A waiting pull request doesn't stop the next node.** A repository may have three of mill's pull requests waiting at their merge gates (`MAX_OPEN_PRS` in the script), and at three it starts no other ordinary node there until you answer one. Runs still go one at a time. Each starts from the default branch as it is then, without the changes that still wait, so two waiting pull requests can conflict, and CI on one says nothing about both together. Each node has its own branch and its own gate, so answering one gate moves that node only. A run whose gate you answered goes before any new one.
+
 **To mark a node,** read its title and body first. They tell mill what to build, and they can end up in the pull request. Then set the label with `skift update <node> -l mill-ready`. That replaces the node's labels, so repeat `-l` for each one it already has. Only I set it, or a session I tell to. skift doesn't enforce that, and the tick can't see who set it or whether the text changed afterwards. Leave the label on until the node is done, because the tick needs it to finish the run after you answer the gate.
 
 **Marking a node puts it in line,** if its repository declares `fair_game` and the LaunchAgent serves it. The next tick there may take it. Marked nodes in every other repository are passed over.
@@ -23,7 +25,8 @@ A security finding goes first. When none is eligible, the tick looks at the open
 - A node in a repository that doesn't declare `fair_game = ["mill"]`. `untrusted_input` isn't needed here.
 - A node that is held, blocked, claimed or not ready, that only a person can complete, or that had three bad runs.
 - A node labelled `mine` or `untrusted-input`, and any security finding. Those have their own rules.
-- Every marked node in a repository where a worker has a node, a mill gate is open, or another node's run started and that node is still open. To free a repository from an abandoned run, close its node.
+- Every marked node in a repository where a worker has a node, a mill gate other than a merge gate is open (a run parked or can't go on), or another node's run started, hasn't waited at its merge gate and that node is still open. To free a repository from an abandoned run, close its node.
+- Every marked node in a repository with three pull requests waiting at merge gates, except one whose own gate you answered.
 
 **To see what it would do,** run a dry run. It names the node it would take, and prints the reason for every other marked node. When a finding is taken it doesn't look at marked nodes, and says so.
 
@@ -64,7 +67,7 @@ A run ends well when the node is closed or waits at the workflow's gate. Every o
 
 **If you turn a run down.** Close the pull request and delete its branch yourself, because mill's store in the VM runs without the worker that does that. Then one of these:
 
-- **To give the work up,** close the node, then complete the gate. Until the node is closed, the tick takes no other ordinary node in that repository.
+- **To give the work up,** close the node, then complete the gate.
 - **To try again,** restart the run while it still waits at the gate, then complete the gate. The next tick starts fresh. `mill restart` exits 1 because there is no worker to ask about the branch, but the old run is ended all the same.
 
   ```bash
@@ -73,7 +76,7 @@ A run ends well when the node is closed or waits at the workflow's gate. Every o
 
 Don't drop the gate. A dropped gate still blocks its node, so nothing takes the node again. If its edge is removed too, the next run of the node leaves a comment and fails, and the node stays open. `mill restart` refuses a run that has failed, so drop that node and file it again.
 
-At the workflow's gate mill exits, and the node is blocked until a person answers. Until then the tick refuses the repository, even if the backlog has a newer finding for it. An ordinary node's gate holds back other ordinary nodes there, and no finding. After the answer, a later tick resumes the run, and mill closes the node. almanac files no second finding while one is open, but if the backlog does have a newer one, the tick takes that one, and never goes back to the older node. The older node stays open with its gate answered, so close it by hand once its pull request is merged.
+At the workflow's gate mill exits, and the node is blocked until a person answers. A finding that waits there isn't taken again. An ordinary node's gate counts toward the three above, and holds back no finding. After the answer, a later tick resumes the run, and mill closes the node. almanac files no second finding while one is open, but if the backlog does have a newer one, the tick takes that one, and never goes back to the older node. The older node stays open with its gate answered, so close it by hand once its pull request is merged.
 
 When a step runs out of retries, mill parks the run: it files a gate of its own that asks a person what to do, and exits 0. The node is blocked the same way, but the tick logs the run as `parked`, exits 1 and counts it as bad.
 
