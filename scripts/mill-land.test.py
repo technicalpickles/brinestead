@@ -45,7 +45,7 @@ def git(*a):
 def iso(t):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 def pull(n):
-    return next(p for p in world["prs"] if p["number"] == int(n))
+    return next((p for p in world["prs"] if p["number"] == int(n)), None) or sys.exit("gh stub: HTTP 404")
 """
 
 GH = STUB + """
