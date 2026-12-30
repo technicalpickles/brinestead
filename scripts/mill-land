@@ -157,6 +157,12 @@ def say(text, to=sys.stdout):
     print(f"{datetime.now().astimezone().isoformat(timespec='seconds')} mill-land: {text}", file=to, flush=True)
 
 
+def ask(path):
+    """What GitHub's API answers. scripts/mill-finish asks the same with mill's App login. Here it's Josh's, as in the
+    rest of this script, so that a VM that's down or busy can't make an approved pull request late."""
+    return json.loads(run("gh", "api", path))
+
+
 def seconds(at):
     return datetime.fromisoformat(at).timestamp()
 
@@ -598,7 +604,7 @@ def land(repo, mode, gates, tasks, now):
 
     for number, gate in gates:
         try:
-            _, work, _ = finish.locate(gate)
+            _, work, _ = finish.locate(gate, ask)
             if work.get("status") != "open":
                 raise Leave(f"{work['reference']} is already closed")
             waiting[number] = gate

@@ -93,7 +93,7 @@ Don't drop the gate. A dropped gate still blocks its node, so nothing takes the 
 
 At the workflow's gate mill exits, and the node is blocked until a person answers. A finding that waits there isn't taken again. An ordinary node's gate counts toward the three above until it's answered, and holds back no finding. After the answer, a later tick resumes the run, and mill closes the node, once nothing else blocks it. almanac files no second finding while one is open, but if the backlog does have a newer one, the tick takes that one, and never goes back to the older node. The older node stays open with its gate answered, so close it by hand once its pull request is merged.
 
-For an ordinary node, merging the pull request is enough. Before each tick, `scripts/mill-start` runs `scripts/mill-finish` on the Mac. When I merged the run's pull request, it files a `validate` node for the merged commit, makes that node block the work node, and only then completes the gate as me. So a closed gate means merged, and the work node stays open until the `validate` node closes. If I drop that node, mill closes the work unchecked. While it waits it counts toward none of the three. A run that stops part way goes on from there at the next one, because the script reads how far each gate got from skift.
+For an ordinary node, merging the pull request is enough. Before each tick, `scripts/mill-start` runs `scripts/mill-finish` on the Mac. When I merged the run's pull request, it files a `validate` node for the merged commit, makes that node block the work node, and only then completes the gate as me. So a closed gate means merged, and the work node stays open until the `validate` node closes. If I drop that node, mill closes the work unchecked. While it waits it counts toward none of the three. A run that stops part way goes on from there at the next one, because the script reads how far each gate got from skift. It [reads GitHub with mill's App login](runbooks/mill-runner.md#reading-github-for-the-mac), in the VM.
 
 Where `tiers.toml` has `merge_on_approval`, approving is enough: `scripts/mill-land` runs just before that and [gets the pull request merged](runbooks/mill-runner.md#landing-what-i-approved).
 
@@ -107,6 +107,7 @@ After each tick `scripts/mill-start` also starts `scripts/mill-validate`, which 
 | Broken | The work node gets a comment with what's wrong. mill starts it over, and the `validate` node completes once `mill explain` confirms that |
 | Broken again, after mill had the work back | The work node gets another comment, and I get a task. mill starts work over by itself only once |
 | A step only I can do | I get that step as a task. When I complete it, the work is checked again |
+| GitHub can't be read now, because the VM is down or [works on another repository](runbooks/mill-runner.md#reading-github-for-the-mac) | Nothing. The next run tries again, and it isn't one of the 3 tries |
 | No verdict | Nothing is recorded as a result. It tries again 3 hours later, and after 3 tries I get a task to look at it |
 
 A result holds for the commit it was reached on. If the default branch moves before mill has started broken work over, the work is checked again, so a fix I push by hand counts. To keep the script off some work, hold the work node or its `validate` node: nothing is recorded, started over or asked until I release it.

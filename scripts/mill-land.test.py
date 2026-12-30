@@ -50,12 +50,16 @@ def pull(n):
 
 GH = STUB + """
 tool = "gh"
-if args[:2] == ["repo", "view"]:
-    print("main")
+def rest(p):
+    return {"number": p["number"], "html_url": p["live"]["url"], "head": {"ref": p["branch"], "repo": {"full_name": "technicalpickles/app"}},
+            "base": {"ref": p["live"]["baseRefName"], "repo": {"default_branch": "main"}}}
+if args[0] == "api" and "/pulls?state=all&" in args[1]:
+    print(json.dumps([rest(p) for p in world["prs"] if args[1].endswith("&head=technicalpickles:" + p["branch"])]))
+elif args[0] == "api" and args[1].startswith("repos/technicalpickles/app/pulls/"):
+    print(json.dumps(rest(pull(args[1].split("/")[-1]))))
 elif args[:2] == ["pr", "list"]:
-    print(json.dumps([{**p, "url": p["live"]["url"], "state": p["live"]["state"], "isCrossRepository": False,
-                       "baseRefName": p["live"]["baseRefName"]} for p in world["prs"]
-                      if p["branch"] == flag("--head") and flag("--state") in ("all", p["live"]["state"].lower())]))
+    print(json.dumps([{"number": p["number"], "isCrossRepository": False} for p in world["prs"]
+                      if p["branch"] == flag("--head") and p["live"]["state"].lower() == flag("--state")]))
 elif args[:2] == ["api", "graphql"]:
     p = pull(next(a for a in args if a.startswith("number="))[7:])
     if p.get("down"):
@@ -168,7 +172,7 @@ class Case(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         root = self.dir / "root"
         (root / "scripts").mkdir(parents=True)
-        for name in ("mill-finish", "mill-tick"):
+        for name in ("mill-finish", "mill-tick", "mill_github.py", "mill-start"):
             shutil.copy(HERE / name, root / "scripts")
         script = (HERE / "mill-land").read_text()
         remote = 'REMOTE = "https://github.com/{repo}.git"'
