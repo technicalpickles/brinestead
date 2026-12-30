@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+"""The next few pull requests that wait on Josh's review, and the mark that puts one in that queue.
+
+  scripts/review-batch [list] [--limit N]                 what to review next
+  scripts/review-batch ready <pr> --head SHA --by WHO --look WHAT [--dry-run]
+                                                          say an agent verified this head
+  <pr> is owner/repo#N, repo#N or the pull request's URL, in one of Josh's repositories
+
+Two things put a pull request in the queue: the ready-for-josh label, and an open mill merge gate in
+skift. `ready` sets the label, creating it in the repository if it has to, and comments with the head
+it vouches for. Whether the pull request is still ready is read from GitHub on every run.
+
+`list` only reads. Neither verb approves or merges.
+
+Exit status: 0 done; 1 refused, or nothing could be read; 2 usage error; 3 the list is partial because
+something could not be read, and it says what.
+
+Needs gh, skift and Python 3.11.
+"""
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# The one place the label is defined.
+LABEL = "ready-for-josh"
+LABEL_COLOR = "1d76db"
+LABEL_DESCRIPTION = "An agent verified this head. Josh's turn to review."
+MARKER = re.compile(r"<!-- review-batch head=([0-9a-f]{40}) -->")
+MERGE_GATE_STEP = "mill-step-merge-decision"
+GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
+# The status a locked default branch waits on. It goes green when Josh says yes, so it isn't CI.
+OWNER_STATUS = "owner-approved"
+FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
+PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+FIELDS = ("number,url,title,body,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,"
+          "additions,deletions,changedFiles,files,reviews,comments,statusCheckRollup")
+LIMIT = 5
+RETRY_SECONDS = 2
+PR_REF = re.compile(r"(?:https://github\.com/)?(?:([A-Za-z0-9-]+)/)?([A-Za-z0-9._-]+)(?:#|/pull/)(\d+)/?")
+
+
+def load_mill_tick():
+    """For its owner, gate label and skift paging, so the two can't disagree."""
+    sys.dont_write_bytecode = True
+    loader = importlib.machinery.SourceFileLoader("mill_tick", str(ROOT / "scripts" / "mill-tick"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+tick = load_mill_tick()
+
+
+class Unread(Exception):
+    """gh didn't give a whole answer."""
+
+
+def gh(*args):
+    for attempt in (1, 2):
+        try:
+            p = subprocess.run(["gh", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                               errors="replace", timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Unread(f"gh did not run: {e}") from None
+        # gh sometimes can't get at its own token. Once more is enough.
+        if p.returncode == 0:
+            return p.stdout
+        if attempt == 2 or "failed to resolve auth" not in p.stderr:
+            raise Unread((p.stderr.strip().splitlines() or ["gh failed"])[-1][:200])
+
+
+def gh_json(*args):
+    try:
+        return json.loads(gh(*args))
+    except ValueError:
+        raise Unread("gh printed something that is not JSON") from None
+
+
+def one_line(text):
+    """Text from GitHub or skift, fit to print: one line, no control characters."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text or "").split())
+
+
+def view(repo, number):
+    """One pull request. GitHub works out `mergeable` when asked, so ask again for a moment."""
+    for attempt in (1, 2, 3):
+        pr = gh_json("pr", "view", str(number), "-R", repo, "--json", FIELDS)
+        if pr["state"] != "OPEN" or pr["mergeable"] != "UNKNOWN" or attempt == 3:
+            return pr
+        time.sleep(RETRY_SECONDS)
+
+
+# --- judging one pull request ---------------------------------------------------------------------
+
+
+def checks(pr):
+    """(names that failed, names still running, the owner-approved state or None)."""
+    latest = {}
+    for c in sorted(pr["statusCheckRollup"] or [], key=lambda c: c.get("startedAt") or ""):
+        latest[(c.get("workflowName") or "", c.get("name") or c.get("context"))] = c
+    failed, running, owner = [], [], None
+    for (_, name), c in latest.items():
+        if "context" in c:
+            result = c.get("state")
+        else:
+            result = c.get("conclusion") if c.get("status") == "COMPLETED" else "PENDING"
+        if name == OWNER_STATUS:
+            owner = result
+        elif result in FAILED:
+            failed.append(one_line(name))
+        elif result not in PASSED:
+            running.append(one_line(name))
+    return failed, running, owner
+
+
+def owners_review(pr):
+    """What Josh last said about this exact head: APPROVED, CHANGES_REQUESTED or None."""
+    said = [r["state"] for r in pr["reviews"]
+            if (r.get("author") or {}).get("login") == tick.OWNER
+            and r["state"] in ("APPROVED", "CHANGES_REQUESTED")
+            and (r.get("commit") or {}).get("oid") == pr["headRefOid"]]
+    return said[-1] if said else None
+
+
+def verification(pr):
+    """The newest `ready` comment, as (head, by, look), or None. Only the owner's account counts:
+    anyone can comment on a public repository."""
+    for comment in reversed(pr["comments"]):
+        if (comment.get("author") or {}).get("login") != tick.OWNER:
+            continue
+        body = comment.get("body") or ""
+        found = MARKER.match(body)
+        if found:
+            fields = dict(re.findall(r"^(Verified by|Look at): (.*?)\r?$", body, re.M))
+            return found.group(1), one_line(fields.get("Verified by")), one_line(fields.get("Look at"))
+    return None
+
+
+def blocker(pr, gate):
+    """Why this pull request isn't ready for review, or None."""
+    if pr["isDraft"]:
+        return "it is a draft"
+    if pr["mergeable"] == "CONFLICTING":
+        return "it has a merge conflict"
+    if pr["mergeable"] != "MERGEABLE":
+        return "GitHub hasn't said whether it merges, so ask again shortly"
+    failed, running, _ = checks(pr)
+    if failed:
+        return f"CI is red: {', '.join(failed)}"
+    if running:
+        return f"CI is still running: {', '.join(running)}"
+    if owners_review(pr) == "CHANGES_REQUESTED":
+        return "you asked for changes on this head"
+    if not gate:
+        found = verification(pr)
+        if not found:
+            return "labelled, with no record of which head was verified"
+        if found[0] != pr["headRefOid"]:
+            return f"pushed since it was verified ({found[0][:7]} then, {pr['headRefOid'][:7]} now)"
+    return None
+
+
+def about(body):
+    """The first sentence of what the body says changed."""
+    lines = (body or "").splitlines()
+    start = next((i + 1 for i, line in enumerate(lines)
+                  if re.match(r"##+\s+(what|summary)\b", line.strip(), re.I)), 0)
+    for line in lines[start:]:
+        text = line.strip()
+        if text and not text.startswith(("#", "<!--", "|", "```", ":robot:", "---")):
+            text = one_line(re.sub(r"^([-*]|\d+\.)\s+", "", text))
+            return re.split(r"(?<=[.!?])\s+(?=[A-Z`])", text)[0][:240]
+    return ""
+
+
+def entry(repo, pr, gate):
+    found = verification(pr)
+    current = found if found and found[0] == pr["headRefOid"] else None
+    if current:
+        by, look = current[1], current[2]
+    else:
+        reviewed = "nobody reviewed it" if "nobody has reviewed" in gate["body"] else "no agent review recorded"
+        by, look = f"{reviewed}; mill's own checks passed (gate {gate['reference']})", ""
+    if not look:
+        files = sorted(pr["files"], key=lambda f: -(f["additions"] + f["deletions"]))
+        look = ", ".join(one_line(f["path"]) for f in files[:4])
+        if pr["changedFiles"] > 4:
+            look += f" and {pr['changedFiles'] - 4} more"
+    return {"repo": repo, "number": pr["number"], "url": pr["url"], "title": one_line(pr["title"]),
+            "added": pr["additions"], "removed": pr["deletions"], "files": pr["changedFiles"],
+            "about": about(pr["body"]), "look": look, "by": by,
+            "head": pr["headRefName"], "base": pr["baseRefName"], "fork": pr["isCrossRepository"]}
+
+
+# --- the queue ------------------------------------------------------------------------------------
+
+
+def labelled():
+    found = gh_json("search", "prs", "--owner", tick.OWNER, "--label", LABEL, "--state", "open",
+                    "--limit", "200", "--json", "repository,number")
+    return [(p["repository"]["nameWithOwner"], p["number"]) for p in found]
+
+
+def gates():
+    """(the merge gates by pull request, the other gates mill has open)."""
+    nodes = tick.skift_list("nodes", "node", "list", "--status", "open", "--label", tick.GATE_LABEL,
+                            "--view", "full")
+    merges, others = {}, []
+    for node in nodes:
+        found = GATE_PULL_REQUEST.search(node.get("body", ""))
+        if MERGE_GATE_STEP in node.get("labels", []) and found and found.group(1).split("/")[0] == tick.OWNER:
+            merges[(found.group(1), int(found.group(2)))] = node
+        else:
+            others.append(f"{node['reference']}: {one_line(node.get('title'))}")
+    return merges, others
+
+
+def parent_of(item, repo_info):
+    """(the open pull request this one is stacked on or None, why its base is a problem or None)."""
+    default, open_prs = repo_info(item["repo"])
+    if item["base"] == default:
+        return None, None
+    for p in open_prs:
+        if p["headRefName"] == item["base"] and not p["isCrossRepository"]:
+            return (item["repo"], p["number"]), None
+    return None, f"its base is {one_line(item['base'])}, which is neither {default} nor an open pull request"
+
+
+def ordered(items):
+    """Smallest first, and nothing before the pull request it is stacked on."""
+    waiting, done = dict(items), []
+    while waiting:
+        free = [k for k, v in waiting.items() if v["parent"] not in waiting] or list(waiting)
+        key = min(free, key=lambda k: (waiting[k]["added"] + waiting[k]["removed"], k))
+        done.append(waiting.pop(key))
+    return done
+
+
+def queue():
+    """(ready entries in order, not ready lines, other gates, how many Josh approved, unread lines,
+    whether anything at all was read)."""
+    unread, others, merges, keys = [], [], {}, []
+    sources = 0
+    try:
+        keys = labelled()
+        sources += 1
+    except (Unread, KeyError, TypeError) as e:
+        unread.append(f"the {LABEL} label search: {e}")
+    try:
+        merges, others = gates()
+        sources += 1
+    except (tick.Stop, KeyError, TypeError, ValueError) as e:
+        unread.append(f"mill's gates in skift, so mill's pull requests are missing here: {one_line(str(e))}")
+    keys = sorted({*keys, *merges})
+
+    def read(key):
+        try:
+            return view(*key)
+        except (Unread, KeyError) as e:
+            return Unread(str(e))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        prs = dict(zip(keys, pool.map(read, keys)))
+
+    ready, apart, approved, seen = {}, [], set(), {}
+
+    def repo_info(repo):
+        if repo not in seen:
+            default = gh_json("repo", "view", repo, "--json", "defaultBranchRef")["defaultBranchRef"]["name"]
+            seen[repo] = default, gh_json("pr", "list", "-R", repo, "--state", "open", "--limit", "200",
+                                          "--json", "number,headRefName,isCrossRepository")
+        return seen[repo]
+
+    for key, pr in prs.items():
+        repo, number = key
+        gate = merges.get(key)
+        try:
+            if isinstance(pr, Unread):
+                raise pr
+            if pr["state"] != "OPEN":
+                if gate:
+                    others.append(f"{gate['reference']}: {repo}#{number} is {pr['state'].lower()}, "
+                                  "and its gate is still open")
+                continue
+            if checks(pr)[2] == "SUCCESS" or owners_review(pr) == "APPROVED":
+                approved.add(key)
+                continue
+            why = blocker(pr, gate)
+            if not why:
+                item = entry(repo, pr, gate)
+                item["parent"], why = parent_of(item, repo_info)
+            if why:
+                apart.append((key, pr["url"], why))
+            else:
+                ready[key] = item
+        except (Unread, KeyError, TypeError) as e:
+            unread.append(f"{repo}#{number}: {e}")
+
+    # A child waits for its parent: ready, or already approved.
+    while blocked := [k for k, v in ready.items()
+                      if v["parent"] and v["parent"] not in ready and v["parent"] not in approved]:
+        for key in blocked:
+            item = ready.pop(key)
+            apart.append((key, item["url"], f"it is stacked on #{item['parent'][1]}, which isn't ready"))
+    not_ready = [f"{url}: {why}" for _, url, why in sorted(apart)]
+    return ordered(ready), not_ready, others, len(approved), unread, sources > 0
+
+
+def show(ready, not_ready, others, approved, unread, limit):
+    if ready:
+        print(f"Review next ({min(limit, len(ready))} of {len(ready)} ready):")
+    else:
+        print("Nothing is ready for review.")
+    for n, i in enumerate(ready[:limit], 1):
+        stacked = f", stacked on #{i['parent'][1]}" if i["parent"] else ""
+        print(f"\n{n}. {i['title']}\n   {i['url']}\n   +{i['added']}/-{i['removed']}, "
+              f"{i['files']} file{'' if i['files'] == 1 else 's'}{stacked}")
+        if i["about"]:
+            print(f"   Changes: {i['about']}")
+        print(f"   Look at: {i['look']}\n   Verified by: {i['by']}")
+    if len(ready) > limit:
+        print(f"\n{len(ready) - limit} more after these.")
+    for heading, lines in (("Not ready", not_ready), ("mill also waits on you, not for a review", others),
+                           ("Could not read, so this list is partial", unread)):
+        if lines:
+            print(f"\n{heading}:")
+            for line in lines:
+                print(f"- {line}")
+    if approved:
+        print(f"\nLeft out: {approved} you already approved.")
+
+
+# --- the mark -------------------------------------------------------------------------------------
+
+
+def pr_ref(argument):
+    found = PR_REF.fullmatch(argument)
+    if not found or (found.group(1) or tick.OWNER) != tick.OWNER:
+        raise argparse.ArgumentTypeError(f"{argument!r} is not a pull request in {tick.OWNER}'s repositories")
+    return f"{tick.OWNER}/{found.group(2)}", int(found.group(3))
+
+
+def comment_body(head, by, look):
+    return (f"<!-- review-batch head={head} -->\nReady for review at `{head[:7]}`.\n\n"
+            f"Verified by: {by}\nLook at: {look}")
+
+
+def refusal(pr, head):
+    """Why this head can't be marked, or None."""
+    if pr["state"] != "OPEN":
+        return f"it is {pr['state'].lower()}"
+    if not re.fullmatch(r"[0-9a-f]{7,40}", head) or not pr["headRefOid"].startswith(head):
+        return f"the head is {pr['headRefOid'][:7]}, not {head}: verify that one"
+    if pr["isDraft"]:
+        return "it is a draft"
+    if pr["mergeable"] == "CONFLICTING":
+        return "it has a merge conflict"
+    failed, _, _ = checks(pr)
+    if failed:
+        return f"CI is red: {', '.join(failed)}"
+    return None
+
+
+def mark(repo, number, head, by, look, dry_run):
+    by, look = one_line(by), one_line(look)
+    if not by or not look:
+        print("review-batch: --by and --look can't be empty", file=sys.stderr)
+        return 2
+    pr = view(repo, number)
+    if why := refusal(pr, head):
+        print(f"review-batch: not marking {repo}#{number}: {why}", file=sys.stderr)
+        return 1
+    body = comment_body(pr["headRefOid"], by, look)
+    if dry_run:
+        print(f"would create the {LABEL} label in {repo}, comment on {pr['url']} and add the label:\n\n{body}")
+        return 0
+    gh("label", "create", LABEL, "-R", repo, "--color", LABEL_COLOR, "--description", LABEL_DESCRIPTION,
+       "--force")
+    # The comment first: a label with no record is listed as not ready.
+    if not any((c.get("body") or "").replace("\r\n", "\n").strip() == body for c in pr["comments"]):
+        gh("pr", "comment", str(number), "-R", repo, "--body", body)
+    gh("api", "-X", "POST", f"repos/{repo}/issues/{number}/labels", "-f", f"labels[]={LABEL}")
+    print(f"{pr['url']} is marked {LABEL} at {pr['headRefOid'][:7]}")
+    return 0
+
+
+def positive(argument):
+    number = int(argument)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return number
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="review-batch", description="What waits on Josh's review.")
+    sub = p.add_subparsers(dest="verb", required=True)
+    listing = sub.add_parser("list", help="what to review next (the default); only reads")
+    listing.add_argument("--limit", type=positive, default=LIMIT)
+    r = sub.add_parser("ready", help="say an agent verified a pull request's head")
+    r.add_argument("pr", type=pr_ref)
+    r.add_argument("--head", required=True, help="the commit you verified")
+    r.add_argument("--by", required=True, help="who verified it and how")
+    r.add_argument("--look", required=True, help="what Josh should look at")
+    r.add_argument("--dry-run", action="store_true", help="check and print, write nothing")
+    if not argv or argv[0] not in ("list", "ready", "-h", "--help"):
+        argv = ["list", *argv]
+    args = p.parse_args(argv)
+    if args.verb == "ready":
+        try:
+            return mark(*args.pr, args.head, args.by, args.look, args.dry_run)
+        except (Unread, KeyError) as e:
+            print(f"review-batch: {e}", file=sys.stderr)
+            return 1
+    ready, not_ready, others, approved, unread, anything = queue()
+    show(ready, not_ready, others, approved, unread, args.limit)
+    return (3 if anything else 1) if unread else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
