@@ -150,7 +150,7 @@ It prints each requirement as `ok`, `missing` or `unknown`, who does each missin
 | VM checkout | After the `tiers.toml` change merges: run `scripts/mill-vm-bootstrap`, then the `grep` the line prints. |
 | trusted publisher, for a repository that publishes to a registry | On the registry: the trusted publisher names the publishing environment, if it has that setting. |
 
-The `ok` lines have limits. `SECURITY.md` is a word check, so read it against [sb's](https://github.com/technicalpickles/sb/blob/main/SECURITY.md). `test command` says mill knows how to run the tests, not that they pass in [the box](#the-box). Deploys that don't start in a workflow, such as a machine that pulls, don't show.
+The `ok` lines have limits. `SECURITY.md` is a word check, so read it against [sb's](https://github.com/technicalpickles/sb/blob/main/SECURITY.md). `test command` says mill knows [how the tests are declared](../mill-tick.md), not that they pass in [the box](#the-box), which may lack the tool. Deploys that don't start in a workflow, such as a machine that pulls, don't show.
 
 **`dotfiles`, checked 2026-12-27.** mill's `test` step ran in the box on a throwaway checkout of `53ed98c`. Every test passed but `scripts/test-shellcheck.sh`, because the VM had no `shellcheck`. With 0.12.0 added, all of them passed, so it's in `mill/vm/mise.toml` now. Two skip parts of themselves there and leave them to CI or the Mac: `test-claude-headless.sh` needs `tmux`, and `test-dotfiles-doctor-launchagents.sh` needs macOS. What picks up a merge is in [its `SECURITY.md`](https://github.com/technicalpickles/dotfiles/blob/main/SECURITY.md).
 

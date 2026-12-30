@@ -26,7 +26,7 @@ check() {
 git init -q "$TMP/repo"
 cd "$TMP/repo"
 for script in "$here"/../../workflows/*/scripts/*; do
-  case $script in *.sh | *.cjs) continue ;; esac
+  case $script in *.sh | *.cjs | *.py) continue ;; esac
   name=${script#*/workflows/}
   rm -f "$TMP/boxed"
   rc=0

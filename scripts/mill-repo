@@ -40,16 +40,19 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def load_mill_tick():
-    """mill-tick's own reading of tiers.toml, skift and repository names, so the two can't disagree."""
+def load(name, path):
+    """A script of this checkout as a module."""
     sys.dont_write_bytecode = True
-    loader = importlib.machinery.SourceFileLoader("mill_tick", str(ROOT / "scripts" / "mill-tick"))
+    loader = importlib.machinery.SourceFileLoader(name, str(ROOT / path))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
     return module
 
 
-tick = load_mill_tick()
+# mill-tick's own reading of tiers.toml, skift and repository names, so the two can't disagree. And the test
+# step's own reading of what a repository declares.
+tick = load("mill_tick", "scripts/mill-tick")
+declared_test = load("declared_test", "mill/workflows/gated-quick-fix/scripts/declared-test.py")
 
 OK, MISSING, UNKNOWN = "ok", "missing", "unknown"
 # GitHub's fixed ids: the Actions app, which a required status is pinned to, and the admin role.
@@ -490,10 +493,18 @@ def security_md(repo):
 
 
 def test_command(repo):
-    """What mill/workflows/gated-quick-fix/scripts/test runs: npm ci, then npm test, at the root."""
+    """What mill/workflows/gated-quick-fix/scripts/test would run, by its own rule."""
     files = repo.files()
-    if "package.json" not in files:
-        return missing("an agent", "no package.json at the root, and gated-quick-fix's test step only knows npm")
+    try:
+        found = declared_test.declared(files, repo.text)
+    except ValueError:
+        return missing("an agent", "a mise config at the root is not TOML")
+    if not found:
+        return missing("an agent", "no mise task named test and no package.json at the root")
+    kind, where = found
+    if kind == "mise":
+        return ok(f"mill runs mise run test, declared in {where} (not run here; the box has only the tools in "
+                  "mill/vm/mise.toml)")
     if not NPM_LOCKS & set(files):
         return missing("an agent", "no package-lock.json at the root, which npm ci needs")
     try:
