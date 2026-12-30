@@ -146,7 +146,7 @@ class List(Case):
 
     def test_a_mill_gate_says_what_the_merge_leaves(self):
         asked = f"Pull request: https://github.com/{REPO}/pull/1\n\nThen merge.\n\n"
-        record = ("Judged commit: " + "a1" * 20 + "\n\n## Not done\nNothing.\n\n## After merging\n{}\n\n"
+        record = ("Judged commit: " + "a1" * 20 + "\nLast comment: none\n\n## Not done\nNothing.\n\n## After merging\n{}\n\n"
                   "## Side notes\n- A bug next door.\n\n## Done\n- The fix: `a.py:3`\n")
         for after, want in (("- Run `scripts/install` on the Mac.", "after merging: Run `scripts/install` on the Mac.\n"),
                             ("Nothing.", "nothing\n")):

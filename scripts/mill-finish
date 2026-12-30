@@ -6,15 +6,18 @@
 Run on the Mac, where skift's identity is Josh's: by scripts/mill-start before each tick, or by hand.
 It reads skift's open mill-gate nodes, and completes a merge gate only when all of this holds:
 
-  - the gate is not held, and it sits under a work node
+  - the gate sits under a work node
   - the pull request it names is in the repository that node's skift project delivers to (vcs_url)
   - it is the newest pull request from that repository's own mill/<slug>-<n> branch, the run's,
     and it goes to the default branch
   - GitHub says it merged, and technicalpickles merged it
-  - no person has ever written to the gate in skift. One that was completed and reopened is a person's
-    from then on, and so is one with a person's comment or hold, released or not
+  - no person has ever written to the gate in skift, up to the moment it's completed. One that was
+    completed and reopened is a person's from then on, and so is one with a person's comment or hold,
+    released or not
   - the run's whats-left record, on the work node, judged the very commit that merged, and says nothing
     is undone and nothing has to happen after merging
+  - that record was made with every comment now on the work node in view, resolved ones aside. An edit to
+    the work node leaves no time in skift, so it isn't noticed
   - no commit on the default branch since then says it reverts the pull request
 
 The record is what the reviewer's session answered in mill/workflows/gated-quick-fix's whats-left step. A
@@ -50,7 +53,7 @@ RUN_LABEL = "mill-run-"
 WHATS_LEFT_STEP = "whats-left"
 # The form mill/workflows/gated-quick-fix/skills/whats-left/SKILL.md asks for.
 SECTIONS = ("Not done", "After merging", "Side notes", "Done")
-WHATS_LEFT = re.compile(r"^Judged commit: ([0-9a-f]{40})\n\s*"
+WHATS_LEFT = re.compile(r"^Judged commit: ([0-9a-f]{40})\nLast comment: (none|[0-9A-Z]{26})\n\s*"
                         + r"\n\s*".join(rf"^## {name}\n(.*?)" for name in SECTIONS) + r"\Z", re.M | re.S)
 
 
@@ -87,8 +90,6 @@ def locate(gate):
     labels = gate.get("labels", [])
     if MERGE_GATE_STEP not in labels:
         raise Leave("it is not a merge gate")
-    if gate.get("held"):
-        raise Leave("it is held")
     named = GATE_PULL_REQUEST.findall(gate.get("body", ""))
     if len(named) != 1:
         raise Leave("its text does not name one pull request")
@@ -136,7 +137,7 @@ def unmerged(pr):
 def bullets(section):
     """A section's items, [] when it says "Nothing.", or None when it is neither."""
     text = section.strip()
-    if text in ("Nothing.", "Nothing"):
+    if text.removeprefix("- ") in ("Nothing.", "Nothing"):
         return []
     if not text.startswith("- "):
         return None
@@ -144,22 +145,23 @@ def bullets(section):
 
 
 def whats_left(text):
-    """(judged commit, {section: its items}) from the record that ends a text, or None when it isn't in
-    the form the step asks for."""
+    """(judged commit, id of the last comment it saw or "none", {section: its items}) from the record that
+    ends a text, or None when it isn't in the form the step asks for."""
     found = WHATS_LEFT.search(text.strip())
     if not found or len(re.findall(r"^## ", found.group(0), re.M)) != len(SECTIONS):
         return None
-    said = dict(zip(SECTIONS, map(bullets, found.groups()[1:])))
+    said = dict(zip(SECTIONS, map(bullets, found.groups()[2:])))
     if None in said.values() or not said["Done"]:
         return None
-    return found.group(1), said
+    return found.group(1), found.group(2), said
 
 
 def judged(gate, work, pr):
     """The side notes, when the run's whats-left record says the merge was all that was left. Raises Leave
     with what else there is."""
     runs = [label.removeprefix(RUN_LABEL) for label in gate["labels"] if label.startswith(RUN_LABEL)]
-    records = [a for a in tick.skift("node", "show", work).get("artifacts", [])
+    shown = tick.skift("node", "show", work)
+    records = [a for a in shown.get("artifacts", [])
                if (a.get("metadata") or {}).get("step") == WHATS_LEFT_STEP and [a["metadata"].get("run_id")] == runs]
     if not records:
         raise Leave(f"{pr['url']} is merged, but its run has no record of what's left, so it's yours to complete")
@@ -170,12 +172,18 @@ def judged(gate, work, pr):
     if not record:
         raise Leave(f"{pr['url']} is merged, but the record of what's left, {newest['name']} on {work}, "
                     "can't be read, so it's yours to complete")
-    commit, said = record
+    commit, seen, said = record
     left = [f"{name.lower()}: {'; '.join(said[name])}" for name in ("Not done", "After merging") if said[name]]
     if left:
         raise Leave(f"{pr['url']} is merged, and this is left. {' | '.join(left)}")
     if commit != pr["headRefOid"]:
         raise Leave(f"{pr['url']} merged {pr['headRefOid'][:7]}, but what's left was judged at {commit[:7]}, "
+                    "so it's yours to complete")
+    # Comment ids are ULIDs, so they sort by time. mill gives the session the unresolved ones.
+    comments = shown.get("comments", [])
+    known = seen in [c["id"] for c in comments]
+    if any(not known or c["id"] > seen for c in comments if not c.get("resolved_at")):
+        raise Leave(f"{pr['url']} is merged, but {work} has a comment that what's left was judged without, "
                     "so it's yours to complete")
     return said["Side notes"]
 
@@ -200,14 +208,18 @@ def finish(gate, dry_run):
     repo, work, pr = locate(gate)
     if why := unmerged(pr):
         raise Leave(why)
-    ref = gate["reference"]
-    # mill files its gates as an agent. skift says human_touched for good once a person has written to a node,
-    # and it's the only trace of a completion that a reopened node shows.
-    if gate.get("human_touched"):
-        raise Leave("a person has reopened, held, edited or commented on it, so it's yours to complete")
-    notes = judged(gate, work, pr)
     if by := reverted(repo, pr):
         raise Leave(f"{pr['url']} was merged and then reverted: {by}")
+    notes = judged(gate, work, pr)
+    ref = gate["reference"]
+    # Read again, and last: the list is as old as this pass, and a person may have acted since. mill files its
+    # gates as an agent. skift says human_touched for good once a person has written to a node, and it's the
+    # only trace of a completion that a reopened node shows.
+    now = tick.skift("node", "show", ref)["node"]
+    if now["status"] != "open":
+        raise Leave("it was answered while this ran")
+    if now.get("human_touched") or now.get("held"):
+        raise Leave("a person has reopened, held, edited or commented on it, so it's yours to complete")
     result = (f"Merged by {tick.OWNER}: {pr['url']}, merge commit {pr['mergeCommit']['oid']}. The review session "
               "found nothing left to do. Completed by scripts/mill-finish.")
     if notes:

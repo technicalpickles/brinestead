@@ -181,7 +181,10 @@ steps:
   # the same whether or not the reviewer looked for any. So the reviewer's
   # session, which has just read the change, sorts everything the node asks for.
   # An artifact, because a gate can quote one and not a verdict. Its form is
-  # scripts/mill-finish's to parse, and anything else keeps the gate open.
+  # scripts/mill-finish's to parse, and anything else keeps the gate open. It
+  # comes before pr because mill forgets the pull request's address when a run
+  # resumes, so after a park here the merge gate would name none. The price is
+  # that three failures park the run with no pull request open.
   - name: whats-left
     kind: skill
     session: review
@@ -221,7 +224,7 @@ steps:
     kind: gate
     gate:
       ask:
-        title: 'Merge the pull request for {{.NodeRef}}, then complete this'
+        title: 'Merge the pull request for {{.NodeRef}}'
         body: |
           Pull request: {{.PullRequest}}
           Node: {{.NodeRef}} ({{.NodeTitle}})
@@ -242,8 +245,11 @@ steps:
 
           It also stays open if you merge any commit but the judged one (Update
           branch makes a new one), if the merge is reverted, or once you've
-          reopened it or commented on it in skift. So to keep it open whatever
-          the list says, comment on this node before you merge.
+          reopened it, held it or commented on it in skift. A comment on
+          {{.NodeRef}} that the session hadn't seen keeps it open too. So to keep
+          it open whatever the list says, comment on either one before you merge.
+          Editing {{.NodeRef}} doesn't count: nothing notices, and this node
+          still completes.
 
           If you won't merge, close the pull request and delete its branch, then
           do one of these:

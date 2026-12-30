@@ -24,7 +24,12 @@ if args[:2] == ["node", "list"]:
         nodes = world["nodes"]
     out = {"nodes": nodes} if nodes else {}
 elif args[:2] == ["node", "show"]:
-    out = world["shown"].get(args[2], {})
+    gate = next((g for g in world["gates"] if g["reference"] == args[2]), None)
+    out = {"node": gate} if gate else world["shown"].get(args[2], {})
+    if not gate and "meanwhile" in world:  # what a person does to the gates once the work node is read
+        for g in world["gates"]:
+            g.update(world["meanwhile"])
+        (case / "world.json").write_text(json.dumps(world))
 elif args[:2] == ["project", "show"]:
     out = {"project": {"slug": args[2], "vcs_url": world["projects"][args[2]]}}
 elif args[0] == "complete":
@@ -96,11 +101,13 @@ pr = {"repo": "technicalpickles/app", "number": 5, "url": url, "title": "fix: a 
       "mergedBy": {"login": "technicalpickles"}, "mergedAt": "2026-01-02T00:00:00Z", "mergeCommit": {"oid": merge}}
 def record(text, run="01M9", step="whats-left", attempt=1):
     return {"name": f"{run}-{step}-{attempt}", "metadata": {"run_id": run, "step": step}, "parts": [{"text": {"text": text}}]}
-def said(undone="Nothing.", after="Nothing.", notes="Nothing.", done="- A thing: `a.py:3`", commit=head):
-    return (f"Judged commit: {commit}\n\n## Not done\n{undone}\n\n## After merging\n{after}\n\n"
+def said(undone="Nothing.", after="Nothing.", notes="Nothing.", done="- A thing: `a.py:3`", commit=head, seen="none"):
+    return (f"Judged commit: {commit}\nLast comment: {seen}\n\n## Not done\n{undone}\n\n## After merging\n{after}\n\n"
             f"## Side notes\n{notes}\n\n## Done\n{done}\n")
 def say(*args, **kw):
     work["artifacts"][:] = [record(said(*args, **kw))]
+def comment(n, **kw):
+    return {"id": f"01MB00000000000000000000{n:02}", "author": "01M9CCM4V78K6F87DZKMEEWHYY", "body": "Also C.", **kw}
 work = {"artifacts": [record("I did it all.", step="implement"), record(said())]}
 world = {"gates": [gate], "prs": [pr], "nodes": [{"id": "W1", "reference": "app#1"}],
          "shown": {"app#1": work}, "pr_commits": [head], "main_since": [["fix: a thing (#5)"], ["docs: more"]],
@@ -153,7 +160,7 @@ left "a gate under no work node" "under no work node" 'del gate["parent_id"]'
 left "a gate that names no pull request" "does not name one" 'gate["body"] = "see the run"'
 left "a parked run's gate" "not a merge gate" 'gate["labels"][2] = "mill-step-test-park"'
 left "a mill-blocked gate" "not a merge gate" 'gate["labels"] = ["mill-gate", "mill-blocked"]'
-left "a held gate" "it is held" 'gate["held"] = True'
+left "a held gate" "a person has reopened, held" 'gate["held"] = True'
 
 # What the review session said is left.
 left "work not done, saying what" "is merged, and this is left. not done: B crashes; C too" \
@@ -168,6 +175,19 @@ left "a gate that names no run" "no record of what's left" 'gate["labels"].remov
 left "a record of another commit" "merged a1a1a1a, but what's left was judged at b2b2b2b" 'say(commit="b2" * 20)'
 left "a newer attempt that found something" "not done: B" \
   'work["artifacts"].insert(0, record(said("- B"), attempt=10)); work["artifacts"].append(record(said(), attempt=9))'
+# A comment on the task is a request like any other, so one the review session never saw holds the gate.
+left "a comment on the task after the judgement" "app#1 has a comment that what's left was judged without" \
+  'work["comments"] = [comment(1)]'
+left "one after another that was judged" "app#1 has a comment that what's left was judged without" \
+  'say(seen=comment(1)["id"]); work["comments"] = [comment(1), comment(2)]'
+left "a judgement that names a comment the task doesn't have" "app#1 has a comment that what's left was judged without" \
+  'say(seen=comment(9)["id"]); work["comments"] = [comment(1)]'
+new 'say(seen=comment(2)["id"]); work["comments"] = [comment(1), comment(2), comment(3, resolved_at="2026-01-01T00:00:00Z")]'
+run
+check "comments the judgement saw, and a resolved one, don't hold it" "0 1" "$rc $(writes)"
+new 'say(seen=comment(2)["id"]); work["comments"] = [comment(1), comment(2, resolved_at="2026-01-01T00:00:00Z")]'
+run
+check "nor when the last one it saw was resolved since" "0 1" "$rc $(writes)"
 unreadable() { left "a record that $1" "can't be read" "$2"; }
 unreadable "is prose" 'work["artifacts"][1] = record("All done, nothing left.")'
 unreadable "is empty" 'work["artifacts"][1] = record("")'
@@ -178,6 +198,12 @@ unreadable "leaves out a heading" 'work["artifacts"][1] = record(said().replace(
 unreadable "has a heading twice" 'say("Nothing.\n\n## Not done\n- B")'
 unreadable "has a heading of its own" 'say(done="- A\n\n## Not checked\n- B")'
 unreadable "has a short commit" 'say(commit="a1a1a1a")'
+unreadable "doesn't say which comment it saw last" 'say(seen="the one about C")'
+
+new 'say("- Nothing.", "- Nothing", "- Nothing.")'
+run
+check "a list that says only Nothing is nothing" "0 1 no" "$rc $(writes) $(says "Side notes" writes)"
+left "a list with Nothing and something else" "not done: Nothing.; B" 'say("- Nothing.\n- B")'
 
 new 'say(notes="- The parser next door has the same bug.")'
 run
@@ -196,6 +222,11 @@ PY
 run
 check "a reopened gate is left" "0 1 yes" "$rc $(writes) $(says "a person has reopened" out)"
 left "a gate a person completed and reopened, or commented on" "a person has reopened" 'gate["human_touched"] = True'
+
+# Josh acts on the gate while the pass runs, after skift listed it.
+left "a gate commented on during the pass" "a person has reopened, held" 'world["meanwhile"] = {"human_touched": True}'
+left "a gate held during the pass" "a person has reopened, held" 'world["meanwhile"] = {"held": True}'
+left "a gate completed during the pass" "it was answered" 'world["meanwhile"] = {"status": "done", "human_touched": True}'
 
 # Reverted before the pass. Each message is one GitHub or git writes, on the second page.
 reverted() { left "reverted, $1" "merged and then reverted" "world['main_since'][1].append($2)"; }
@@ -234,9 +265,11 @@ run --nope
 check "a usage error" "2 0" "$rc $(writes)"
 
 # The workflow this reads after: the form its skill shows parses, the reviewer's session runs the step
-# after its verdict and before the pull request, and the gate quotes the answer and says what merging does.
+# after its verdict and before the pull request, the gate quotes the answer and says what merging does,
+# and only the scripts that run in mill's VM ask for a bootstrap.
 cat >"$TMP/workflow.py" <<'PY'
 import importlib.machinery, importlib.util, re, sys, textwrap
+from fnmatch import fnmatch
 from pathlib import Path
 sys.dont_write_bytecode = True
 root = Path(sys.argv[1]).parent
@@ -246,7 +279,8 @@ loader.exec_module(finish)
 flow = root / "mill/workflows/gated-quick-fix"
 skill = (flow / "skills/whats-left/SKILL.md").read_text()
 form = textwrap.dedent(re.search(r"^    Judged commit:.*?(?=^\S)", skill, re.M | re.S).group())
-commit, said = finish.whats_left(form)
+record = finish.whats_left(form)
+said = record[-1]
 print({name: len(items) for name, items in said.items()})
 steps = re.split(r"^  - name: ", (flow / "workflow.yaml").read_text(), flags=re.M)[1:]
 names = [step.split("\n")[0] for step in steps]
@@ -255,14 +289,20 @@ print(names[at - 1:at + 2], "session: review\n" in steps[at], "evidence: artifac
 gate = " ".join(steps[-1].split())
 print("mill-step-" + names[-1] == finish.MERGE_GATE_STEP, '{{artifact "whats-left" | head' in gate,
       "scripts/mill-finish completes this node" in gate, "to keep it open whatever the list says, comment" in gate)
+print(re.search(r"title: '(.*?)'", gate).group(1), "Editing {{.NodeRef}} doesn't count" in gate)
 quoted = finish.whats_left("The gate's own text.\n- \"Nothing.\" under both\n\n" + form)
-print(quoted == (commit, said))
+print(quoted == record)
+bootstraps = re.findall(r"`([^`]+)`", re.search(r"^- `brinestead`.*?(?=The\s+(?:other|prod))", skill, re.M | re.S).group())
+print("bootstrap for", [name for name in ("mill-finish", "mill-mcp", "mill-repo", "mill-start", "mill-tick", "mill-token")
+                       if any(fnmatch(name, path.removeprefix("scripts/")) for path in bootstraps)])
 PY
 check "the workflow's step, form and gate text are the ones this reads" \
   "{'Not done': 1, 'After merging': 1, 'Side notes': 0, 'Done': 1}
 ['review', 'whats-left', 'pr'] True True
 True True True True
-True" "$(python3 "$TMP/workflow.py" "$here" 2>&1)"
+Merge the pull request for {{.NodeRef}} True
+True
+bootstrap for ['mill-tick', 'mill-token']" "$(python3 "$TMP/workflow.py" "$here" 2>&1)"
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

@@ -63,10 +63,13 @@ the step under After merging, even if the node doesn't mention it. When the
 commit changes nothing it covers, leave it out.
 
 - `brinestead` (skift project `brined-almanac`): mill's VM gets a change to
-  `mill/`, `scripts/mill-*`, `scripts/budget-check`, `tiers.toml` or
-  `budget.toml` only when `scripts/mill-vm-bootstrap` runs on the Mac. The
-  prod daemon gets a change to its code or to `tiers.toml` only when
-  `mise run deploy` runs on the Mac. Tests and docs need neither.
+  `mill/`, `tiers.toml`, `budget.toml` or one of these scripts only when
+  `scripts/mill-vm-bootstrap` runs on the Mac: `mill-tick`, `mill-may-claim`,
+  `mill-token`, `mill-vm-bootstrap`, `budget-check`, `github-app-token`,
+  `install-audit-tools`. The other `scripts/mill-*` run on the Mac, from its
+  checkout, and need no step. The prod daemon gets a change to its code or to
+  `tiers.toml` only when `mise run deploy` runs on the Mac. Tests and docs need
+  neither.
 
 Every other repository has no such step. If you suspect one, it's a side note.
 
@@ -81,14 +84,17 @@ keep the node open, so nothing else the node asks for may be here.
 
 A script parses your last message. Write nothing before the first line or
 after the last, no code fence, and all four headings in this order. The commit
-is the full output of `git rev-parse HEAD`. Under the first three headings,
-write either bullets or the one line `Nothing.` Under Done, one bullet for
-each request.
+is the full output of `git rev-parse HEAD`. The last comment is the `ref` of the
+newest block with `kind="comment"` that came with this message, copied whole, or
+`none` when there is no such block. A comment newer than that keeps the node
+open, so never guess it. Under the first three headings, write either bullets or
+the one line `Nothing.` Under Done, one bullet for each request.
 
 Write for someone on a phone who hasn't read the node: plain words, one
 sentence for each bullet, with the command or file it needs.
 
     Judged commit: 0123456789abcdef0123456789abcdef01234567
+    Last comment: none
 
     ## Not done
     - `app list` still crashes on an empty file. Only `app update` was fixed.

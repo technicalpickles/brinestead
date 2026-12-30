@@ -197,7 +197,7 @@ def left(gate):
     record = mill_finish.whats_left(gate["body"]) if gate else None
     if not record:
         return None
-    _, said = record
+    said = record[-1]
     return [one_line(f"{name.lower()}: {item}") for name in ("Not done", "After merging") for item in said[name]]
 
 
