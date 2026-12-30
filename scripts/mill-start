@@ -8,7 +8,10 @@ no mount, so the tick can't see the Mac's transcripts, and the budget rule needs
 newest one was written. This finds that time, as scripts/budget-check does, sets it on an empty file
 in the VM as root, and starts mill-tick@<repo>.service. Only the time crosses.
 
-First it runs scripts/mill-finish, which closes the merge gates of the pull requests Josh has merged and
+Before anything else it runs scripts/mill-land, which takes the pull requests Josh approved one step closer to
+merged, where tiers.toml says so. When it fails or takes more than 2 minutes, mill-start says so and carries on.
+
+Then it runs scripts/mill-finish, which closes the merge gates of the pull requests Josh has merged and
 files the node that validates each one. That needs no VM and happens whether or not a tick starts. When it
 fails, mill-start says so and carries on.
 
@@ -171,6 +174,16 @@ def warn_if_stale():
         return
 
 
+def land_approved():
+    """Run mill-land, whose lines go to the same log. It never stops a tick, and picks up where it was."""
+    try:
+        rc = subprocess.run([sys.executable, str(FINISH.with_name("mill-land"))], timeout=120).returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        rc = str(e)
+    if rc != 0:
+        say(f"mill-land failed ({rc}), so an approved pull request may take until the next run", sys.stderr)
+
+
 def finish_merged():
     """Run mill-finish, whose lines go to the same log. It never stops a tick."""
     try:
@@ -283,6 +296,7 @@ def main():
 
     what = f"mill-tick@{repos[0]}.service" if len(repos) == 1 else "a tick"
     if not args.dry_run:
+        land_approved()
         finish_merged()
     try:
         newest = newest_transcript(args.transcripts)

@@ -53,6 +53,20 @@ func (w *Worker) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// MergeOnApproval is how far scripts/mill-land may go to merge a mill pull request the owner
+// approved. Parsed for the same reason as Worker.
+type MergeOnApproval string
+
+// UnmarshalText reads a merge_on_approval value and refuses any other.
+func (m *MergeOnApproval) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "within-rules", "past-admins-only":
+		*m = MergeOnApproval(text)
+		return nil
+	}
+	return fmt.Errorf("unknown merge_on_approval %q", text)
+}
+
 // WatchedBySecurityAlerts are the tiers the security alerts workflow scans.
 var WatchedBySecurityAlerts = []Tier{Deployed, Active, Maintained}
 
@@ -64,6 +78,8 @@ type declaration struct {
 
 	FairGame       []Worker `toml:"fair_game"`
 	UntrustedInput []Worker `toml:"untrusted_input"`
+
+	MergeOnApproval *MergeOnApproval `toml:"merge_on_approval"`
 }
 
 type file struct {

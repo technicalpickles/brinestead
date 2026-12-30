@@ -440,7 +440,7 @@ scripts/install-mill-start sb
 
 It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`.
 
-Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-finish`, which [closes the gate](../mill-tick.md#time-limits) of each pull request I've merged and files the node that validates it. Its lines go to the same log. If it fails, or takes more than 5 minutes, `mill-start` says so and carries on.
+Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-land`, which [lands what I approved](#landing-what-i-approved), and then `scripts/mill-finish`, which [closes the gate](../mill-tick.md#time-limits) of each pull request I've merged and files the node that validates it. Its lines go to the same log. If it fails, or takes more than 5 minutes (2 for `mill-land`), `mill-start` says so and carries on.
 
 Last, and also whether or not a tick starts, it starts [`scripts/mill-validate`](../mill-tick.md#time-limits) and doesn't wait for it. That checks at most one merged piece of work, only when the budget rule says run, and ends within 20 minutes, so its own transcript doesn't hold up the next tick. Its log is `~/.local/share/brined-almanac/mill-validate.log`. It needs the Mac's `claude` to be signed in. When that has run out, checks end without a verdict until I run `claude auth login`.
 
@@ -467,6 +467,33 @@ To turn it off:
 launchctl bootout gui/$(id -u)/com.technicalpickles.brined-almanac.mill-start
 rm ~/Library/LaunchAgents/com.technicalpickles.brined-almanac.mill-start.plist
 ```
+
+### Landing what I approved
+
+Off until a repository has `merge_on_approval` in `tiers.toml`. With it, approving one of mill's pull requests is my last touch. Every half hour `scripts/mill-land` takes each repository one step further: it updates a branch that is behind, waits for checks, reruns a failed one once, and merges as me at the exact head it checked. One pull request at a time per repository, so one that is behind and green takes two runs.
+
+**My approval holds** while everything pushed after it is a clean merge of `main`, checked with git. Any other push, a rebase, a new base or a reopen cancels it. So does a comment of mine after it: approve again once that's settled. A comment in the last 3 or 4 seconds before the merge comes too late, because GitHub only checks that the head hasn't moved.
+
+**When it can't land one,** I get a task in the work's skift project that says why. "Next review batch" lists it. It comes at once when the checks failed twice, there's a conflict, my approval was cancelled, a lock wants a new approval, the branch requires no checks, or the script doesn't know a rule. It comes 2 hours after my approval for anything else, including a pull request the script can't read or that its gate doesn't lead to. When GitHub won't even say whether I approved it, the 2 hours start when that began.
+
+An approval has one open task at most. When the reason changes, the task is rewritten. If I close it, only a reason I haven't had yet files another. It closes itself once the pull request is merged, closed or reviewed again. mill can't fix a pull request that's already at its gate, so a real failure waits for me.
+
+I hear nothing about a pull request whose work I dropped or completed myself, because that says I'm done with it. If mill's own run completed the work and the approved pull request is still open, I do.
+
+**If I complete the merge gate by hand,** the script never looks at that pull request again, approved or not. It closes the task it had, and merging or closing the pull request is up to me.
+
+**To turn it on,** add the value for the repository's lock and pull that on the Mac's main checkout. `scripts/mill-land --dry-run` then says what it would do. Taking the line out turns it off.
+
+| Lock | Value | What it may merge | How |
+|---|---|---|---|
+| `sb`'s `owner-approved` | `"within-rules"` | Only what GitHub calls clean. It never uses my bypass. | `--squash`, the only way `sb` allows |
+| `dotfiles`' admins-only | `"past-admins-only"` | Also a pull request GitHub calls blocked, with `--admin`, after checking that the branch's other rules are only ones a merge can't break, and that its required checks passed. | `--merge`, as its `SECURITY.md` says |
+
+With either value, the default branch has to require at least one check besides `owner-approved`. Without one the script refuses to merge, because green would only mean that nothing failed. It can't tell whether a required check is one that matters, so make sure the real tests are required.
+
+**`owner-approved` after an update.** It wants my approval on the exact head, and an update makes a new one. GitHub moves an approval to the new head when the change is the same, which should turn the status green again. That hasn't been seen on `sb` yet. If the status isn't green 10 minutes after the update, the next run asks me to approve again. Watch one real update on `sb` before changing the lock for this: what's unknown is whether GitHub moves the approval before the status is decided.
+
+A pull request for a security finding lands too, but its gate stays mine to complete.
 
 ## Leading mill from a Claude session on the Mac
 

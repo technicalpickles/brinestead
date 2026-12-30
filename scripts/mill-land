@@ -1,0 +1,702 @@
+#!/usr/bin/env python3
+"""Take mill's pull requests from approved to merged, and tell Josh once when one can't get there.
+
+  scripts/mill-land [--dry-run]
+
+Run on the Mac, where gh and skift are Josh's: by scripts/mill-start before each tick, or by hand. It only
+looks at the open merge gates of repositories with merge_on_approval in tiers.toml. Each run takes each
+repository one step further, and scripts/mill-finish takes a pull request from merged:
+
+  behind the base branch   update the branch, pinned to the head it read, and wait for checks
+  a check failed           rerun it, once per head
+  current and all green    merge, pinned to that head
+
+One pull request at a time holds a repository's lane, so they don't keep knocking each other behind.
+
+Josh's approval holds while all that came after it is clean merges of the base branch: git, given the same
+two parents, has to get the very same files. GitHub's own record isn't enough, because it moves an approval
+to a new head when it thinks the change is the same. Any other push, a new base or a reopen cancels it.
+
+It never merges where the base branch requires no checks, because then nothing says that the tests ran.
+
+Josh hears why an approved pull request isn't merged, by a task in the work's skift project:
+
+  at once                  checks that failed twice, a conflict, a cancelled approval, a lock that wants a new
+                           approval, a rule it doesn't know, no required checks
+  LATE_SECONDS after the   anything else, a pull request that can't be read or that its gate doesn't lead to
+  approval                 included. When the approval can't be read either, LATE_SECONDS after that began
+  never                    one that is merged or closed, and one whose work was closed on purpose
+
+Work was closed on purpose when it was dropped, or completed by anyone but mill. mill's own runs leave their
+usage in the result, and mill finishes a node whether or not its pull request merged. So when mill closed the
+work under an approved pull request, nobody decided against it, and Josh is told. skift shows every session on
+the Mac as Josh, so a node that one of them closed counts as closed on purpose.
+
+An approval has one open task at most. When the reason changes, the task's text does. When Josh has closed it,
+only a reason not given yet for this approval files another. The last line of a task lists those it gave, so
+that holds across crashes. The task closes itself once it's moot.
+
+What was approved, updated, rerun and told is read from GitHub and skift each time. Kept here are only what the
+last read of each pull request said, since when one can't be read, and a lock that keeps two runs apart.
+--dry-run prints what it would do and writes nothing.
+
+Exit status: 0 done, pull requests left open included; 1 GitHub, skift, git or a write failed for some or
+all of them; 2 usage error.
+
+Needs gh, git 2.38, skift and Python 3.11.
+"""
+
+import argparse
+import fcntl
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import textwrap
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_mill_finish():
+    """For how it finds a gate's pull request, so the two can't disagree."""
+    sys.dont_write_bytecode = True
+    loader = importlib.machinery.SourceFileLoader("mill_finish", str(ROOT / "scripts" / "mill-finish"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+finish = load_mill_finish()
+tick, Leave, run = finish.tick, finish.Leave, finish.run
+
+LATE_SECONDS = 2 * 60 * 60
+# How long a repository's own workflow gets to turn owner-approved green on a new head.
+STATUS_SECONDS = 10 * 60
+RETRY_SECONDS = 2
+REMOTE = "https://github.com/{repo}.git"
+LABEL = "mill-land"
+MARKER = re.compile(r"^mill-land: https://github\.com/(\S+)/pull/(\d+) approval (\d+) ([a-z0-9 -]+)$", re.M)
+OWNER_STATUS = "owner-approved"  # .github/owner-approved: green when Josh approved the exact head
+PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+# How each merge_on_approval value merges. sb allows only squash. dotfiles allows all three, and its SECURITY.md
+# says --merge, which also keeps the commits that were approved and tested.
+METHODS = {"within-rules": "--squash", "past-admins-only": "--merge"}
+# What reading a pull request can raise.
+ERRORS = (tick.Stop, AttributeError, KeyError, TypeError, ValueError)
+# The ruleset rules "past-admins-only" may merge past (update) or that a merge can't break.
+ADMIN_LOCK_RULES = {"update", "deletion", "non_fast_forward"}
+QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      number url state isDraft headRefName headRefOid baseRefName mergeable mergeStateStatus reviewDecision
+      timelineItems(itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT, REOPENED_EVENT],
+                    last: 1) {
+        nodes {
+          ... on BaseRefChangedEvent { createdAt }
+          ... on AutomaticBaseChangeSucceededEvent { createdAt }
+          ... on ReopenedEvent { createdAt }
+        }
+      }
+      dismissals: timelineItems(itemTypes: [REVIEW_DISMISSED_EVENT], last: 20) {
+        nodes { ... on ReviewDismissedEvent { review { databaseId } pullRequestCommit { commit { oid } } } }
+      }
+      reviews(last: 100, author: $owner) { nodes { databaseId state submittedAt commit { oid } } }
+      comments(last: 100) { nodes { author { login } createdAt } }
+      commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { contexts(first: 100) {
+        pageInfo { hasNextPage }
+        nodes {
+          __typename
+          ... on CheckRun { name status conclusion startedAt
+                            checkSuite { workflowRun { databaseId runAttempt workflow { name } } } }
+          ... on StatusContext { context state }
+        }
+      } } } } }
+    }
+  }
+}
+"""
+
+
+@dataclass
+class Step:
+    """What one approved pull request needs next."""
+    do: str  # merge, update, rerun, wait, stop, or again: wait for Josh to approve once more
+    why: str
+    kind: str  # of reason. Josh hears of those in AT_ONCE now, and of the rest when it's late
+    about: str = ""  # what tells two reasons of one kind apart
+    args: tuple = ()  # gh's flags for merge, the workflow runs for rerun
+    pr: dict = None
+    approval: dict = None
+    current: bool = False  # not behind its base branch
+    since: float = 0  # the later of the approval and its head's commit
+    ref: str = ""  # its gate
+
+    @property
+    def reason(self):
+        return self.kind + (f"-{hashlib.sha256(self.about.encode()).hexdigest()[:8]}" if self.about else "")
+
+    def in_lane(self, now):
+        """Whether it may keep the repository's other pull requests waiting. One that has stood still for
+        LATE_SECONDS may not."""
+        return self.do in ("merge", "update", "rerun") or \
+            self.do in ("wait", "again") and now - self.since < LATE_SECONDS
+
+
+def say(text, to=sys.stdout):
+    print(f"{datetime.now().astimezone().isoformat(timespec='seconds')} mill-land: {text}", file=to, flush=True)
+
+
+def seconds(at):
+    return datetime.fromisoformat(at).timestamp()
+
+
+# --- reading GitHub -------------------------------------------------------------------------------
+
+
+def read(repo, number):
+    """What GitHub says about a pull request now. It works out `mergeable` when asked, so ask again for a
+    moment."""
+    owner, name = repo.split("/")
+    for attempt in (1, 2, 3):
+        data = json.loads(run("gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"owner={owner}",
+                              "-f", f"name={name}", "-F", f"number={number}"))["data"]["repository"]
+        pr = data["pullRequest"]
+        if pr["state"] != "OPEN" or pr["mergeable"] != "UNKNOWN" or attempt == 3:
+            return pr
+        time.sleep(RETRY_SECONDS)
+
+
+def verdict_of(pr):
+    """Josh's last word on it, or None. A comment isn't a verdict."""
+    verdicts = [r for r in pr["reviews"]["nodes"] if r["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
+    return max(verdicts, key=lambda r: r["submittedAt"], default=None)
+
+
+def approval_of(pr):
+    """Josh's approval, or None when their last word is something else. One that GitHub dismissed over a push is
+    returned too, still DISMISSED: it can't merge anything, but Josh didn't take it back."""
+    last = verdict_of(pr)
+    if last and last["state"] == "DISMISSED":
+        by_push = [e["review"]["databaseId"] for e in pr["dismissals"]["nodes"]
+                   if e["pullRequestCommit"] and e["review"]]
+        return last if last["databaseId"] in by_push else None
+    return last if last and last["state"] == "APPROVED" else None
+
+
+def commented_after(pr, at):
+    return any(r["state"] == "COMMENTED" and r["submittedAt"] > at for r in pr["reviews"]["nodes"]) or \
+        any((c["author"] or {}).get("login") == tick.OWNER and c["createdAt"] > at for c in pr["comments"]["nodes"])
+
+
+def changed_since(repo, pr, approval):
+    """What was pushed after the approval besides clean merges of the base branch, or None.
+
+    GitHub moves an approval to a new head when it finds the same change there, so the commit it names can be
+    newer than the approval. Every commit down to one that Josh can have seen has to be a clean merge."""
+    head, at = pr["headRefOid"], seconds(approval["submittedAt"])
+    named = (approval["commit"] or {}).get("oid")
+    if named == head and seconds(pr["commits"]["nodes"][0]["commit"]["committedDate"]) <= at:
+        return None
+    base = pr["baseRefName"]
+    with tempfile.TemporaryDirectory(prefix="mill-land-") as folder:
+        # Nobody's git settings: they could send the fetch elsewhere or change how a merge comes out.
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+
+        def git(*args, may_fail=False):
+            rc, out, err = tick.tool("git", ["git", "-C", folder, *args], 60, env)
+            if rc != 0 and not may_fail:
+                raise tick.Stop(f"git {args[0]} failed (rc={rc}): {err.strip()[-300:]}")
+            return rc, out.strip()
+
+        git("init", "--quiet", "--bare")
+        git("-c", "credential.helper=!gh auth git-credential", "fetch", "--quiet", "--no-tags",
+            REMOTE.format(repo=repo), f"+refs/heads/{base}:refs/heads/base", f"+{head}:refs/heads/head")
+        commit, reached = head, False
+        while True:
+            made, tree, *parents = git("show", "--no-patch", "--format=%ct %T %P", commit)[1].split()
+            reached = reached or commit == named
+            if reached and int(made) <= at:
+                return None
+            if len(parents) != 2 or git("merge-base", "--is-ancestor", parents[1], "base", may_fail=True)[0] != 0:
+                return f"{commit[:7]} isn't an update from {base}"
+            rc, merged = git("merge-tree", "--write-tree", *parents, may_fail=True)
+            if rc != 0 or merged != tree:
+                return f"{commit[:7]} merges {base} and changes something else too"
+            commit = parents[0]
+
+
+def checks(pr):
+    """(what failed for good, workflow runs to rerun, names still running or unread, whether owner-approved
+    waits, names that passed). Only the newest run of each check counts, and one yet to start is newest."""
+    commit = pr["commits"]["nodes"][0]["commit"]
+    if commit["oid"] != pr["headRefOid"]:
+        raise tick.Stop(f"{pr['url']} moved while it was being read")
+    rollup = commit["statusCheckRollup"]
+    if not rollup or not rollup["contexts"]["nodes"]:
+        return [], [], ["no check has started"], False, set()
+    if rollup["contexts"]["pageInfo"]["hasNextPage"]:
+        raise tick.Stop(f"{pr['url']} has more checks than one page")
+    newest = {}
+    for c in sorted(rollup["contexts"]["nodes"], key=lambda c: c.get("startedAt") or "~"):
+        workflow = ((c.get("checkSuite") or {}).get("workflowRun") or {}).get("workflow") or {}
+        newest[(workflow.get("name"), c.get("name") or c.get("context"))] = c
+    failed, rerun, running, owner_waits, passed = [], [], [], False, set()
+    for (_, name), c in newest.items():
+        name = textwrap.shorten(name, 80)
+        done = c["status"] == "COMPLETED" if c["__typename"] == "CheckRun" else c["state"] not in ("PENDING", "EXPECTED")
+        if name == OWNER_STATUS and c["__typename"] == "StatusContext":
+            owner_waits = c["state"] != "SUCCESS"
+            if not owner_waits:
+                passed.add(name)
+        elif not done:
+            running.append(name)
+        elif (c["conclusion"] if c["__typename"] == "CheckRun" else c["state"]) in PASSED:
+            passed.add(name)
+        elif (job := (c.get("checkSuite") or {}).get("workflowRun")) and job["runAttempt"] == 1:
+            rerun.append(job["databaseId"])
+        else:
+            failed.append(name)
+    return sorted(failed), sorted(set(rerun)), sorted(running), owner_waits, passed
+
+
+def base_rules(repo, pr):
+    """(the checks the base branch requires, its rules that --admin mustn't skip). GitHub doesn't say which rule
+    makes it call a pull request BLOCKED."""
+    base = quote(pr["baseRefName"], safe="")
+    pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/rules/branches/{base}"))
+    rules = [r for page in pages for r in page]
+    rc, out, err = tick.tool("gh", ["gh", "api", f"repos/{repo}/branches/{base}/protection"], 60)
+    if rc != 0 and "Branch not protected" not in out + err:
+        raise tick.Stop(f"gh failed (rc={rc}): {err.strip()[-300:]}")
+    protection = json.loads(out) if rc == 0 else {}
+    required = {*(protection.get("required_status_checks") or {}).get("contexts", []),
+                *(c["context"] for r in rules if r["type"] == "required_status_checks"
+                  for c in r["parameters"]["required_status_checks"])}
+    known = {"url", "required_status_checks", "enforce_admins", "allow_force_pushes", "allow_deletions",
+             "block_creations", "allow_fork_syncing"}
+    more = sorted({r["type"] for r in rules} - ADMIN_LOCK_RULES)
+    # A rule that's off is there too, as {"enabled": false}.
+    more += [key for key, rule in protection.items()
+             if key not in known and rule and not (isinstance(rule, dict) and rule.get("enabled") is False)]
+    return {textwrap.shorten(name, 80) for name in required}, more
+
+
+# --- the next step --------------------------------------------------------------------------------
+
+
+def next_step(repo, pr, approval, mode, gate, now):
+    """The Step for an open pull request that Josh approved."""
+    at = approval["submittedAt"]
+    if any(e["createdAt"] >= at for e in pr["timelineItems"]["nodes"]):
+        return Step("stop", "it got a new base or was reopened after you approved it", "changed")
+    if commented_after(pr, at):
+        return Step("stop", "you commented on it after you approved it", "commented")
+    if pr["reviewDecision"] == "CHANGES_REQUESTED":
+        return Step("stop", "someone's request for changes stands", "objection")
+    if pr["isDraft"]:
+        return Step("stop", "it's a draft", "draft")
+    try:
+        finish.untouched(gate["reference"])
+    except Leave as e:
+        return Step("stop", f"of its gate {gate['reference']}: {e}", "gate", str(e))
+    if changed := changed_since(repo, pr, approval):
+        return Step("stop", f"something was pushed after you approved it: {changed}", "changed")
+
+    base = pr["baseRefName"]
+    if approval["state"] != "APPROVED":
+        return Step("again", f"GitHub dismissed your approval when {base} was merged into its branch", "again")
+    failed, rerun, running, owner_waits, passed = checks(pr)
+    if pr["mergeable"] == "CONFLICTING":
+        return Step("stop", f"it conflicts with {base}", "conflict")
+    if failed:
+        names = ", ".join(failed)
+        return Step("stop", f"these checks failed, and a rerun didn't help: {names}", "checks", names)
+    if pr["mergeable"] != "MERGEABLE":
+        return Step("wait", "GitHub hasn't said whether it merges", "unknown")
+    behind = run("gh", "api", f"repos/{repo}/compare/{quote(base, safe='')}...{pr['headRefOid']}",
+                 "--jq", ".behind_by").strip()
+    if behind != "0":
+        return Step("update", f"it's {behind} behind {base}", "behind")
+    if running:  # a workflow can only be rerun once all of it has ended
+        return Step("wait", f"checks aren't done: {', '.join(running)}", "running", current=True)
+    if rerun:
+        return Step("rerun", "a check failed for the first time on this head", "rerun", args=tuple(rerun), current=True)
+    if not passed - {OWNER_STATUS}:
+        return Step("wait", "no check has passed", "missing", current=True)
+    step = past_the_rules(repo, pr, at, mode, owner_waits, passed, now)
+    step.current = True
+    return step
+
+
+def past_the_rules(repo, pr, approved_at, mode, owner_waits, passed, now):
+    """Merge, or what the base branch's rules still want. All else is met."""
+    state, method, base = pr["mergeStateStatus"], METHODS[mode], pr["baseRefName"]
+    required, more = base_rules(repo, pr)
+    if not required - {OWNER_STATUS}:
+        return Step("stop", f"{base} requires no checks, so nothing says that its tests ran", "unchecked")
+    missing = required - passed
+    if state == "CLEAN" and not missing:
+        return Step("merge", "approved, current and green", "merge", args=(method,))
+    if owner_waits and not missing - {OWNER_STATUS}:
+        pushed = seconds(pr["commits"]["nodes"][0]["commit"]["committedDate"])
+        if pushed > seconds(approved_at) and now - pushed > STATUS_SECONDS:
+            return Step("again", f"{OWNER_STATUS} wants your approval of its new head, which only adds {base}", "again")
+        return Step("wait", f"{OWNER_STATUS} isn't green yet", "status")
+    if missing:
+        return Step("wait", f"nothing has reported the required check {', '.join(sorted(missing))} yet", "missing")
+    if state in ("UNKNOWN", "BEHIND"):
+        return Step("wait", f"GitHub calls it {state}", "unknown")
+    if mode == "past-admins-only" and state == "BLOCKED":
+        if not more:
+            return Step("merge", "approved, current and green", "merge", args=(method, "--admin"))
+        names = ", ".join(more)
+        return Step("stop", f"its base branch also has the rules {names}, which --admin would skip", "rule", names)
+    return Step("stop", f"GitHub calls it {state}, and no rule that {mode} covers explains that", "rule", state)
+
+
+def judge(repo, gate, pr, mode, now):
+    """One pull request's Step, or raise Leave when there is no approval to land it on."""
+    if pr["state"] != "OPEN":
+        raise Leave(f"{pr['url']} is {pr['state'].lower()}")
+    if not (approval := approval_of(pr)):
+        raise Leave(f"{pr['url']} waits for {tick.OWNER}'s approval")
+    try:
+        step = next_step(repo, pr, approval, mode, gate, now)
+    except ERRORS as e:
+        step = Step("stop", f"something about it can't be read: {e}", "unreadable")
+    step.pr, step.approval, step.ref = pr, approval, gate["reference"]
+    step.since = max(seconds(approval["submittedAt"]),
+                     seconds(pr["commits"]["nodes"][0]["commit"]["committedDate"]))
+    return step
+
+
+# --- telling Josh ---------------------------------------------------------------------------------
+
+LANDS = "It then lands by itself, within about an hour."
+AT_ONCE = {"checks", "conflict", "changed", "again", "rule", "unchecked"}
+# The title and steps for a kind of reason. A kind that isn't here gets those of "late".
+WORDS = {
+    "checks": ("Fix the checks of {name}, which you approved",
+               f"Push a fix to its branch, then approve it again. {LANDS} If the checks are at fault, get them green "
+               "on this head, and there is nothing to approve."),
+    "conflict": ("Resolve the conflict in {name}, which you approved",
+                 f"Merge {{base}} into its branch and resolve the conflict, then approve it again. {LANDS}"),
+    "changed": ("Approve {name} again: it changed after you did",
+                f"Look at what changed, then approve it again. {LANDS}"),
+    "again": ("Approve {name} again: it was only updated from {base}",
+              f"Approve it again. {LANDS} Your approval counts for the change, but {{base}}'s rules want one of the "
+              "exact head."),
+    "rule": ("Merge {name}, or say how: it's approved, and a rule is in the way",
+             "Merge it yourself if that's fine. scripts/mill-land doesn't merge past a rule it doesn't know "
+             "(docs/runbooks/mill-runner.md in brinestead, \"Landing what I approved\")."),
+    "unchecked": ("Merge {name} yourself: {base} requires no checks",
+                  "Merge it yourself if its tests passed. For scripts/mill-land to do it, make the checks that matter "
+                  "required on {base}."),
+    "unreadable": ("{name} can't land: scripts/mill-land can't read it",
+                   "Merge it yourself if it's approved and fine. `scripts/mill-land --dry-run` in brinestead shows "
+                   "whether it can be read again. If every pull request is like this, try `gh auth status`."),
+    "stray": ("{name} is approved, and its mill gate doesn't lead to it",
+              "Merge it yourself if you still want it, or close it. scripts/mill-land only merges the pull request "
+              "that an open gate of open work leads to."),
+    "late": ("{name} is approved and hasn't landed yet",
+             "If the reason is something you wrote after approving, approve it again once that's settled. If it's "
+             "waiting, nothing is needed unless it stays that way."),
+}
+
+
+class Tasks:
+    """What Josh has been told, and what the last read of each pull request said."""
+
+    def __init__(self, file, dry_run):
+        self.dry_run = dry_run
+        nodes = tick.skift_list("nodes", "node", "list", "-l", LABEL, "--view", "full")
+        self.filed = [(*m.groups(), n) for n in nodes if (m := MARKER.search(n.get("body", "")))]
+        self.looked = set()  # the (repository, number)s that an open gate of open work led to in this run
+        self.file = file
+        try:
+            self.reads = json.loads(file.read_text())
+        except (OSError, ValueError):
+            self.reads = {}
+
+    def tell(self, repo, step, late):
+        """Make Josh's open task say this, or file one unless this approval has had this reason."""
+        pr, approval = step.pr, str(step.approval["databaseId"])
+        name = f"{repo.partition('/')[2]}#{pr['number']}"
+        mine = [(said.split(), node) for r, n, a, said, node in self.filed
+                if (r.lower(), n, a) == (repo.lower(), str(pr["number"]), approval)]
+        said, task = next((t for t in mine if t[1]["status"] == "open"), ([], None))
+        if not task and (any(step.reason in had for had, _ in mine) or not late and step.kind not in AT_ONCE):
+            return
+        title, todo = (text.format(name=name, base=pr["baseRefName"])
+                       for text in WORDS.get(step.kind, WORDS["late"]))
+        if step.reason not in said:
+            said = [*said, step.reason]
+        opening = f"You approved {pr['url']} (gate {step.ref}), and it isn't merged" if approval != "0" else \
+            f"If you approved {pr['url']} (gate {step.ref}), it isn't landing"
+        body = (f"## Why\n{opening}: {step.why}.\n\n## Steps\n{todo}\n\nscripts/mill-land rewrites this task when the "
+                "reason changes, and closes it once the pull request is merged, closed or reviewed again.\n\n"
+                f"mill-land: {pr['url']} approval {approval} {' '.join(said)}\n")
+        if task and (task["title"], task["body"].strip()) == (title, body.strip()):
+            return
+        slug = step.ref.partition("#")[0]
+        if self.dry_run:
+            what = f"rewrite {task['reference']}" if task else f"file a task for Josh in {slug}"
+            say(f"dry run: would {what}: {title}. Why: {step.why}")
+            return
+        if task:
+            run("skift", "update", task["reference"], "--title", title, "--body", body)
+        else:  # the request id covers a run that died before it saw the answer
+            run("skift", "create", title, "-p", slug, "--assignee-kind", "user", "--label", LABEL, "--body", body,
+                "--request-id", f"mill-land-{name}-{approval}-{step.reason}")
+        say(f"told Josh: {title}. Why: {step.why}")
+
+    def read(self, repo, number):
+        """read(), and keep what matters when the next one fails."""
+        self.looked.add((repo.lower(), number))
+        pr = read(repo, number)
+        approval = approval_of(pr)
+        self.keep(repo, number, {"open": pr["state"] == "OPEN", "approval": approval["databaseId"] if approval else 0})
+        return pr
+
+    def cannot_read(self, repo, number, gate, why, now):
+        """Tell Josh about a pull request once it hasn't been readable for LATE_SECONDS."""
+        self.looked.add((repo.lower(), number))
+        last = {"open": True, "approval": 0, "since": now, **self.reads.get(f"{repo}#{number}", {})}
+        self.keep(repo, number, last)
+        if last["open"] and now - last["since"] >= LATE_SECONDS:
+            pr = {"url": f"https://github.com/{repo}/pull/{number}", "number": number, "baseRefName": "main"}
+            self.tell(repo, Step("stop", f"it can't be read: {why}", "unreadable", pr=pr, ref=gate["reference"],
+                                 approval={"databaseId": last["approval"]}), late=True)
+
+    def keep(self, repo, number, what):
+        """Written at once, because mill-start kills a run that takes too long, as one does when GitHub hangs."""
+        key = f"{repo}#{number}"
+        if self.dry_run or self.reads.get(key) == what:
+            return
+        self.reads[key] = what
+        new = self.file.with_suffix(".new")
+        new.write_text(json.dumps(self.reads))
+        new.replace(self.file)
+
+    def close_moot(self, all_read):
+        """Complete the tasks that no longer wait for anything. Returns whether all of it worked."""
+        ok = True
+        for repo, number, approval, _, node in self.filed:
+            if node["status"] != "open" or repo.split("/")[0] != tick.OWNER:
+                continue
+            ref = node["reference"]
+            try:
+                if not (why := self.moot(repo, int(number), approval, all_read)):
+                    continue
+                if self.dry_run:
+                    say(f"dry run: would complete {ref}: {why}")
+                    continue
+                run("skift", "complete", ref, "--result", f"Moot: {why}. Completed by scripts/mill-land.")
+                say(f"completed {ref}: {why}")
+            except ERRORS as e:
+                ok = False
+                say(f"left {ref}: could not see whether it's moot: {e!r}", sys.stderr)
+        return ok
+
+    def moot(self, repo, number, approval, all_read):
+        """Why a task has nothing left to say, or None."""
+        pr = read(repo, number)
+        if pr["state"] != "OPEN":
+            return f"{pr['url']} is {pr['state'].lower()}"
+        if approval == "0":
+            return f"{pr['url']} can be read again"
+        verdict = verdict_of(pr)
+        if verdict and str(verdict["databaseId"]) != approval:
+            return f"you reviewed {pr['url']} again"
+        if not approval_of(pr):
+            return f"your approval of {pr['url']} was dismissed"
+        if all_read and (repo.lower(), number) not in self.looked:
+            return (f"{pr['url']} is yours to merge or close now, because its gate or its work was closed, or its "
+                    "repository was taken out of tiers.toml")
+        return None
+
+
+# --- one repository -------------------------------------------------------------------------------
+
+
+def act(repo, step, mode, gate, now, dry_run):
+    """Take the step. Each command names the head or the run it was decided on, so GitHub refuses it when
+    that has moved. Returns whether it merged."""
+    pr, head = step.pr, step.pr["headRefOid"]
+    if step.do == "merge" and not dry_run:
+        # The others were read since, and a comment or a push may have come in.
+        fresh = judge(repo, gate, read(repo, pr["number"]), mode, now)
+        if (fresh.do, fresh.args, fresh.pr["headRefOid"]) != ("merge", step.args, head):
+            raise tick.Stop(f"{pr['url']} changed as it was about to be merged, so the next run looks again")
+    commands = {
+        "merge": [["gh", "pr", "merge", str(pr["number"]), "-R", repo, *step.args, "--match-head-commit", head]],
+        "update": [["gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{pr['number']}/update-branch",
+                    "-f", f"expected_head_sha={head}"]],
+        "rerun": [["gh", "run", "rerun", str(job), "--failed", "-R", repo] for job in step.args],
+    }.get(step.do, [])
+    for command in commands:
+        if dry_run:
+            say(f"dry run: would run {' '.join(command)} ({pr['url']}: {step.why})")
+            continue
+        run(*command)
+        say(f"{step.do}: {pr['url']} at {head[:7]}: {step.why}")
+    return step.do == "merge" and not dry_run
+
+
+def closed_on_purpose(gate):
+    """Whether the gate's work was closed, and not by mill itself: see the rule at the top."""
+    nodes = tick.skift_list("nodes", "node", "list", "-p", gate["reference"].partition("#")[0], "--view", "summary")
+    work = next((n for n in nodes if n["id"] == gate.get("parent_id")), None)
+    if not work or work["status"] == "open":
+        return False
+    result = tick.skift("node", "show", work["reference"]).get("result") or {}
+    by_mill = any(a["name"] == "usage" and (a.get("metadata") or {}).get("run_id") for a in result.get("artifacts", []))
+    return work["status"] != "done" or not by_mill
+
+
+def tell_stray(repo, number, gate, why, tasks, now):
+    """For a gate that leads to no pull request to land. Tell Josh when the one it names, or else an open one from
+    the same branch, is approved all the same."""
+    if closed_on_purpose(gate):
+        return
+    found = [tasks.read(repo, number)]
+    if found[0]["state"] != "OPEN":
+        others = json.loads(run("gh", "pr", "list", "-R", repo, "--head", found[0]["headRefName"], "--state", "open",
+                                "--json", "number,isCrossRepository"))
+        found = [tasks.read(repo, p["number"]) for p in others if not p["isCrossRepository"]]
+    for pr in found:
+        if approval := approval_of(pr):
+            step = Step("stop", f"of its gate {gate['reference']}: {why}", "stray", why, pr=pr, approval=approval,
+                        ref=gate["reference"])
+            tasks.tell(repo, step, now - seconds(approval["submittedAt"]) >= LATE_SECONDS)
+
+
+def land(repo, mode, gates, tasks, now):
+    """Take a repository's lane one step further, and on to the next pull request after a merge. Returns
+    whether all of it worked."""
+    ok, waiting, strays = True, {}, []
+
+    def unread(number, gate, e):
+        nonlocal ok
+        ok = False
+        say(f"left {gate['reference']}: could not read it: {e!r}", sys.stderr)
+        try:
+            tasks.cannot_read(repo, number, gate, e, now)
+        except tick.Stop as e:
+            say(f"could not tell Josh about {repo}#{number}: {e}", sys.stderr)
+
+    for number, gate in gates:
+        try:
+            _, work, _ = finish.locate(gate)
+            if work.get("status") != "open":
+                raise Leave(f"{work['reference']} is already closed")
+            waiting[number] = gate
+        except Leave as e:
+            say(f"left {gate['reference']}: {e}")
+            strays.append((number, gate, str(e)))
+        except ERRORS as e:
+            unread(number, gate, e)
+    for number, gate, why in strays:
+        if number in waiting:
+            continue
+        try:
+            tell_stray(repo, number, gate, why, tasks, now)
+        except ERRORS as e:
+            unread(number, gate, e)
+    while waiting:
+        steps, merged = [], False
+        for number, gate in list(waiting.items()):
+            try:
+                step = judge(repo, gate, tasks.read(repo, number), mode, now)
+                ok = ok and step.kind != "unreadable"
+                steps.append(step)
+            except Leave as e:
+                say(f"left {gate['reference']}: {e}")
+                del waiting[number]
+            except ERRORS as e:
+                unread(number, gate, e)
+                del waiting[number]
+        # Current ones first: updating another costs a round of checks, and this one's merge would undo it.
+        lane = None
+        for step in sorted((s for s in steps if s.in_lane(now)),
+                           key=lambda s: (not s.current, s.approval["submittedAt"])):
+            try:
+                merged, lane = act(repo, step, mode, waiting[step.pr["number"]], now, tasks.dry_run), step
+                break
+            except (*ERRORS, Leave) as e:  # the next one gets its turn, or this could hold it up for good
+                ok = False
+                step.why += f". The next step, {step.do}, failed: {e}"
+                step.do, step.kind, step.about = "stop", "failed", step.do
+                say(f"left {step.ref}: {step.why}", sys.stderr)
+        if merged:
+            del waiting[lane.pr["number"]]
+            continue
+        for step in steps:
+            if step is not lane and step.do in ("merge", "update", "rerun"):
+                step.do, step.kind, step.why = "wait", "lane", f"{lane.pr['url']} goes first, and {lane.why}"
+            if step is not lane or step.do in ("wait", "again"):
+                say(f"{step.pr['url']} is approved. {step.do.capitalize()}: {step.why}")
+            try:
+                # A merge can have worked and only its answer got lost.
+                if step.kind != "failed" or read(repo, step.pr["number"])["state"] == "OPEN":
+                    tasks.tell(repo, step, now - seconds(step.approval["submittedAt"]) >= LATE_SECONDS)
+            except ERRORS as e:
+                ok = False
+                say(f"could not tell Josh about {step.pr['url']}: {e}", sys.stderr)
+        break
+    return ok
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="mill-land", description="Merge the mill pull requests Josh approved.")
+    p.add_argument("--dry-run", action="store_true", help="print what it would do, write nothing")
+    args = p.parse_args(argv)
+    # mill-start's LaunchAgent has a short PATH, and skift is installed by mise.
+    if not shutil.which("skift"):
+        os.environ["PATH"] += os.pathsep + str(Path.home() / ".local/share/mise/shims")
+    try:
+        modes = {name.lower(): r["merge"] for name, r in tick.load_tiers().items() if r["merge"]}
+        if not modes:
+            say("no repository has merge_on_approval in tiers.toml")
+            return 0
+        state = Path(os.environ.get("BRINED_ALMANAC_STATE") or Path.home() / ".local/share/brined-almanac")
+        state.mkdir(parents=True, exist_ok=True)
+        with open(state / "mill-land.lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                say("skip: another run is under way")
+                return 0
+            by_repo = {}
+            for gate in tick.skift_list("nodes", "node", "list", "--status", "open", "--label", tick.GATE_LABEL,
+                                        "--view", "full"):
+                named = finish.GATE_PULL_REQUEST.search(gate.get("body", ""))
+                if named and named.group(1).lower() in modes:
+                    by_repo.setdefault(named.group(1), []).append((int(named.group(2)), gate))
+            tasks, ok = Tasks(state / "mill-land.reads.json", args.dry_run), True
+            for repo, gates in by_repo.items():
+                try:
+                    ok = land(repo, modes[repo.lower()], gates, tasks, time.time()) and ok
+                except ERRORS as e:
+                    ok = False
+                    say(f"stopped part way through {repo}: {e!r}", sys.stderr)
+            ok = tasks.close_moot(all_read=ok) and ok
+            return 0 if ok else 1
+    except (tick.Stop, OSError) as e:
+        say(f"FAILED: {e}", sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

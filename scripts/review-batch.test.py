@@ -59,7 +59,9 @@ open(case + "/calls", "a").write("skift " + " ".join(sys.argv[1:3]) + "\\n")
 state = json.load(open(case + "/state.json"))
 if sys.argv[1:3] != ["node", "list"] or state["skift_down"]:
     sys.exit("skift: unavailable")
-print(json.dumps({"nodes": state["gates"]} if state["gates"] else {}))
+label = sys.argv[sys.argv.index("--label") + 1]
+nodes = [n for n in state["gates"] if label in n["labels"]]
+print(json.dumps({"nodes": nodes} if nodes else {}))
 """
 
 
@@ -231,6 +233,11 @@ class List(Case):
         self.assertEqual(self.listed(out), [])
         self.assertIn("widget#8: technicalpickles/widget#1 is merged, and its gate is still open", out)
         self.assertIn("widget#9: Merge 2", out)
+
+    def test_a_task_of_mill_land_s_is_listed_apart(self):
+        self.have(gates=[{"reference": "widget#7", "title": "Resolve the conflict in widget#3", "labels": ["mill-land"]}])
+        self.assertIn("mill also waits on you, not for a review:\n- widget#7: Resolve the conflict in widget#3",
+                      self.run_script())
 
     def test_skift_down_lists_the_labelled_ones_and_says_so(self):
         self.have(pr(1), skift_down=True)

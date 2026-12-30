@@ -89,6 +89,18 @@ func TestFairGameAndUntrustedInputParse(t *testing.T) {
 	}
 }
 
+func TestMergeOnApprovalTakesItsTwoValuesAndNoOther(t *testing.T) {
+	public := func(value string) string {
+		return repo("technicalpickles/a", `["active"]`) + "merge_on_approval = \"" + value + "\"\n"
+	}
+	for _, value := range []string{"within-rules", "past-admins-only"} {
+		if _, err := tiers.Parse(public(value), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantErr(t, public("always"), nil, "always")
+}
+
 func TestAnUnknownWorkerIsAnError(t *testing.T) {
 	wantErr(t, repo("technicalpickles/a", `["active"]`)+"fair_game = [\"Mill\"]\n", nil, "Mill")
 }

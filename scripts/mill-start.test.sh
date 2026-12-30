@@ -13,7 +13,7 @@ mkdir "$TMP/bin" "$TMP/vm"
 # Where the turn is kept. Each case has its own.
 unset BRINED_ALMANAC_STATE
 
-# The Mac's copy of mill-start, beside a stub mill-finish, so no case reaches the real skift or GitHub.
+# The Mac's copy of mill-start, beside a stub mill-finish and mill-land, so no case reaches the real skift or GitHub.
 host=$TMP/host/scripts
 mkdir -p "$host"
 cp "$here/mill-start" "$host/"
@@ -24,6 +24,15 @@ with open(os.environ["CASE"] + "/calls", "a") as f:
     f.write(" ".join(["mill-finish", *sys.argv[1:]]) + "\n")
 print("stub mill-finish ran", flush=True)
 sys.exit(1 if os.path.exists(os.environ["CASE"] + "/finish-fails") else 0)
+STUB
+# It keeps its calls apart from the rest, so the other cases can say what comes first.
+cat >"$host/mill-land" <<'STUB'
+#!/usr/bin/env python3
+import os, sys
+case = os.environ["CASE"]
+with open(case + "/landed", "a") as f:
+    f.write(f"mill-land {' '.join(sys.argv[1:])}, calls before it: {open(case + '/calls').read().splitlines()}\n")
+sys.exit(1 if os.path.exists(case + "/land-fails") else 0)
 STUB
 # And a stub mill-validate, which takes longer than any case.
 cat >"$host/mill-validate" <<'STUB'
@@ -285,6 +294,19 @@ run sb
 mv "$host/mill-finish.away" "$host/mill-finish"
 check "mill-finish missing: the tick still starts" "0 start --no-block mill-tick@sb.service" "$rc $(cat "$CASE/started")"
 
+# --- landing approved pull requests ------------------------------------------------------------------
+new
+run sb
+check "runs mill-land first" "mill-land , calls before it: []" "$(cat "$CASE/landed")"
+new
+touch "$CASE/land-fails"
+run sb
+check "mill-land fails: said, and the rest still runs" "0 yes mill-finish start --no-block mill-tick@sb.service" \
+  "$rc $(says "mill-land failed (1)" err) $(head -1 "$CASE/calls") $(cat "$CASE/started")"
+new
+run --dry-run sb
+check "a dry run doesn't run it" no "$([ -e "$CASE/landed" ] && echo yes || echo no)"
+
 # --- checking merged work ----------------------------------------------------------------------------
 # validating: waits for the stub to start, and prints how it was called.
 validating() {
@@ -466,7 +488,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mac=$TMP/mac
 git init -q "$mac"
 mkdir "$mac/scripts"
-cp "$host/mill-start" "$host/mill-finish" "$host/mill-validate" "$mac/scripts/"
+cp "$host/mill-start" "$host/mill-finish" "$host/mill-land" "$host/mill-validate" "$mac/scripts/"
 tree=$(git -C "$mac" mktree </dev/null)
 old=$(git -C "$mac" commit-tree -m old "$tree")
 main=$(git -C "$mac" commit-tree -m main -p "$old" "$tree")

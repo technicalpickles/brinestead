@@ -41,6 +41,8 @@ MERGE_GATE_STEP = "mill-step-merge-decision"
 GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
 # The status a locked default branch waits on. It goes green when Josh says yes, so it isn't CI.
 OWNER_STATUS = "owner-approved"
+# The tasks scripts/mill-land files when a pull request Josh approved can't land.
+STUCK_LABEL = "mill-land"
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
 PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 FIELDS = ("number,url,title,body,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,mergeable,"
@@ -226,7 +228,7 @@ def labelled():
 
 
 def gates():
-    """(the merge gates by pull request, the other gates mill has open)."""
+    """(the merge gates by pull request, what else waits on Josh: mill's other gates and mill-land's tasks)."""
     nodes = tick.skift_list("nodes", "node", "list", "--status", "open", "--label", tick.GATE_LABEL,
                             "--view", "full")
     merges, others = {}, []
@@ -236,6 +238,8 @@ def gates():
             merges[(found.group(1), int(found.group(2)))] = node
         else:
             others.append(f"{node['reference']}: {one_line(node.get('title'))}")
+    for node in tick.skift_list("nodes", "node", "list", "--status", "open", "--label", STUCK_LABEL):
+        others.append(f"{node['reference']}: {one_line(node.get('title'))}")
     return merges, others
 
 
