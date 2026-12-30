@@ -18,6 +18,7 @@ Why mill gets a VM and a GitHub App apart from farmhand's is [ADR 0004](../adrs/
 | `squid.service`, `/etc/squid/mill-allowed-hosts` | root | The proxy, and the hosts it lets the box reach. |
 | `mill-token@<repo>.service` | root | Keeps a GitHub App token for one repository in `/run/mill-token/<repo>/forge-token` while something needs it, and mill's Claude token beside it in `claude-oauth`. `mill` can read the files and not change them. |
 | `mill-tick@<repo>.service` | root | Runs one tick of `scripts/mill-tick` as `mill` on one repository, with that repository's token. Installed, never enabled: [the Mac starts each one](#starting-a-tick-from-the-mac). |
+| `mill-read-<number>.service` | a user of its own | [One read of GitHub for the Mac](#reading-github-for-the-mac). Made when it's needed and gone after. No file on the VM defines it: `scripts/mill_github.py` on the Mac does. |
 | `mill-store.service` | `mill` | [mill's store](#mills-store): the record of its runs, and the workflows they follow. Starts at boot. |
 | Postgres 16 | `postgres` | Holds the store's database, `mill`. No password and no port. |
 | `/var/lib/mill-budget/mac.jsonl` | root | An empty file. Its time is when Claude was last used on the Mac, which the tick's budget rule reads. `scripts/mill-start` on the Mac sets it before each tick. |
@@ -375,6 +376,21 @@ To see what it did: `orb -m mill-runner -u root journalctl -t mill-token -n 50`.
 
 **Rotate the App's key** as for [the other App](almanac-runner.md#rotating-the-app-key), in the `mill-runner` vault. **To cut mill off now**, from a phone: suspend the App's installation on GitHub, and revoke mill's Claude token at claude.ai. `orb stop mill-runner` stops everything.
 
+### Reading GitHub for the Mac
+
+`scripts/mill-finish` runs on the Mac and has to know who merged a pull request. My own GitHub login asks me to approve each read when launchd starts the script, so it reads with mill's token instead, through `scripts/mill_github.py`. The token never leaves the VM. Each read is one short systemd unit, `mill-read-<number>`, that names `mill-token@<repo>` in `BindsTo=` and `After=`. A read takes about 4 seconds, and the token goes right after it.
+
+**Who reads.** The unit gets a user that systemd makes for it and removes with it (`DynamicUser=yes`), in group `mill` only so it can open the token's file. As `mill`, a session that got out of the box could change what the read says, and the Mac would close a gate on it. Another user's process is out of its reach, and the answer goes straight to the Mac.
+
+**When it can't read,** the Mac says why and tries again at the next run:
+
+- The VM or OrbStack is down. It never starts either.
+- Another repository's tick or token is up. A tick of the same repository is no problem: the read shares its token, and leaves it alone.
+
+A read holds the token for a few seconds. A tick of another repository that starts by hand in that moment is refused, as [above](#the-tick).
+
+If a read fails, its line in the Mac's log has the error. When it got no token, `orb -m mill-runner -u root journalctl -t mill-token -n 20` says why.
+
 ### The Claude token
 
 mill's gateway needs a token from `claude setup-token`. It doesn't read a Claude login. The token lasts a year, so note the date when you make one.
@@ -440,7 +456,7 @@ scripts/install-mill-start sb
 
 It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`.
 
-Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-land`, which [lands what I approved](#landing-what-i-approved), and then `scripts/mill-finish`, which [closes the gate](../mill-tick.md#time-limits) of each pull request I've merged and files the node that validates it. Its lines go to the same log. If it fails, or takes more than 5 minutes (2 for `mill-land`), `mill-start` says so and carries on.
+Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-land`, which [lands what I approved](#landing-what-i-approved), and then `scripts/mill-finish`, which [closes the gate](../mill-tick.md#time-limits) of each pull request I've merged and files the node that validates it. Its lines go to the same log. If it fails, or takes more than 5 minutes (2 for `mill-land`), `mill-start` says so and carries on. `mill-finish` [reads GitHub through the VM](#reading-github-for-the-mac), so while the VM is down or works on another repository, it leaves the gates for the next run.
 
 Last, and also whether or not a tick starts, it starts [`scripts/mill-validate`](../mill-tick.md#time-limits) and doesn't wait for it. That checks at most one merged piece of work, only when the budget rule says run, and ends within 20 minutes, so its own transcript doesn't hold up the next tick. Its log is `~/.local/share/brined-almanac/mill-validate.log`. It needs the Mac's `claude` to be signed in. When that has run out, checks end without a verdict until I run `claude auth login`.
 

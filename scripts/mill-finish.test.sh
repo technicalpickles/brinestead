@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# scripts/mill-finish against a stub skift and a stub gh, which answer from one case's JSON and record
-# every write.
+# scripts/mill-finish against a stub skift and a stub GitHub, which answer from one case's JSON. skift records
+# every write. GitHub is read through a fake VM (scripts/mill_github_fake.py).
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TMP=$(mktemp -d)
@@ -81,23 +81,35 @@ else:
     sys.exit(f"skift stub: unexpected {args}")
 print(json.dumps(out))
 STUB
-cat >"$TMP/bin/gh" <<'STUB'
+# GitHub's API, as the fake VM's curl reads it: the status, then the body.
+cat >"$TMP/bin/github-api" <<'STUB'
 #!/usr/bin/env python3
-import json, os, sys
+import json, os, re, sys
 from pathlib import Path
-args = sys.argv[1:]
-world = json.loads((Path(os.environ["CASE"]) / "world.json").read_text())
-if args[:2] == ["repo", "view"]:
-    print("main")
+case, path = Path(os.environ["CASE"]), sys.argv[1]
+world = json.loads((case / "world.json").read_text())
+with open(case / "vm-log", "a") as f:
+    f.write(f"get {path}\n")
+def answer(status, body):
+    print(status)
+    print(json.dumps(body))
     sys.exit()
-if args[:2] != ["pr", "list"]:
-    sys.exit(f"gh stub: not a read mill-finish makes: {args}")
-repo, head = args[args.index("-R") + 1], args[args.index("--head") + 1]
-if repo in world.get("gh_down", []):
-    sys.exit("gh stub: HTTP 502")
-print(json.dumps([p for p in world["prs"] if p["repo"] == repo and p["headRefName"] == head]))
+one = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls/([0-9]+)", path)
+many = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls\?state=all&per_page=100&head=technicalpickles:(\S+)", path)
+repo = (one or many).group(1)
+if repo in world.get("github_down", []) or path in world.get("github_down", []):
+    answer(502, {"message": "Bad Gateway"})
+prs = [p for p in world["prs"] if p["base"]["repo"]["full_name"] == repo]
+if many:  # who merged one is only in the answer about that one
+    answer(200, [{k: v for k, v in p.items() if k not in ("merged", "merged_by")} for p in prs
+                 if p["head"]["ref"] == many.group(2) or world.get("filter_broken")])
+found = [p for p in prs if p["number"] == int(one.group(2))]
+answer(200, found[0]) if found else answer(404, {"message": "Not Found"})
 STUB
-chmod +x "$TMP/bin/skift" "$TMP/bin/gh"
+# No case may use Josh's login.
+printf '#!/bin/sh\necho "$*" >>"$CASE/gh-calls"; exit 1\n' >"$TMP/bin/gh"
+chmod +x "$TMP/bin/skift" "$TMP/bin/github-api" "$TMP/bin/gh"
+python3 "$here/mill_github_fake.py" "$TMP/bin"
 export PATH="$TMP/bin:$PATH"
 
 fails=0
@@ -121,9 +133,12 @@ gate = {"reference": "app#2", "parent_id": "W1", "status": "open",
         "labels": ["mill-gate", "mill-run-01M9", "mill-step-merge-decision"],
         "body": f"Pull request: {url}\nNode: app#1 (do a thing)\n"}
 head, merge = "a1" * 20, "c3" * 20
-pr = {"repo": "technicalpickles/app", "number": 5, "url": url, "title": "fix: a thing", "state": "MERGED",
-      "headRefName": "mill/app-1", "headRefOid": head, "isCrossRepository": False, "baseRefName": "main",
-      "mergedBy": {"login": "technicalpickles"}, "mergedAt": "2026-01-02T00:00:00Z", "mergeCommit": {"oid": merge}}
+def pull(repo="technicalpickles/app", number=5, branch="mill/app-1", **changes):
+    return {"number": number, "html_url": f"https://github.com/{repo}/pull/{number}", "state": "closed", "merged": True,
+            "head": {"ref": branch, "sha": head, "repo": {"full_name": repo}},
+            "base": {"ref": "main", "repo": {"full_name": repo, "default_branch": "main"}},
+            "merged_by": {"login": "technicalpickles"}, "merge_commit_sha": merge, **changes}
+pr = pull()
 work = {"id": "W1", "reference": "app#1", "status": "open", "title": "do a thing", "labels": ["mill-ready"]}
 def check(n=1, status="open", commit=merge):
     return {"id": f"V{n}", "reference": f"app#{100 + n}", "status": status, "labels": ["validate"],
@@ -215,20 +230,23 @@ left() {
   run
   check "left: $1" "0 0 yes" "$rc $(writes) $(says "$2" out)"
 }
-left "an open pull request" "pull/5 is open" 'pr["state"] = "OPEN"; pr["mergedBy"] = None'
-left "a closed one" "pull/5 is closed" 'pr["state"] = "CLOSED"; pr["mergedBy"] = None'
-left "merged by someone else" "was merged by app/some-bot" 'pr["mergedBy"] = {"login": "app/some-bot"}'
-left "merged by nobody GitHub names" "was merged by someone" 'pr["mergedBy"] = None'
+left "an open pull request" "pull/5 is open" 'pr.update(state="open", merged=False, merged_by=None)'
+left "a closed one" "pull/5 is closed" 'pr.update(merged=False, merged_by=None)'
+left "merged by someone else" "was merged by some-bot[bot]" 'pr["merged_by"] = {"login": "some-bot[bot]"}'
+left "merged by nobody GitHub names" "was merged by someone" 'pr["merged_by"] = None'
 left "another repository than the project's" "skift project app delivers to technicalpickles/other" \
   'world["projects"]["app"] = "git@github.com:technicalpickles/other.git"'
 left "a project with no repository" "does not deliver" 'world["projects"]["app"] = ""'
 left "a project of another owner's" "does not deliver" \
   'world["projects"]["app"] = "https://github.com/someone/app.git"'
-left "a branch that is not the run's" "no pull request from mill/app-1" 'pr["headRefName"] = "mill/app-10"'
-left "a fork's branch of the same name" "no pull request from mill/app-1" 'pr["isCrossRepository"] = True'
+left "a branch that is not the run's" "no pull request from mill/app-1" 'pr["head"]["ref"] = "mill/app-10"'
+left "another branch, should GitHub's filter let it through" "no pull request from mill/app-1" \
+  'pr["head"]["ref"] = "mill/app-10"; world["filter_broken"] = True'
+left "a fork's branch of the same name" "no pull request from mill/app-1" 'pr["head"]["repo"] = {"full_name": "someone/app"}'
+left "a deleted fork's" "no pull request from mill/app-1" 'pr["head"]["repo"] = None'
 left "a newer pull request from the branch" "the newest pull request from mill/app-1 is #6" \
-  'world["prs"].append(dict(pr, number=6, state="OPEN"))'
-left "merged into another branch" "pull/5 goes to side, not main" 'pr["baseRefName"] = "side"'
+  'world["prs"].insert(0, pull(number=6, state="open", merged=False))'
+left "merged into another branch" "pull/5 goes to side, not main" 'pr["base"]["ref"] = "side"'
 left "a gate under no work node" "under no work node" 'del gate["parent_id"]'
 left "a gate that names no pull request" "does not name one" 'gate["body"] = "see the run"'
 left "a parked run's gate" "not a merge gate" 'gate["labels"][2] = "mill-step-test-park"'
@@ -276,12 +294,90 @@ check "skift down: an error, nothing written" "1 0 yes" "$rc $(writes) $(says "c
 two='world["projects"]["web"] = "https://github.com/technicalpickles/web.git"
 world["nodes"].append(dict(work, id="W2", reference="web#1"))
 world["gates"].append(dict(gate, reference="web#2", parent_id="W2", body="Pull request: https://github.com/technicalpickles/web/pull/9\n"))
-world["prs"].append(dict(pr, repo="technicalpickles/web", number=9, headRefName="mill/web-1"))'
+world["prs"].append(pull("technicalpickles/web", 9, "mill/web-1", merge_commit_sha="b2" * 20))'
 new "$two
-world['gh_down'] = ['technicalpickles/app']"
+world['github_down'] = ['technicalpickles/app']"
 run
 check "GitHub fails for one: the other still completes, and it is an error" '1 web#2 yes' \
   "$rc $(jq -r 'select(.[0] == "complete") | .[1]' "$CASE/writes") $(says "left app#2: could not finish it" err)"
+
+# --- reading GitHub through the VM ---
+
+vm_log() { grep "^$1" "$CASE/vm-log" 2>/dev/null | tr '\n' ' ' | sed 's/ $//' || true; }
+
+new
+run
+check "one token for the repository, and it's gone at the end" "mint app gone app no" \
+  "$(vm_log mint) $(vm_log gone) $([ -s "$CASE/up" ] && echo up || echo no)"
+check "  read by a user of its own, not mill or root" "as DynamicUser=yes User=unset SupplementaryGroups=mill" "$(vm_log as)"
+check "  and Josh's login is never used" "no" "$([ -e "$CASE/gh-calls" ] && echo yes || echo no)"
+check "  nor the token shown" "no no" "$(says FAKE-TOKEN out) $(says FAKE-TOKEN err)"
+
+new "$two"
+run
+check "two repositories: a token each, one after the other" "0 2 2 app#2 web#2" "$rc $(grep -c ^mint "$CASE/vm-log") \
+$(grep -c ^gone "$CASE/vm-log") $(jq -r 'select(.[0] == "complete") | .[1]' "$CASE/writes" | sort | tr '\n' ' ' | sed 's/ $//')"
+check "  the first is gone before the second is minted" "mint gone mint gone" \
+  "$(grep -oE '^(mint|gone)' "$CASE/vm-log" | tr '\n' ' ' | sed 's/ $//')"
+
+new 'world["nodes"].append(dict(work, id="W3", reference="app#3"))
+world["gates"].append(dict(gate, reference="app#4", parent_id="W3", body="Pull request: https://github.com/technicalpickles/app/pull/7\n"))
+world["prs"].append(pull(number=7, branch="mill/app-3", merge_commit_sha="e5" * 20))'
+run
+check "two gates of one repository share a token" "0 mint app app#2 app#4" \
+  "$rc $(vm_log mint) $(jq -r 'select(.[0] == "complete") | .[1]' "$CASE/writes" | tr '\n' ' ' | sed 's/ $//')"
+
+new 'world["nodes"].append(dict(work, id="W3", reference="app#3"))
+world["gates"].insert(0, dict(gate, reference="app#4", parent_id="W3", body="Pull request: https://github.com/technicalpickles/app/pull/7\n"))
+world["prs"].append(pull(number=7, branch="mill/app-3"))
+world["github_down"] = ["repos/technicalpickles/app/pulls/7"]'
+run
+check "one pull request that can't be read: the other gate still closes" "1 yes app#2" \
+  "$rc $(says "left app#4: could not finish it: GitHub answered repos/technicalpickles/app/pulls/7 with HTTP 502" err) \
+$(jq -r 'select(.[0] == "complete") | .[1]' "$CASE/writes")"
+
+# waits <name> <what the line says> <shell that sets the VM up>: exit 0, nothing written and no token minted.
+waits() {
+  new "$two"
+  eval "$3"
+  run
+  check "for the next run: $1" "0 0 yes yes " "$rc $(writes) $(says "left app#2: $2" out) $(says "left web#2: $2" out) $(vm_log mint)"
+}
+waits "the VM is stopped" "GitHub can't be read now: the VM mill-runner is stopped" 'echo stopped >"$CASE/vm"'
+waits "OrbStack isn't running" "GitHub can't be read now: OrbStack isn't running" 'echo "no orbstack" >"$CASE/vm"'
+waits "another repository's tick is up" "GitHub can't be read now: mill-tick@sb.service, mill-token@sb.service is up" \
+  'printf "mill-tick@sb.service\nmill-token@sb.service\n" >"$CASE/up"'
+waits "another's token comes up just before ours" "GitHub can't be read now: mill-token@sb.service is up" \
+  'echo mill-token@sb.service >"$CASE/up-later"'
+
+new "$two"
+printf 'mill-tick@app.service\nmill-token@app.service\n' >"$CASE/up"
+run
+check "a tick of the same repository: its token is shared and stays, and the other's gate waits" "0 app#2 yes  mill-tick@app.service mill-token@app.service" \
+  "$rc $(jq -r 'select(.[0] == "complete") | .[1]' "$CASE/writes") $(says "left web#2: GitHub can't be read now" out) $(vm_log mint)$(vm_log gone)$(vm_log stop) $(tr '\n' ' ' <"$CASE/up" | sed 's/ $//')"
+
+for change in 'world["gates"] = []' 'gate["human_touched"] = True' 'work["labels"] = ["almanac"]' 'work["status"] = "done"'; do
+  new "$change"
+  run
+  check "no token when nothing needs GitHub: $change" "0 no" "$rc $([ -e "$CASE/vm-log" ] && echo yes || echo no)"
+done
+
+new
+touch "$CASE/mint-fails"
+run
+check "no token to be had: an error that says where to look, though systemd-run says 0" "1 0 yes" \
+  "$rc $(writes) $(says "journalctl -t mill-token" err)"
+new
+touch "$CASE/slow"
+run
+check "a read that takes too long is stopped" "1 0 yes stop mill-read-" "$rc $(writes) $(says "it took more than 90 seconds" err) $(vm_log stop)"
+
+new
+sed 's/^LAST_READ_SECONDS = 120$/LAST_READ_SECONDS = -1/' "$here/mill-finish" >"$TMP/late"
+mkdir -p "$TMP/scripts" && cp "$here/mill_github.py" "$here/mill-start" "$here/mill-tick" "$TMP/scripts/" && mv "$TMP/late" "$TMP/scripts/mill-finish"
+rc=0
+python3 "$TMP/scripts/mill-finish" >"$CASE/out" 2>"$CASE/err" || rc=$?
+check "no time left: for the next run" "0 0 yes " "$rc $(writes) $(says "left app#2: no time left in this run" out) $(vm_log mint)"
 
 new
 run --nope

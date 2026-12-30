@@ -12,8 +12,8 @@ Before anything else it runs scripts/mill-land, which takes the pull requests Jo
 merged, where tiers.toml says so. When it fails or takes more than 2 minutes, mill-start says so and carries on.
 
 Then it runs scripts/mill-finish, which closes the merge gates of the pull requests Josh has merged and
-files the node that validates each one. That needs no VM and happens whether or not a tick starts. When it
-fails, mill-start says so and carries on.
+files the node that validates each one. It asks GitHub with mill's login in the VM, so with the VM down it leaves
+them for the next run. It runs whether or not a tick starts. When it fails, mill-start says so and carries on.
 
 Last it starts scripts/mill-validate, which checks one merged piece of work on this Mac, and doesn't wait for it.
 That comes after the tick, because its session counts as activity to the budget rule. Its log is
@@ -117,15 +117,17 @@ def newest_transcript(directory):
     return int(newest)
 
 
-def orb(*args, timeout, stdin=""):
-    """orb's (status, output, error). From /, because the VM can't see the Mac's directories."""
+def orb(*args, timeout, stdin="", binary=False):
+    """orb's (status, output, error). From /, because the VM can't see the Mac's directories. The output is text,
+    or bytes when binary."""
     try:
-        p = subprocess.run(["orb", *args], input=stdin, capture_output=True, text=True, timeout=timeout, cwd="/")
+        p = subprocess.run(["orb", *args], input=stdin.encode(), capture_output=True, timeout=timeout, cwd="/")
     except subprocess.TimeoutExpired:
         raise Stop(f"orb {args[0]} gave no answer in {timeout} seconds") from None
     except OSError as e:
         raise Stop(f"could not run orb: {e}") from None
-    return p.returncode, p.stdout, p.stderr.strip()[-300:]
+    out = p.stdout if binary else p.stdout.decode(errors="replace")
+    return p.returncode, out, p.stderr.decode(errors="replace").strip()[-300:]
 
 
 def check_running():
@@ -140,8 +142,8 @@ def check_running():
         raise Stop(f"the VM {VM} is {state}")
 
 
-def in_vm(script, *args):
-    return orb("-m", VM, "-u", "root", "bash", "-s", "--", *args, timeout=60, stdin=script)
+def in_vm(script, *args, timeout=60, binary=False):
+    return orb("-m", VM, "-u", "root", "bash", "-s", "--", *args, timeout=timeout, stdin=script, binary=binary)
 
 
 def say(text, to=sys.stdout):

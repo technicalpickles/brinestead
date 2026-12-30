@@ -27,28 +27,36 @@ GitHub. Anything else is left, with a line saying why. A security finding's gate
 parked run's gate and a mill-blocked gate are not merge gates, so they are never completed. --dry-run
 prints what it would do and writes nothing.
 
+GitHub is read with mill's App login, in the mill-runner VM, by scripts/mill_github.py. A repository's gates share
+one token, and no gate to look up means no token. While the VM is down, or another repository's tick or token is up,
+the gates are left for the next run.
+
 Exit status: 0 done, gates left open included; 1 skift, GitHub or a write failed for some or all of them;
 2 usage error.
 
-Needs gh, skift and Python 3.11.
+Needs orb, skift and Python 3.11.
 """
 
 import argparse
-import importlib.machinery
-import importlib.util
-import json
 import os
+import random
 import re
 import shutil
 import sys
 import textwrap
+import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True
+import mill_github as github
+
 MERGE_GATE_STEP = "mill-step-merge-decision"
 GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
-FIELDS = "number,url,title,state,mergedBy,mergedAt,mergeCommit,headRefOid,isCrossRepository,baseRefName"
+# scripts/mill-start stops this after 300 seconds. A read of one repository takes about 5, and up to 135 when
+# minting its token is slow, so none starts later than this.
+LAST_READ_SECONDS = 120
 VALIDATE_LABEL = "validate"
 # The check of a merged commit. A later run knows its node by the commit in the body.
 VALIDATION_TITLE = "Validate: {title} ({work})"
@@ -74,16 +82,9 @@ Don't complete this node by hand when something is broken. mill would mark {work
 """
 
 
-def load_mill_tick():
-    """For its owner, gate label and skift reads, so the two can't disagree."""
-    sys.dont_write_bytecode = True
-    loader = importlib.machinery.SourceFileLoader("mill_tick", str(ROOT / "scripts" / "mill-tick"))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-    loader.exec_module(module)
-    return module
-
-
-tick = load_mill_tick()
+tick = github.load("mill-tick")  # for its owner, gate label and skift reads
+# What going on with one gate can raise.
+ERRORS = (tick.Stop, github.Stop, AttributeError, KeyError, TypeError, ValueError)
 
 
 class Leave(Exception):
@@ -101,9 +102,30 @@ def run(name, *command):
     return out
 
 
-def locate(gate):
-    """(repository, work node, pull request) for a merge gate: the run's newest pull request, which is
-    also the one the gate names."""
+@dataclass(frozen=True)
+class Run:
+    """What skift says about the run behind a merge gate."""
+    repo: str
+    work: dict
+    number: int  # the pull request the gate names
+
+    @property
+    def branch(self):
+        return "mill/" + self.work["reference"].replace("#", "-")
+
+    @property
+    def newest(self):
+        """The API path of the pull requests from its branch, newest first."""
+        return f"repos/{self.repo}/pulls?state=all&per_page=100&head={tick.OWNER}:{self.branch}"
+
+    @property
+    def named(self):
+        """The API path of the one the gate names. Only this says who merged it."""
+        return f"repos/{self.repo}/pulls/{self.number}"
+
+
+def run_of(gate):
+    """The Run behind a merge gate, or raise Leave."""
     labels = gate.get("labels", [])
     if MERGE_GATE_STEP not in labels:
         raise Leave("it is not a merge gate")
@@ -125,29 +147,39 @@ def locate(gate):
     work = next((n for n in nodes if parent and n.get("id") == parent), None)
     if not work or not tick.REF.fullmatch(work.get("reference", "")):
         raise Leave("it sits under no work node, so no branch is its run's")
-    branch = "mill/" + work["reference"].replace("#", "-")
+    return Run(repo, work, number)
 
-    found = json.loads(run("gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
-                           "--limit", "100", "--json", FIELDS))
-    own = [p for p in found if not p["isCrossRepository"]]
+
+def pull_request(of, ask):
+    """The run's newest pull request, which has to be the one its gate names. `ask` answers a path of GitHub's
+    API with its JSON."""
+    # A fork's branch can have the same name. A deleted fork is null.
+    own = [p["number"] for p in ask(of.newest) if p["head"]["ref"] == of.branch
+           and ((p["head"]["repo"] or {}).get("full_name") or "").lower() == of.repo.lower()]
     if not own:
-        raise Leave(f"{repo} has no pull request from {branch}")
-    newest = max(own, key=lambda p: p["number"])
-    if newest["number"] != number:
-        raise Leave(f"it names #{number}, and the newest pull request from {branch} is #{newest['number']}")
-    default = run("gh", "repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name").strip()
-    if newest["baseRefName"] != default:
-        raise Leave(f"{newest['url']} goes to {newest['baseRefName']}, not {default}")
-    return repo, work, newest
+        raise Leave(f"{of.repo} has no pull request from {of.branch}")
+    if max(own) != of.number:
+        raise Leave(f"it names #{of.number}, and the newest pull request from {of.branch} is #{max(own)}")
+    pr = ask(of.named)
+    base, default = pr["base"]["ref"], pr["base"]["repo"]["default_branch"]
+    if base != default:
+        raise Leave(f"{pr['html_url']} goes to {base}, not {default}")
+    return pr
+
+
+def locate(gate, ask):
+    """(repository, work node, pull request) for a merge gate."""
+    of = run_of(gate)
+    return of.repo, of.work, pull_request(of, ask)
 
 
 def unmerged(pr):
     """Why Josh hasn't merged this pull request, or None."""
-    if pr["state"] != "MERGED":
-        return f"{pr['url']} is {pr['state'].lower()}"
-    by = (pr["mergedBy"] or {}).get("login")
+    if pr["merged"] is not True:
+        return f"{pr['html_url']} is {pr['state']}"
+    by = (pr["merged_by"] or {}).get("login")
     if by != tick.OWNER:
-        return f"{pr['url']} was merged by {by or 'someone GitHub does not name'}, not {tick.OWNER}"
+        return f"{pr['html_url']} was merged by {by or 'someone GitHub does not name'}, not {tick.OWNER}"
     return None
 
 
@@ -190,29 +222,36 @@ def linked(ref, work, commit):
     return node["status"] if found else None
 
 
-def finish(gate, dry_run):
-    """Take one gate as far as closed, or raise Leave."""
-    repo, work, pr = locate(gate)
-    if why := unmerged(pr):
-        raise Leave(why)
-    gate_ref, work_ref = gate["reference"], work["reference"]
+def closable(gate):
+    """The Run behind a gate that closes once its pull request is merged, or raise Leave. No token is minted for
+    any other."""
+    of = run_of(gate)
+    work, work_ref = of.work, of.work["reference"]
     # As scripts/mill-tick tells a finding. Its alerts have their own gate text, and a person answers it.
     if "almanac" in work.get("labels", []) or work.get("title", "").startswith("security-alerts:"):
         raise Leave(f"{work_ref} is a security finding, whose gate is yours to complete")
     if work.get("status") != "open":
         raise Leave(f"{work_ref} is already closed, so there is nothing to keep open")
-    untouched(gate_ref)
+    untouched(gate["reference"])
+    return of
 
-    slug, commit = work_ref.partition("#")[0], pr["mergeCommit"]["oid"]
+
+def finish(gate, of, ask, dry_run):
+    """Take one gate as far as closed, or raise Leave."""
+    pr = pull_request(of, ask)
+    if why := unmerged(pr):
+        raise Leave(why)
+    gate_ref, repo, work, work_ref = gate["reference"], of.repo, of.work, of.work["reference"]
+    slug, commit, url = work_ref.partition("#")[0], pr["merge_commit_sha"], pr["html_url"]
     check = validation(slug, commit)
     if dry_run:
         how = f"with {check['reference']} as its validate node" if check else "would file a validate node first"
-        say(f"dry run: would complete {gate_ref}: {pr['url']} is merged. {how[0].upper()}{how[1:]}, "
+        say(f"dry run: would complete {gate_ref}: {url} is merged. {how[0].upper()}{how[1:]}, "
             f"blocking {work_ref}")
         return
     if not check:
         title = VALIDATION_TITLE.format(title=textwrap.shorten(work["title"], 150), work=work_ref)
-        body = VALIDATION_BODY.format(work=work_ref, repo=repo, base=pr["baseRefName"], commit=commit)
+        body = VALIDATION_BODY.format(work=work_ref, repo=repo, base=pr["base"]["ref"], commit=commit)
         # The request id makes two runs at once file one node: skift answers the second with the first's.
         run("skift", "create", title, "-p", slug, "--label", VALIDATE_LABEL, "--body", body,
             "--request-id", f"mill-finish-validate-{commit}")
@@ -228,15 +267,16 @@ def finish(gate, dry_run):
     waits = f"{work_ref} stays open until {ref} has checked it" if status == "open" else \
         f"{ref} has already checked it, so {work_ref} no longer waits on that"
     run("skift", "complete", gate_ref, "--result",
-        f"Merged: {tick.OWNER} merged {pr['url']} as {commit}. That alone doesn't make it done. {waits}. "
+        f"Merged: {tick.OWNER} merged {url} as {commit}. That alone doesn't make it done. {waits}. "
         "Completed by scripts/mill-finish.")
-    say(f"completed {gate_ref}: {pr['url']} is merged. {waits[0].upper()}{waits[1:]}")
+    say(f"completed {gate_ref}: {url} is merged. {waits[0].upper()}{waits[1:]}")
 
 
 def main(argv):
     p = argparse.ArgumentParser(prog="mill-finish", description="Close the gates of merged mill pull requests.")
     p.add_argument("--dry-run", action="store_true", help="print what it would complete, write nothing")
     args = p.parse_args(argv)
+    began = time.monotonic()
     # mill-start's LaunchAgent has a short PATH, and skift is installed by mise.
     if not shutil.which("skift"):
         os.environ["PATH"] += os.pathsep + str(Path.home() / ".local/share/mise/shims")
@@ -246,16 +286,39 @@ def main(argv):
     except tick.Stop as e:
         say(f"could not read mill's gates: {e}", sys.stderr)
         return 1
-    failed = False
-    for gate in gates:
+    failed, by_repo = False, {}
+
+    def left(gate, e):
+        nonlocal failed
         ref = gate.get("reference", "?")
-        try:
-            finish(gate, args.dry_run)
-        except Leave as e:
+        if isinstance(e, (Leave, github.Later)):
             say(f"left {ref}: {e}")
-        except (tick.Stop, AttributeError, KeyError, TypeError, ValueError) as e:
+        else:
             failed = True
             say(f"left {ref}: could not finish it: {e}", sys.stderr)
+
+    for gate in gates:
+        try:
+            of = closable(gate)
+            by_repo.setdefault(of.repo.lower(), []).append((gate, of))
+        except (Leave, *ERRORS) as e:
+            left(gate, e)
+    # In no fixed order, so that a slow one doesn't use up the others' time at every run.
+    for repo in random.sample(list(by_repo), len(by_repo)):
+        found = by_repo[repo]
+        try:
+            if time.monotonic() - began > LAST_READ_SECONDS:
+                raise github.Later("no time left in this run to read GitHub")
+            ask = github.ask(repo, [path for _, of in found for path in (of.newest, of.named)])
+        except (github.Later, *ERRORS) as e:
+            for gate, _ in found:
+                left(gate, e)
+            continue
+        for gate, of in found:
+            try:
+                finish(gate, of, ask, args.dry_run)
+            except (Leave, *ERRORS) as e:
+                left(gate, e)
     return 1 if failed else 0
 
 
