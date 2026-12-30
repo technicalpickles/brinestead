@@ -12,6 +12,7 @@ python3 review/layout2.py   # layout: 05e to 05f
 python3 review/motion2.py   # motion: 06-motion-round-1.html to 06-motion.html
 python3 farm/build.py       # story and cast: 09-farm.html and 10-cast.html
 python3 review/build.py     # review/1.html to 8.html, each with a note on what to review
+python3 review/ends.py      # welcome and ending versions: 11-welcome-ending.html
 ```
 
 `review/words.py` has the newest words for layout and motion. They go into `farm/story.json` when the painted farm gets updated.

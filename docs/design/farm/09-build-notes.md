@@ -157,3 +157,10 @@ Josh: "it is looking good. it is mostly animation bugs spotted", then "make sure
 - Walk: "more like the shuffle, this looks weird". The shuffle is now the only walk: phone, desk, bubble, and leaving the house.
 - Thinking dots: white with a black edge, on the wall beside my head, so they clear the roof and my hair.
 - "Doesn't cross the bridge" and "not attached" were read right. Josh confirmed both.
+
+## Getting it onto the site (2026-12-29, proposed, not agreed)
+- The live page already tells this story: "One failure, twice around" is the same six steps. So the farm replaces that section.
+- The farm becomes the front page. Today's page moves to `how/` and keeps the ideas, the status table, the gap and the links.
+- One source for the story: `story.json`. The laps in `site/loop.toml` go away, and `how/` gets a plain text version made from `story.json`.
+- Stop carrying changes back to pages 1 to 6. They're history now. The painted farm is the only place that changes.
+- `review/ends.py` writes `11-welcome-ending.html`: three welcomes, three endings, and the words for each place.
