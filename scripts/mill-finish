@@ -62,14 +62,15 @@ starts nothing in a repository where a node is claimed.
 
 ## What it records
 - Everything works: it completes this node with the proof
-- Something is broken or missing: it says so in a comment on {work}, and files a task for Josh that blocks this node
+- Something is broken or missing: it says so in a comment on {work}, has mill start {work} over, and completes this \
+node. From the second time on it files a task for Josh that blocks this node instead
 - A step is left that only Josh can do: it files that step as a task that blocks this node, and checks again after
 
 ## Acceptance criteria
 - [ ] Every request in {work}'s title, body and comments has a verdict, with what was run and what was seen. It's \
 checked against `{base}` and the real setup, not only with the project's own tests
 
-Don't complete this node when something is broken. mill would mark {work} done.
+Don't complete this node by hand when something is broken. mill would mark {work} done.
 """
 
 

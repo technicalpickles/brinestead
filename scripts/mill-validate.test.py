@@ -297,7 +297,7 @@ class Case(unittest.TestCase):
         self.get()
         for n in self.world["nodes"]:
             for c in n.get("comments", []):
-                if c["body"].startswith("mill-validate: try"):
+                if c["body"].startswith("mill-validate: "):
                     self.world["n"] += 1
                     c["id"] = ulid(time.time() - hours * 3600, self.world["n"])
         self.put()
@@ -319,30 +319,106 @@ class Case(unittest.TestCase):
         self.assertIn("nothing to check", self.out)
         self.assertEqual(len(self.sessions()), 1)
 
-    def test_broken(self):
+    def order(self):
+        return [" ".join(x[:2]) for x in map(json.loads, (self.case / "log").read_text().splitlines())
+                if isinstance(x[1], str) and x[1] in ("comment", "patch", "restart", "explain")]
+
+    def test_broken_starts_over_by_itself(self):
         self.answer(BROKEN)
         self.run_it()
-        self.assertEqual(self.node("app#2")["status"], "open")
         comment = self.node("app#1")["comments"][-1]["body"]
         for part in ("Validation failed", "It crashes.", "Run app do.", "It prints a thing."):
             self.assertIn(part, comment)
-        task, = self.tasks()
-        self.assertEqual(task["assignee_kind"], "user")
-        self.assertIn("scripts/mill-validate --restart app#1", task["body"])
-        self.assertNotIn("failed check number", task["body"])
-        self.run_it()  # blocked now, so there's nothing to check
-        self.assertEqual((len(self.sessions()), len(self.tasks())), (1, 1))
-        self.assertEqual(self.calls("orb"), [], "a check never restarts mill")
+        self.assertEqual(self.order(), ["skift comment", "skift patch", "skift comment", "orb explain", "orb restart",
+                                        "orb explain", "skift patch"], "completes only what mill has confirmed")
+        self.assertIn(["restart", "app#1", "app", True], self.calls("orb"))
+        self.assertEqual((self.node("app#1")["status"], self.node("app#2")["status"]), ("open", "done"))
+        self.assertTrue(self.node("app#2")["result"].startswith("Broken:"))
+        self.assertEqual(self.tasks(), [])
+        self.run_it()
+        self.assertEqual((len(self.sessions()), self.verbs().count("restart")), (1, 1))
 
-    def test_second_failure_does_not_lead_with_a_restart(self):
+    def test_a_restart_that_is_not_proven(self):
+        for what, vm in {"is stopped": {"state": "stopped"}, "OrbStack isn't running": {"orbstack": False},
+                         "nothing was completed": {"restart_works": False}}.items():
+            with self.subTest(what):
+                self.setUp()
+                self.answer(BROKEN)
+                self.set_vm(**vm)
+                for number in (1, 2, 3):
+                    self.run_it(rc=1)
+                    self.assertIn(what, self.out)
+                    self.assertEqual((self.node("app#2")["status"], self.tasks()), ("open", []))
+                    if number < 3:
+                        self.run_it()
+                        self.assertIn("the next try is 3 hours after", self.out)
+                    self.later(hours=3.1)
+                self.run_it()
+                self.run_it()
+                task, = self.tasks()
+                self.assertEqual(task["assignee_kind"], "user")
+                self.assertIn("scripts/mill-validate --restart app#1", task["body"])
+                self.assertEqual((len(self.sessions()), self.failures()), (1, 1), "neither checks nor comments again")
+                self.set_vm()
+                self.run_it("--restart", "app#1")
+                self.assertEqual((self.tasks()[0]["status"], self.node("app#2")["status"]), ("done", "done"))
+
+    def test_a_restart_that_works_later(self):
+        self.answer(BROKEN)
+        self.set_vm(state="stopped")
+        self.run_it(rc=1)
+        self.set_vm()
+        self.later(hours=3.1)
+        self.run_it()
+        self.assertEqual((self.node("app#2")["status"], self.tasks(), len(self.sessions())), ("done", [], 1))
+
+    def second_check(self):
+        """mill's second pull request is merged too, and mill-finish files its `validate` node."""
+        self.get()
+        self.world["n"] += 1
+        node = {**self.node("app#2"), "id": ulid(time.time(), self.world["n"]), "reference": "app#3", "status": "open",
+                "comments": []}
+        del node["result"]
+        self.world["nodes"].append(node)
+        self.world["edges"].append({"from": node["id"], "to": ulid(1, 1), "kind": "blocks"})
+        self.put()
+        self.set_vm()
+
+    def test_second_failure_asks_josh(self):
         self.answer(BROKEN)
         self.run_it()
-        self.josh_completes(self.tasks()[0]["reference"])
+        self.second_check()
         self.run_it()
-        second = self.tasks()[1]
-        self.assertIn("second time", second["title"])
-        self.assertIn("failed check number 2", second["body"])
-        self.assertGreater(second["body"].index("--restart"), second["body"].index("Fix it by hand"))
+        task, = [n for n in self.tasks() if n["reference"] != "app#3"]
+        self.assertIn("second time", task["title"])
+        self.assertEqual(task["assignee_kind"], "user")
+        self.assertGreater(task["body"].index("--restart"), task["body"].index("Fix it by hand"))
+        self.run_it()
+        self.assertEqual((self.verbs().count("restart"), self.node("app#3")["status"]), (1, "open"))
+
+    def test_fixed_by_hand_and_still_broken(self):
+        self.answer(BROKEN)
+        self.set_vm(state="stopped")
+        for _ in range(3):
+            self.run_it(rc=1)
+            self.later(hours=3.1)
+        self.run_it()
+        self.josh_completes(self.tasks()[0]["reference"])
+        self.set_vm()
+        self.run_it()
+        self.assertIn("second time", self.tasks()[1]["title"])
+        self.assertEqual(self.verbs(), [], "one failure restarts by itself, and this is the second")
+
+    def test_held_right_after_it_broke(self):
+        self.answer(BROKEN)
+        self.set_vm(state="stopped")
+        self.run_it(rc=1)
+        self.later(hours=3.1)
+        self.node("app#2")["held"] = True
+        self.put()
+        self.set_vm()
+        self.run_it()
+        self.assertEqual((self.verbs(), self.node("app#2")["status"]), ([], "open"))
 
     def test_needs_josh_then_checked_again(self):
         self.answer(NEEDS)
@@ -410,7 +486,7 @@ class Case(unittest.TestCase):
         outs = [p.communicate(timeout=60)[0] for p in both]
         self.assertEqual([p.returncode for p in both], [0, 0], outs)
         self.assertEqual(sum("another check is running" in o for o in outs), 1)
-        self.assertEqual((len(self.sessions()), len(self.tasks())), (1, 1))
+        self.assertEqual((len(self.sessions()), self.failures()), (1, 1))
 
     def test_a_verdict_that_could_not_be_written_is_kept(self):
         self.answer(BROKEN)
@@ -419,7 +495,7 @@ class Case(unittest.TestCase):
         self.run_it(rc=1)
         self.assertEqual(self.tasks(), [])
         self.run_it()
-        self.assertEqual((len(self.sessions()), len(self.tasks())), (1, 1))
+        self.assertEqual((len(self.sessions()), self.failures()), (1, 1))
 
     def test_a_kept_verdict_is_dropped_when_the_task_changes(self):
         self.answer(BROKEN)
@@ -438,16 +514,15 @@ class Case(unittest.TestCase):
         self.put()
         self.run_it(rc=1)
         self.run_it()
-        self.assertEqual((len(self.sessions()), len(self.tasks())), (1, 1))
-        self.assertEqual(sum("Validation failed" in c["body"] for c in self.node("app#1")["comments"]), 1)
+        self.assertEqual((len(self.sessions()), self.failures()), (1, 1))
+        self.assertEqual(self.failures(), 1)
 
     def test_another_run_records_first(self):
         self.answer(BROKEN)
         self.world["breaks"] = {"patch": "rival"}
         self.put()
         self.run_it(rc=1)
-        self.assertEqual(len(self.tasks()), 1)
-        self.assertEqual(sum("Validation failed" in c["body"] for c in self.node("app#1")["comments"]), 1)
+        self.assertEqual(self.failures(), 1)
 
     def test_changed_while_it_was_checked(self):
         for what, change in {
@@ -573,13 +648,23 @@ class Case(unittest.TestCase):
     # --- starting over ---
 
     def after_broken(self, **vm):
+        """Broken for the second time, so Josh has a task."""
+        self.get()["nodes"][0]["comments"].append({"id": ulid(1, 5), "author": JOSH, "body": "Validation failed (app#0)"})
+        self.put()
         self.answer(BROKEN)
         self.run_it()
+        self.assertEqual(self.calls("orb"), [])
         (self.case / "log").unlink()
-        (self.case / "vm.json").write_text(json.dumps({**self.vm, **vm}))
+        self.set_vm(**vm)
 
     def verbs(self):
         return [x[0] for x in self.calls("orb") if x[0] in ("restart", "explain")]
+
+    def set_vm(self, **vm):
+        (self.case / "vm.json").write_text(json.dumps({**self.vm, **vm}))
+
+    def failures(self):
+        return sum("Validation failed" in c["body"] for c in self.node("app#1")["comments"])
 
     def test_restart(self):
         self.after_broken()

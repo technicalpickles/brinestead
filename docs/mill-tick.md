@@ -102,11 +102,12 @@ After each tick `scripts/mill-start` also starts `scripts/mill-validate`, which 
 | Outcome | What happens in skift |
 | --- | --- |
 | Works | The `validate` node completes with the proof, and mill closes the work node at a later tick |
-| Broken | The work node gets a comment with what's wrong. I get a task that has the command to start mill over |
+| Broken | The work node gets a comment with what's wrong. mill starts it over, and the `validate` node completes once `mill explain` confirms that |
+| Broken again | The work node gets another comment, and I get a task. mill starts work over by itself only once |
 | A step only I can do | I get that step as a task. When I complete it, the work is checked again |
 | No verdict | Nothing is recorded as a result. It tries again 3 hours later, and after 3 tries I get a task to look at it |
 
-Don't complete a `validate` node whose work is broken: mill would mark the work done. `scripts/mill-validate --restart <work>` has mill start over and only then completes it. Nothing runs that by itself. `scripts/mill-validate --dry-run <work>` runs a check and prints what it would write.
+Don't complete a `validate` node whose work is broken: mill would mark the work done. If mill never confirms the restart, 3 tries 3 hours apart, I get a task for that. `scripts/mill-validate --restart <work>` does it by hand, for a second broken result too. `scripts/mill-validate --dry-run <work>` runs a check and prints what it would write.
 
 When a step runs out of retries, mill parks the run: it files a gate of its own that asks a person what to do, and exits 0. The node is blocked the same way, but the tick logs the run as `parked`, exits 1 and counts it as bad.
 
