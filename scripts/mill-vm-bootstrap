@@ -274,11 +274,13 @@ for tool in node mill skift shellcheck; do
   esac
 done
 
-# gated-quick-fix borrows quick-fix's skills from the pinned release. The skills alone: quick-fix's workflow
-# approves its own merge, and mill doesn't store a directory that has no workflow.yaml.
+# gated-quick-fix borrows quick-fix's and feature's skills from the pinned release. The skills alone: both
+# workflows can approve their own merge, and mill doesn't store a directory that has no workflow.yaml.
 release=$(dirname "$(readlink -f /usr/local/lib/mill-sidecar)")
-mkdir -p "$checkout/mill/workflows/quick-fix"
-ln -sfn "$release/workflows/quick-fix/skills" "$checkout/mill/workflows/quick-fix/skills"
+for lender in quick-fix feature; do
+  mkdir -p "$checkout/mill/workflows/$lender"
+  ln -sfn "$release/workflows/$lender/skills" "$checkout/mill/workflows/$lender/skills"
+done
 say "tools: node $(node --version), $(mill --version), $(skift --version), shellcheck $(shellcheck --version | sed -n 's/^version: //p')"
 
 # mill's store: a database that mill owns, with no other right in Postgres.
@@ -385,15 +387,17 @@ if curl -sS -o /dev/null --max-time 15 https://api.github.com/zen; then line "ne
 stored=$(mill workflow list --socket /run/mill/mill.sock 2>&1 | awk 'NR > 1 { print $1 }' | sort | tr '\n' ' ')
 want=$(cd /opt/brined-almanac/mill/workflows && for f in */workflow.yaml; do echo "${f%/*}"; done | sort | tr '\n' ' ')
 if [ "$stored" = "$want" ]; then line "workflows in mill's store" ok; else line "workflows in mill's store" "FAIL want [$want] got [$stored]"; fi
-borrowed=/opt/brined-almanac/mill/workflows/quick-fix/skills
-release=$(dirname "$(readlink -f /usr/local/lib/mill-sidecar)")/workflows/quick-fix/skills
-missing=''
-for skill in $(sed -n 's|^ *skill: quick-fix/||p' /opt/brined-almanac/mill/workflows/*/workflow.yaml); do
-  [ -f "$borrowed/$skill/SKILL.md" ] || missing+=" $skill"
+for lender in quick-fix feature; do
+  borrowed=/opt/brined-almanac/mill/workflows/$lender/skills
+  release=$(dirname "$(readlink -f /usr/local/lib/mill-sidecar)")/workflows/$lender/skills
+  missing=''
+  for skill in $(sed -n "s|^ *skill: $lender/||p" /opt/brined-almanac/mill/workflows/*/workflow.yaml); do
+    [ -f "$borrowed/$skill/SKILL.md" ] || missing+=" $skill"
+  done
+  if [ ! "$borrowed" -ef "$release" ]; then line "$lender's skills" "FAIL $borrowed isn't the pinned release's $release"
+  elif [ -n "$missing" ]; then line "$lender's skills" "FAIL the release lacks:$missing"
+  else line "$lender's skills" ok; fi
 done
-if [ ! "$borrowed" -ef "$release" ]; then line "quick-fix's skills" "FAIL $borrowed isn't the pinned release's $release"
-elif [ -n "$missing" ]; then line "quick-fix's skills" "FAIL the release lacks:$missing"
-else line "quick-fix's skills" ok; fi
 admin=$(psql -XAt -d mill -c 'SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication FROM pg_roles WHERE rolname = current_user' 2>&1)
 if [ "$admin" = f ]; then line "no admin rights in Postgres" ok; else line "no admin rights in Postgres" "FAIL $admin"; fi
 
