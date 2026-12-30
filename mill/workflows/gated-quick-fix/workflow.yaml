@@ -3,20 +3,17 @@
 #
 # The steps are steading-ai/mill's workflows/quick-fix at v0.3.0, plus the
 # review step from workflows/feature. The skills are those two workflows' own,
-# borrowed from the mill release mill/vm/mise.toml pins, and whats-left, which
-# is ours. scripts/mill-vm-bootstrap links the borrowed ones beside this
-# directory in the VM, so a checkout without them can't load this workflow.
+# borrowed from the mill release mill/vm/mise.toml pins.
+# scripts/mill-vm-bootstrap links them beside this directory in the VM, so a
+# checkout without them can't load this workflow.
 #
-# There are four changes to quick-fix. It ends in a gate that approves itself
+# There are three changes to quick-fix. It ends in a gate that approves itself
 # and merges. Here the last step waits for a person, and mill never merges: the
 # gate closes on the answer (evidence: gate) and not on the forge. The test
 # step is new, so a change that fails its tests gets no pull request. So is the
 # review step, which holds the pull request back until a second session
-# approves the change. The fourth is whats-left, where that session says what
-# the node still needs after the merge. The gate shows it, and
-# scripts/mill-finish closes the gate after a merge only when it's nothing. The
-# workflow has a name of its own so that it can't be taken for quick-fix in
-# mill's store.
+# approves the change. It has a name of its own so that it can't be taken for
+# quick-fix in mill's store.
 #
 # scripts/mill-tick runs it on a node a person labelled mill-ready. Run by
 # hand, it needs --workflow-dir pointing at this directory, because mill finds
@@ -177,33 +174,6 @@ steps:
     retries: 2
     timeout: 45m
 
-  # The verdict can't say "after merging", and an approval with no notes looks
-  # the same whether or not the reviewer looked for any. So the reviewer's
-  # session, which has just read the change, sorts everything the node asks for.
-  # An artifact, because a gate can quote one and not a verdict. Its form is
-  # scripts/mill-finish's to parse, and anything else keeps the gate open. It
-  # comes before pr because mill forgets the pull request's address when a run
-  # resumes, so after a park here the merge gate would name none. The price is
-  # that three failures park the run with no pull request open.
-  - name: whats-left
-    kind: skill
-    session: review
-    skill: whats-left
-    evidence: artifact
-    capabilities:
-      - read
-    harness:
-      claude:
-        model: opus
-        effort: high
-        tools:
-          deny:
-            - Write
-            - Edit
-            - NotebookEdit
-    retries: 2
-    timeout: 15m
-
   - name: pr
     kind: skill
     session: implement
@@ -234,22 +204,14 @@ steps:
           to {{.NodeRef}}. Wait for CI, read the diff, and open any page it
           changes in a browser, at phone width too.
 
-          Then merge. What that session says is left is at the end of this text.
+          Then merge. That's all. Within about half an hour
+          scripts/mill-finish files a validate node, makes it block
+          {{.NodeRef}}, and completes this node. A closed gate means merged,
+          not done: {{.NodeRef}} stays open until the validate node closes.
 
-          - "Nothing." under both Not done and After merging: you're finished.
-            scripts/mill-finish completes this node within about half an hour,
-            and mill then marks {{.NodeRef}} done.
-          - Anything else there: this node stays open after you merge. Do what's
-            listed, or file it as a node of its own. Then complete THIS node,
-            not {{.NodeRef}}, and mill marks {{.NodeRef}} done.
-
-          It also stays open if you merge any commit but the judged one (Update
-          branch makes a new one), if the merge is reverted, or once you've
-          reopened it, held it or commented on it in skift. A comment on
-          {{.NodeRef}} that the session hadn't seen keeps it open too. So to keep
-          it open whatever the list says, comment on either one before you merge.
-          Editing {{.NodeRef}} doesn't count: nothing notices, and this node
-          still completes.
+          It leaves this node alone once you've reopened it, held it or
+          commented on it in skift. Then it's yours to complete, and if no
+          validate node blocks {{.NodeRef}}, mill marks it done unchecked.
 
           If you won't merge, close the pull request and delete its branch, then
           do one of these:
@@ -260,10 +222,6 @@ steps:
 
           Don't drop this node. That leaves {{.NodeRef}} open and stuck.
           Reopening this node undoes it.
-
-          What's left, says the second session. Side notes keep nothing open:
-
-          {{artifact "whats-left" | head 80}}
       deny_result: A person answered no. The pull request was left open and not merged by this run.
     evidence: gate
     timeout: 168h

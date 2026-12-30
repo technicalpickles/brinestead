@@ -1,34 +1,34 @@
 #!/usr/bin/env python3
-"""Complete the merge gate of every mill pull request that Josh has merged and that left nothing to do.
+"""Close the merge gate of every mill pull request that Josh has merged, leaving its work open to be checked.
 
   scripts/mill-finish [--dry-run]
 
 Run on the Mac, where skift's identity is Josh's: by scripts/mill-start before each tick, or by hand.
-It reads skift's open mill-gate nodes, and completes a merge gate only when all of this holds:
+A closed gate means "merged", not "done". For each open mill-gate node it goes in this order:
 
-  - the gate sits under a work node
+  1. makes sure a `validate` node exists for the merged commit, one whose body names it
+  2. makes sure that node blocks the work node, and reads skift back
+  3. completes the gate, with a result that names the `validate` node
+
+Where a gate has got to is read from skift each time, so a run that stopped part way goes on from there.
+It does this only when all of this holds:
+
+  - the gate sits under an open work node, which is not a security finding
   - the pull request it names is in the repository that node's skift project delivers to (vcs_url)
   - it is the newest pull request from that repository's own mill/<slug>-<n> branch, the run's,
     and it goes to the default branch
   - GitHub says it merged, and technicalpickles merged it
-  - no person has ever written to the gate in skift, up to the moment it's completed. One that was
-    completed and reopened is a person's from then on, and so is one with a person's comment or hold,
-    released or not
-  - the run's whats-left record, on the work node, judged the very commit that merged, and says nothing
-    is undone and nothing has to happen after merging
-  - that record was made with every comment now on the work node in view, resolved ones aside. An edit to
-    the work node leaves no time in skift, so it isn't noticed
-  - no commit on the default branch since then says it reverts the pull request
+  - no person has ever written to the gate in skift, or holds it. One that was completed and reopened
+    is a person's from then on, and so is one with a person's comment or hold, released or not
+  - the `validate` node for that commit, if there is one, has not been dropped
 
-The record is what the reviewer's session answered in mill/workflows/gated-quick-fix's whats-left step. A
-run without one, a security finding's included, keeps its gate for a person. The gate's text only picks
-which pull request to check. Every other fact comes from skift's graph and from GitHub. Anything else is
-left, with a line saying why, and what is left to do. A parked run's gate and a mill-blocked
-gate are not merge gates, so they are never completed. A completed gate is no longer open, so running
-it again does nothing. --dry-run prints what it would complete and writes nothing.
+The gate's text only picks which pull request to check. Every other fact comes from skift's graph and from
+GitHub. Anything else is left, with a line saying why. A security finding's gate waits for a person. A
+parked run's gate and a mill-blocked gate are not merge gates, so they are never completed. --dry-run
+prints what it would do and writes nothing.
 
-Exit status: 0 done, gates left open included; 1 skift, GitHub or a completion failed for some or all
-of them; 2 usage error.
+Exit status: 0 done, gates left open included; 1 skift, GitHub or a write failed for some or all of them;
+2 usage error.
 
 Needs gh, skift and Python 3.11.
 """
@@ -41,20 +41,36 @@ import os
 import re
 import shutil
 import sys
+import textwrap
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 MERGE_GATE_STEP = "mill-step-merge-decision"
 GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
 FIELDS = "number,url,title,state,mergedBy,mergedAt,mergeCommit,headRefOid,isCrossRepository,baseRefName"
-RUN_LABEL = "mill-run-"
-WHATS_LEFT_STEP = "whats-left"
-# The form mill/workflows/gated-quick-fix/skills/whats-left/SKILL.md asks for.
-SECTIONS = ("Not done", "After merging", "Side notes", "Done")
-WHATS_LEFT = re.compile(r"^Judged commit: ([0-9a-f]{40})\nLast comment: (none|[0-9A-Z]{26})\n\s*"
-                        + r"\n\s*".join(rf"^## {name}\n(.*?)" for name in SECTIONS) + r"\Z", re.M | re.S)
+VALIDATE_LABEL = "validate"
+# The check of a merged commit. A later run knows its node by the commit in the body.
+VALIDATION_TITLE = "Validate: {title} ({work})"
+VALIDATION_BODY = """## Context
+{work} is merged into `{base}` of {repo} as {commit}. Merged isn't the same as done. This node checks that \
+what {work} asked for is true, from outside the workflow that built it. {work} depends on this node, so it \
+stays open until this one closes.
+
+## Deliverables
+A verdict on every request in {work}'s title, body and comments, each with what you ran and what you saw. \
+Check it on this Mac, against `{base}` and the real setup, not only with the project's own tests. Don't read \
+the pull request, or the build and review notes attached to {work}: they are the claims being checked.
+
+Fix nothing. Don't change {work}'s code, settings or installs.
+
+## Acceptance criteria
+- [ ] Everything works: complete this node with the proof
+- [ ] Something is broken or missing: say so in a comment on {work}, enough for someone starting cold, and \
+leave this node open
+- [ ] A step is left that only Josh should do: file it as a task for a person that blocks this node, and \
+leave this node open
+"""
 
 
 def load_mill_tick():
@@ -105,10 +121,10 @@ def locate(gate):
 
     nodes = tick.skift_list("nodes", "node", "list", "-p", slug, "--view", "summary")
     parent = gate.get("parent_id")
-    work = next((n["reference"] for n in nodes if parent and n.get("id") == parent), None)
-    if not work or not tick.REF.fullmatch(work):
+    work = next((n for n in nodes if parent and n.get("id") == parent), None)
+    if not work or not tick.REF.fullmatch(work.get("reference", "")):
         raise Leave("it sits under no work node, so no branch is its run's")
-    branch = "mill/" + work.replace("#", "-")
+    branch = "mill/" + work["reference"].replace("#", "-")
 
     found = json.loads(run("gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
                            "--limit", "100", "--json", FIELDS))
@@ -134,105 +150,77 @@ def unmerged(pr):
     return None
 
 
-def bullets(section):
-    """A section's items, [] when it says "Nothing.", or None when it is neither."""
-    text = section.strip()
-    if text.removeprefix("- ") in ("Nothing.", "Nothing"):
-        return []
-    if not text.startswith("- "):
-        return None
-    return [" ".join(item.split()) for item in re.split(r"^- ", text, flags=re.M) if item.strip()]
-
-
-def whats_left(text):
-    """(judged commit, id of the last comment it saw or "none", {section: its items}) from the record that
-    ends a text, or None when it isn't in the form the step asks for."""
-    found = WHATS_LEFT.search(text.strip())
-    if not found or len(re.findall(r"^## ", found.group(0), re.M)) != len(SECTIONS):
-        return None
-    said = dict(zip(SECTIONS, map(bullets, found.groups()[2:])))
-    if None in said.values() or not said["Done"]:
-        return None
-    return found.group(1), found.group(2), said
-
-
-def judged(gate, work, pr):
-    """The side notes, when the run's whats-left record says the merge was all that was left. Raises Leave
-    with what else there is."""
-    runs = [label.removeprefix(RUN_LABEL) for label in gate["labels"] if label.startswith(RUN_LABEL)]
-    shown = tick.skift("node", "show", work)
-    records = [a for a in shown.get("artifacts", [])
-               if (a.get("metadata") or {}).get("step") == WHATS_LEFT_STEP and [a["metadata"].get("run_id")] == runs]
-    if not records:
-        raise Leave(f"{pr['url']} is merged, but its run has no record of what's left, so it's yours to complete")
-    # mill names an artifact for its run, step and attempt.
-    newest = max(records, key=lambda a: int(a["name"].rpartition("-")[2]))
-    text = "".join(part.get("text", {}).get("text", "") for part in newest["parts"])
-    record = whats_left(text) if text.startswith("Judged commit: ") else None
-    if not record:
-        raise Leave(f"{pr['url']} is merged, but the record of what's left, {newest['name']} on {work}, "
-                    "can't be read, so it's yours to complete")
-    commit, seen, said = record
-    left = [f"{name.lower()}: {'; '.join(said[name])}" for name in ("Not done", "After merging") if said[name]]
-    if left:
-        raise Leave(f"{pr['url']} is merged, and this is left. {' | '.join(left)}")
-    if commit != pr["headRefOid"]:
-        raise Leave(f"{pr['url']} merged {pr['headRefOid'][:7]}, but what's left was judged at {commit[:7]}, "
-                    "so it's yours to complete")
-    # Comment ids are ULIDs, so they sort by time. mill gives the session the unresolved ones.
-    comments = shown.get("comments", [])
-    known = seen in [c["id"] for c in comments]
-    if any(not known or c["id"] > seen for c in comments if not c.get("resolved_at")):
-        raise Leave(f"{pr['url']} is merged, but {work} has a comment that what's left was judged without, "
-                    "so it's yours to complete")
-    return said["Side notes"]
-
-
-def reverted(repo, pr):
-    """The first line of a commit on the default branch that says it reverts this pull request, or None."""
-    own = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/pulls/{pr['number']}/commits"))
-    commits = [c["sha"] for page in own for c in page] + [pr["mergeCommit"]["oid"]]
-    since = json.loads(run("gh", "api", "--paginate", "--slurp",
-                           f"repos/{repo}/commits?sha={quote(pr['baseRefName'], safe='')}&since={pr['mergedAt']}"))
-    number = re.compile(rf"\breverts (?:{re.escape(repo)})?#{pr['number']}\b", re.I)
-    title = re.compile(rf"^Revert \"{re.escape(pr['title'])}(?: \(#{pr['number']}\))?\"")
-    for message in (c["commit"]["message"] for page in since for c in page):
-        shas = re.findall(r"\breverts commit ([0-9a-f]{7,40})", message, re.I)
-        if number.search(message) or title.search(message) or any(c.startswith(s) for s in shas for c in commits):
-            return message.splitlines()[0]
-    return None
-
-
-def finish(gate, dry_run):
-    """Complete one gate, or raise Leave."""
-    repo, work, pr = locate(gate)
-    if why := unmerged(pr):
-        raise Leave(why)
-    if by := reverted(repo, pr):
-        raise Leave(f"{pr['url']} was merged and then reverted: {by}")
-    notes = judged(gate, work, pr)
-    ref = gate["reference"]
-    # Read again, and last: the list is as old as this pass, and a person may have acted since. mill files its
-    # gates as an agent. skift says human_touched for good once a person has written to a node, and it's the
-    # only trace of a completion that a reopened node shows.
+def untouched(ref):
+    """Raise Leave unless the gate is still mill's to answer. Read afresh, because a person may have acted
+    since the list. mill files its gates as an agent. skift says human_touched for good once a person has
+    written to a node, and it's the only trace of a completion that a reopened node shows."""
     now = tick.skift("node", "show", ref)["node"]
     if now["status"] != "open":
         raise Leave("it was answered while this ran")
     if now.get("human_touched") or now.get("held"):
         raise Leave("a person has reopened, held, edited or commented on it, so it's yours to complete")
-    result = (f"Merged by {tick.OWNER}: {pr['url']}, merge commit {pr['mergeCommit']['oid']}. The review session "
-              "found nothing left to do. Completed by scripts/mill-finish.")
-    if notes:
-        result += "\n\nSide notes, not asked for and not filed:\n" + "".join(f"\n- {note}" for note in notes)
+
+
+def validation(slug, commit):
+    """The `validate` node of a merged commit, or None."""
+    nodes = tick.skift_list("nodes", "node", "list", "-p", slug, "-l", VALIDATE_LABEL, "--view", "full")
+    found = [n for n in nodes if commit in n.get("body", "")]
+    live = [n for n in found if n["status"] != "dropped"]
+    if found and not live:
+        raise Leave(f"{found[0]['reference']}, the validation of {commit[:7]}, was dropped, so it's yours to complete")
+    return min(live, key=lambda n: int(n["reference"].rpartition("#")[2]), default=None)
+
+
+def blocks(ref, work):
+    """Whether skift has the edge that keeps the work node waiting on this one."""
+    shown = tick.skift("node", "show", ref)
+    edge = (shown["node"]["id"], work["id"], "blocks")
+    return any((e.get("from"), e.get("to"), e.get("kind")) == edge for e in shown.get("edges", []))
+
+
+def finish(gate, dry_run):
+    """Take one gate as far as closed, or raise Leave."""
+    repo, work, pr = locate(gate)
+    if why := unmerged(pr):
+        raise Leave(why)
+    gate_ref, work_ref = gate["reference"], work["reference"]
+    # As scripts/mill-tick tells a finding. Its alerts have their own gate text, and a person answers it.
+    if "almanac" in work.get("labels", []) or work.get("title", "").startswith("security-alerts:"):
+        raise Leave(f"{work_ref} is a security finding, whose gate is yours to complete")
+    if work.get("status") != "open":
+        raise Leave(f"{work_ref} is already closed, so there is nothing to keep open")
+    untouched(gate_ref)
+
+    slug, commit = work_ref.partition("#")[0], pr["mergeCommit"]["oid"]
+    check = validation(slug, commit)
     if dry_run:
-        say(f"dry run: would complete {ref}: {result}")
+        how = f"with {check['reference']} as its validate node" if check else "would file a validate node first"
+        say(f"dry run: would complete {gate_ref}: {pr['url']} is merged. {how[0].upper()}{how[1:]}, "
+            f"blocking {work_ref}")
         return
-    run("skift", "complete", ref, "--result", result)
-    say(f"completed {ref}: {pr['url']} is merged and nothing is left")
+    if not check:
+        title = VALIDATION_TITLE.format(title=textwrap.shorten(work["title"], 150), work=work_ref)
+        body = VALIDATION_BODY.format(work=work_ref, repo=repo, base=pr["baseRefName"], commit=commit)
+        # The request id makes two runs at once file one node: skift answers the second with the first's.
+        run("skift", "create", title, "-p", slug, "--label", VALIDATE_LABEL, "--body", body,
+            "--request-id", f"mill-finish-validate-{commit}")
+        if not (check := validation(slug, commit)):
+            raise tick.Stop("skift does not list the validate node just filed")
+        say(f"filed {check['reference']} to validate {work_ref} at {commit[:7]}")
+    ref = check["reference"]
+    if not blocks(ref, work):
+        run("skift", "link", ref, work_ref)
+        if not blocks(ref, work):
+            raise tick.Stop(f"skift does not show {ref} blocking {work_ref}")
+    untouched(gate_ref)
+    run("skift", "complete", gate_ref, "--result",
+        f"Merged, not done: {tick.OWNER} merged {pr['url']} as {commit}. {work_ref} stays open until {ref} "
+        "has checked it. Completed by scripts/mill-finish.")
+    say(f"completed {gate_ref}: {pr['url']} is merged, and {work_ref} waits on {ref}")
 
 
 def main(argv):
-    p = argparse.ArgumentParser(prog="mill-finish", description="Complete the gates of merged mill pull requests.")
+    p = argparse.ArgumentParser(prog="mill-finish", description="Close the gates of merged mill pull requests.")
     p.add_argument("--dry-run", action="store_true", help="print what it would complete, write nothing")
     args = p.parse_args(argv)
     # mill-start's LaunchAgent has a short PATH, and skift is installed by mise.

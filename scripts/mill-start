@@ -8,8 +8,8 @@ no mount, so the tick can't see the Mac's transcripts, and the budget rule needs
 newest one was written. This finds that time, as scripts/budget-check does, sets it on an empty file
 in the VM as root, and starts mill-tick@<repo>.service. Only the time crosses.
 
-First it runs scripts/mill-finish, which completes the merge gates of the pull requests Josh has merged,
-so the tick can end those runs. That needs no VM and happens whether or not a tick starts. When it
+First it runs scripts/mill-finish, which closes the merge gates of the pull requests Josh has merged and
+files the node that validates each one. That needs no VM and happens whether or not a tick starts. When it
 fails, mill-start says so and carries on.
 
 It starts no tick unless it has just read a time and sent it, and it never starts a stopped VM. It
