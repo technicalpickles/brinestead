@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Complete the merge gate of every mill pull request that Josh has merged.
+
+  scripts/mill-finish [--dry-run]
+
+Run on the Mac, where skift's identity is Josh's: by scripts/mill-start before each tick, or by hand.
+It reads skift's open mill-gate nodes, and completes a merge gate only when all of this holds:
+
+  - the gate is not held, and it sits under a work node
+  - the pull request it names is in the repository that node's skift project delivers to (vcs_url)
+  - it is the newest pull request from that repository's own mill/<slug>-<n> branch, the run's
+  - GitHub says it merged, and technicalpickles merged it
+
+The gate's text only picks which pull request to check. Every other fact comes from skift's graph and
+from GitHub. Anything else is left, with a line saying why. A parked run's gate and a mill-blocked
+gate are not merge gates, so they are never completed. A completed gate is no longer open, so running
+it again does nothing. --dry-run prints what it would complete and writes nothing.
+
+Exit status: 0 done, gates left open included; 1 skift, GitHub or a completion failed for some or all
+of them; 2 usage error.
+
+Needs gh, skift and Python 3.11.
+"""
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import sys
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MERGE_GATE_STEP = "mill-step-merge-decision"
+GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
+FIELDS = "number,url,state,mergedBy,mergeCommit,isCrossRepository"
+
+
+def load_mill_tick():
+    """For its owner, gate label and skift reads, so the two can't disagree."""
+    sys.dont_write_bytecode = True
+    loader = importlib.machinery.SourceFileLoader("mill_tick", str(ROOT / "scripts" / "mill-tick"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+tick = load_mill_tick()
+
+
+class Leave(Exception):
+    """The gate stays open, for this reason."""
+
+
+def say(text, to=sys.stdout):
+    print(f"{datetime.now().astimezone().isoformat(timespec='seconds')} mill-finish: {text}", file=to, flush=True)
+
+
+def run(name, *command):
+    rc, out, err = tick.tool(name, [name, *command], 60)
+    if rc != 0:
+        raise tick.Stop(f"{name} failed (rc={rc}): {err.strip()[-300:]}")
+    return out
+
+
+def locate(gate):
+    """(repository, pull request) for a merge gate: the run's newest pull request, which is also the
+    one the gate names."""
+    labels = gate.get("labels", [])
+    if MERGE_GATE_STEP not in labels:
+        raise Leave("it is not a merge gate")
+    if gate.get("held"):
+        raise Leave("it is held")
+    named = GATE_PULL_REQUEST.findall(gate.get("body", ""))
+    if len(named) != 1:
+        raise Leave("its text does not name one pull request")
+    repo, number = named[0][0], int(named[0][1])
+
+    slug = tick.REF.fullmatch(gate["reference"]).group(1)
+    project = tick.skift("project", "show", slug).get("project", {})
+    delivers = tick.GITHUB_URL.fullmatch(project.get("vcs_url", ""))
+    if not delivers or delivers.group(1).split("/")[0] != tick.OWNER:
+        raise Leave(f"skift project {slug} does not deliver to a repository of {tick.OWNER}'s")
+    if repo.lower() != delivers.group(1).lower():
+        raise Leave(f"it names {repo}, and skift project {slug} delivers to {delivers.group(1)}")
+
+    nodes = tick.skift_list("nodes", "node", "list", "-p", slug, "--view", "summary")
+    parent = gate.get("parent_id")
+    work = next((n["reference"] for n in nodes if parent and n.get("id") == parent), None)
+    if not work or not tick.REF.fullmatch(work):
+        raise Leave("it sits under no work node, so no branch is its run's")
+    branch = "mill/" + work.replace("#", "-")
+
+    found = json.loads(run("gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
+                           "--limit", "100", "--json", FIELDS))
+    own = [p for p in found if not p["isCrossRepository"]]
+    if not own:
+        raise Leave(f"{repo} has no pull request from {branch}")
+    newest = max(own, key=lambda p: p["number"])
+    if newest["number"] != number:
+        raise Leave(f"it names #{number}, and the newest pull request from {branch} is #{newest['number']}")
+    return repo, newest
+
+
+def unmerged(pr):
+    """Why Josh hasn't merged this pull request, or None."""
+    if pr["state"] != "MERGED":
+        return f"{pr['url']} is {pr['state'].lower()}"
+    by = (pr["mergedBy"] or {}).get("login")
+    if by != tick.OWNER:
+        return f"{pr['url']} was merged by {by or 'someone GitHub does not name'}, not {tick.OWNER}"
+    return None
+
+
+def finish(gate, dry_run):
+    """Complete one gate, or raise Leave."""
+    _, pr = locate(gate)
+    if why := unmerged(pr):
+        raise Leave(why)
+    ref = gate["reference"]
+    commit = (pr["mergeCommit"] or {}).get("oid", "unknown")
+    result = (f"Merged by {tick.OWNER}: {pr['url']}, merge commit {commit}. "
+              "Completed by scripts/mill-finish.")
+    if dry_run:
+        say(f"dry run: would complete {ref}: {result}")
+        return
+    run("skift", "complete", ref, "--result", result)
+    say(f"completed {ref}: {pr['url']} is merged")
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="mill-finish", description="Complete the gates of merged mill pull requests.")
+    p.add_argument("--dry-run", action="store_true", help="print what it would complete, write nothing")
+    args = p.parse_args(argv)
+    # mill-start's LaunchAgent has a short PATH, and skift is installed by mise.
+    if not shutil.which("skift"):
+        os.environ["PATH"] += os.pathsep + str(Path.home() / ".local/share/mise/shims")
+    try:
+        gates = tick.skift_list("nodes", "node", "list", "--status", "open", "--label", tick.GATE_LABEL,
+                                "--view", "full")
+    except tick.Stop as e:
+        say(f"could not read mill's gates: {e}", sys.stderr)
+        return 1
+    failed = False
+    for gate in gates:
+        ref = gate.get("reference", "?")
+        try:
+            finish(gate, args.dry_run)
+        except Leave as e:
+            say(f"left {ref}: {e}")
+        except (tick.Stop, AttributeError, KeyError, TypeError, ValueError) as e:
+            failed = True
+            say(f"left {ref}: could not finish it: {e}", sys.stderr)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

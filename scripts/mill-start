@@ -8,6 +8,10 @@ no mount, so the tick can't see the Mac's transcripts, and the budget rule needs
 newest one was written. This finds that time, as scripts/budget-check does, sets it on an empty file
 in the VM as root, and starts mill-tick@<repo>.service. Only the time crosses.
 
+First it runs scripts/mill-finish, which completes the merge gates of the pull requests Josh has merged,
+so the tick can end those runs. That needs no VM and happens whether or not a tick starts. When it
+fails, mill-start says so and carries on.
+
 It starts no tick unless it has just read a time and sent it, and it never starts a stopped VM. It
 starts none while another repository's tick or token is up.
 
@@ -34,6 +38,7 @@ from datetime import datetime
 from pathlib import Path
 
 VM = "mill-runner"
+FINISH = Path(__file__).resolve().parent / "mill-finish"
 # What scripts/mill-tick takes as a repository name. It becomes part of a unit's name.
 PROJECT = re.compile(r"(?=.{1,195}\Z)[a-z0-9_-]+(\.[a-z0-9_-]+)*")
 
@@ -161,6 +166,16 @@ def warn_if_stale():
         return
 
 
+def finish_merged():
+    """Run mill-finish, whose lines go to the same log. It never stops a tick."""
+    try:
+        rc = subprocess.run([sys.executable, str(FINISH)], timeout=300).returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        rc = str(e)
+    if rc != 0:
+        say(f"mill-finish failed ({rc}), so a merged pull request's gate may still be open", sys.stderr)
+
+
 def one_at_a_time(up):
     return f"skip: {', '.join(up.split())} is up, and only one repository's tick runs at a time"
 
@@ -246,6 +261,8 @@ def main():
     repos = list(dict.fromkeys(args.repos))
 
     what = f"mill-tick@{repos[0]}.service" if len(repos) == 1 else "a tick"
+    if not args.dry_run:
+        finish_merged()
     try:
         newest = newest_transcript(args.transcripts)
         sent = f"transcript time {newest}, {(time.time() - newest) / 60:.0f}m ago"
