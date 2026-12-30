@@ -62,7 +62,7 @@ gh pr list -R <owner>/<repo> --state all --limit 100 --json number,title,state,c
 |---|---|---|
 | The model provider was down and used up the retries | You, once it's back | A model step in that VM must have succeeded since, with a `usage` line in its `logs`. Your own session working proves nothing about the VM. Never complete the gate while the provider is down: the new attempts fail within a minute. With no such step, tell Josh. |
 | The merge gate of a pull request Josh merged | `scripts/mill-finish`, before each tick | Nothing to do unless it's still open. Then run `scripts/mill-finish --dry-run`, which says why it's left or that it would complete it. If someone other than Josh merged it, stop and tell him now. File nodes for whatever a merged run left undone, even after its gate closed. |
-| A merge or a plan to approve | Josh | Link it, and recommend. |
+| A merge or a plan to approve | Josh | Link it, and recommend. Never approve it for him: where `tiers.toml` has `merge_on_approval`, an approval merges it. |
 | Retries spent on real findings | Josh | Say what each round found and what the session said it couldn't do, and recommend. |
 | A decision the session wouldn't make | Josh | Give the requirement in its own words, the options with their costs, and a recommendation. |
 | A merge conflict | Josh | Recommend a fix. Pushing to the branch leaves the VM's checkout behind, and nobody has tried repairing one here. |

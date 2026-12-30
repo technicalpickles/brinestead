@@ -440,7 +440,24 @@ scripts/install-mill-start sb
 
 It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`.
 
-Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-finish`, which [completes the gate](../mill-tick.md#time-limits) of each pull request I've merged. Its lines go to the same log. If it fails, or takes more than 5 minutes, `mill-start` says so and carries on.
+Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-finish`, which [completes the gate](../mill-tick.md#time-limits) of each pull request I've merged, and merges the ones I've approved [where `tiers.toml` says so](#merging-on-approval). Its lines go to the same log. If it fails, or takes more than 5 minutes, `mill-start` says so and carries on.
+
+### Merging on approval
+
+Off everywhere until a repository has `merge_on_approval` in `tiers.toml`. With it, approving a mill pull request on GitHub is enough: within 30 minutes `mill-finish` merges it as me, pinned to the head I approved, and completes the gate. It reads the `tiers.toml` of the Mac's checkout, so it takes effect at the next pull there.
+
+It merges only when my last review that isn't a comment is an approval of the current head, no request for changes stands, and every check on that head passed. A push after the approval, a dismissal, or one failed or unfinished check leaves it open. So does a branch that fell behind where the rules want it current, and updating it needs a new approval.
+
+I'm on the bypass list of both locks, so GitHub doesn't refuse a merge made as me. The value says what `mill-finish` may skip:
+
+| Lock | Value | What happens |
+|---|---|---|
+| `sb`'s `owner-approved` | `"within-rules"` | My approval turns `owner-approved` green, and GitHub then calls the pull request clean. It merges with no bypass. Until then it's blocked, and left. |
+| `dotfiles`' admins-only | `"past-admins-only"` | GitHub calls every pull request there blocked, so it merges with `--admin`. First it checks that the branch's ruleset rules only restrict updates, deletion or force pushes, and that its branch protection asks for nothing but checks, which passed on a current head. Anything else is left. |
+
+With `"within-rules"`, `dotfiles` would never merge. With no lock at all, clean means only that nothing conflicts and no check is pending or failed.
+
+The approval is whatever GitHub records as mine, so a session on the Mac that uses my login could submit one. mill's App can't.
 
 **Merging doesn't update the VM.** Its checkout, which has `budget.toml`, `tiers.toml`, the tick and the workflows, moves only when you run `scripts/mill-vm-bootstrap`. When it's behind the `origin/main` the Mac last fetched, `mill-start` logs a `WARNING` line before the line that says what happened, and carries on. It doesn't fetch, so a Mac checkout that hasn't fetched since the merge says nothing.
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Complete the merge gate of every mill pull request that Josh has merged.
+"""Complete the merge gate of every mill pull request that Josh has merged, and merge the ones he
+approved where tiers.toml says so.
 
   scripts/mill-finish [--dry-run]
 
@@ -12,13 +13,27 @@ It reads skift's open mill-gate nodes, and completes a merge gate only when all 
     and it goes to the default branch
   - GitHub says it merged, and technicalpickles merged it
 
+A repository with merge_on_approval in tiers.toml has one more step: an open pull request that passes
+the same checks is merged as technicalpickles, pinned to its head, and its gate completed, when all of
+this holds too:
+
+  - technicalpickles's last review that isn't a comment is APPROVED, at that head, and GitHub says no
+    reviewer's request for changes stands
+  - it isn't a draft, it is mergeable, and every check on the head finished and passed
+  - "within-rules": GitHub calls it CLEAN, so no rule is left to bypass
+  - "past-admins-only": the branch's only ruleset rules restrict updates, deletion or force pushes, and
+    its branch protection asks for nothing but checks, which passed. It merges with --admin
+
+A push after the approval moves the head, so it isn't merged. No repository has merge_on_approval unless
+Josh adds it, and --dry-run says what it would merge.
+
 The gate's text only picks which pull request to check. Every other fact comes from skift's graph and
 from GitHub. Anything else is left, with a line saying why. A parked run's gate and a mill-blocked
 gate are not merge gates, so they are never completed. A completed gate is no longer open, so running
 it again does nothing. --dry-run prints what it would complete and writes nothing.
 
 Exit status: 0 done, gates left open included; 1 skift, GitHub or a completion failed for some or all
-of them; 2 usage error.
+of them; 2 usage error. A merge that GitHub refuses counts as 1.
 
 Needs gh, skift and Python 3.11.
 """
@@ -33,11 +48,30 @@ import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 MERGE_GATE_STEP = "mill-step-merge-decision"
 GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
 FIELDS = "number,url,state,mergedBy,mergeCommit,isCrossRepository,baseRefName"
+PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}  # a check run's conclusions that GitHub counts as passing
+# The ruleset rules "past-admins-only" may merge past (update) or that a merge can't break.
+ADMIN_LOCK_RULES = {"update", "deletion", "non_fast_forward"}
+REVIEWS = """
+query($owner: String!, $name: String!, $number: Int!, $reviewer: String!) {
+  repository(owner: $owner, name: $name) {
+    viewerDefaultMergeMethod
+    pullRequest(number: $number) {
+      state isDraft headRefOid mergeable mergeStateStatus reviewDecision
+      reviews(last: 100, author: $reviewer) { nodes { state submittedAt commit { oid } } }
+      commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
+        pageInfo { hasNextPage }
+        nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } }
+      } } } } }
+    }
+  }
+}
+"""
 
 
 def load_mill_tick():
@@ -119,10 +153,120 @@ def unmerged(pr):
     return None
 
 
+def green_checks(pr, head):
+    """The names of the checks on the head, all passed. Raises Leave when one didn't, or there is none."""
+    url, commit = pr["url"], pr["commit"]
+    if commit["oid"] != head:
+        raise Leave(f"{url} moved while it was being read")
+    rollup = commit["statusCheckRollup"]
+    if not rollup:
+        raise Leave(f"{url} has no checks on its head")
+    if rollup["contexts"]["pageInfo"]["hasNextPage"]:
+        raise Leave(f"{url} has more checks than one page, so they can't all be read")
+    green = {}
+    for check in rollup["contexts"]["nodes"]:
+        if check["__typename"] == "CheckRun":
+            name, result = check["name"], check["conclusion"]
+            passed = check["status"] == "COMPLETED" and result in PASSED
+        else:
+            name, result = check["context"], check["state"]
+            passed = result == "SUCCESS"
+        if not passed:
+            raise Leave(f"{url}: the check {name} is {(result or check['status']).lower()}")
+        green[name] = result
+    if "SUCCESS" not in green.values():
+        raise Leave(f"{url} has no check that succeeded")
+    return set(green)
+
+
+def check_admin_lock(repo, pr, head, green):
+    """For --admin, which skips every rule: raise Leave unless the only one unmet can be the lock that
+    lets admins through. GitHub doesn't say why it calls a pull request BLOCKED."""
+    url, base = pr["url"], quote(pr["base"], safe="")
+    rules = json.loads(run("gh", "api", "--paginate", f"repos/{repo}/rules/branches/{base}"))
+    if more := sorted({r["type"] for r in rules} - ADMIN_LOCK_RULES):
+        raise Leave(f"{url}: its branch also has the rules {', '.join(more)}, which --admin would skip")
+
+    path = f"repos/{repo}/branches/{base}/protection"
+    rc, out, err = tick.tool("gh", ["gh", "api", path], 60)
+    if rc != 0:
+        if "Branch not protected" in out + err:
+            return
+        raise tick.Stop(f"gh failed (rc={rc}): {err.strip()[-300:]}")
+    protection = json.loads(out)
+    more = [key for key in ("required_pull_request_reviews", "restrictions") if protection.get(key)]
+    more += [key for key in ("required_signatures", "required_linear_history", "required_conversation_resolution",
+                             "lock_branch") if (protection.get(key) or {}).get("enabled")]
+    if more:
+        raise Leave(f"{url}: its branch protection also has {', '.join(more)}, which --admin would skip")
+    required = protection.get("required_status_checks") or {}
+    if missing := sorted(set(required.get("contexts", [])) - green):
+        raise Leave(f"{url}: the required check {', '.join(missing)} hasn't run on its head")
+    if required.get("strict"):
+        behind = run("gh", "api", f"repos/{repo}/compare/{base}...{head}", "--jq", ".behind_by").strip()
+        if behind != "0":
+            raise Leave(f"{url} is behind {pr['base']}, which its branch protection doesn't allow")
+
+
+def approved(repo, pr, mode):
+    """(head, gh's flags to merge it) for an open pull request that Josh approved and that may be
+    merged now, or raise Leave."""
+    owner, name = repo.split("/")
+    data = json.loads(run("gh", "api", "graphql", "-f", f"query={REVIEWS}", "-f", f"owner={owner}",
+                          "-f", f"name={name}", "-F", f"number={pr['number']}",
+                          "-f", f"reviewer={tick.OWNER}"))["data"]["repository"]
+    live, url = data["pullRequest"], pr["url"]
+    head = live["headRefOid"]
+    if live["state"] != "OPEN":
+        raise Leave(f"{url} is {live['state'].lower()}")
+    reviews = sorted((r for r in live["reviews"]["nodes"] if r["state"] not in ("COMMENTED", "PENDING")),
+                     key=lambda r: r["submittedAt"])
+    if not reviews:
+        raise Leave(f"{url} is open, and {tick.OWNER} hasn't approved it")
+    last = reviews[-1]
+    if last["state"] != "APPROVED":
+        raise Leave(f"{url}: {tick.OWNER}'s last review is {last['state']}")
+    if (last["commit"] or {}).get("oid") != head:
+        raise Leave(f"{url} changed after {tick.OWNER} approved it")
+    if live["reviewDecision"] == "CHANGES_REQUESTED":
+        raise Leave(f"{url} has a request for changes")
+    if live["isDraft"]:
+        raise Leave(f"{url} is a draft")
+    if live["mergeable"] != "MERGEABLE":
+        raise Leave(f"{url} is not known to be mergeable: GitHub says {live['mergeable']}")
+
+    checked = {"url": url, "base": pr["baseRefName"], "commit": live["commits"]["nodes"][0]["commit"]}
+    green = green_checks(checked, head)
+    state = live["mergeStateStatus"]
+    allowed = ("CLEAN",) if mode == "within-rules" else ("CLEAN", "BLOCKED")
+    if state not in allowed:
+        raise Leave(f"{url}: GitHub calls it {state}, and {mode} merges only {' or '.join(allowed)}")
+    method = f"--{data['viewerDefaultMergeMethod'].lower()}"
+    if state == "CLEAN":
+        return head, [method]
+    check_admin_lock(repo, checked, head, green)
+    return head, [method, "--admin"]
+
+
 def finish(gate, dry_run):
-    """Complete one gate, or raise Leave."""
-    _, pr = locate(gate)
-    if why := unmerged(pr):
+    """Complete one gate, first merging its pull request where that's Josh's approval's to do, or raise
+    Leave."""
+    repo, pr = locate(gate)
+    why = unmerged(pr)
+    if why and pr["state"] == "OPEN":
+        mode = next((r["merge"] for name, r in tick.load_tiers().items() if name.lower() == repo.lower()), None)
+        if mode:
+            head, flags = approved(repo, pr, mode)
+            command = ["gh", "pr", "merge", str(pr["number"]), "-R", repo, *flags, "--match-head-commit", head]
+            if dry_run:
+                say(f"dry run: would run {' '.join(command)}, then complete {gate['reference']}")
+                return
+            run(*command)
+            say(f"merged {pr['url']} at {head}, which {tick.OWNER} approved")
+            # Read again, so the gate completes on what GitHub says happened.
+            repo, pr = locate(gate)
+            why = unmerged(pr)
+    if why:
         raise Leave(why)
     ref = gate["reference"]
     commit = (pr["mergeCommit"] or {}).get("oid", "unknown")

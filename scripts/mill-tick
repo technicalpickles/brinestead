@@ -104,7 +104,10 @@ WATCH_SECONDS = 5
 
 TIERS = {"dormant", "deployed", "active", "maintained"}  # src/tiers.rs
 WORKERS = {"mill"}
-REPO_KEYS = {"name", "tiers", "signal", "note", "fair_game", "untrusted_input"}
+REPO_KEYS = {"name", "tiers", "signal", "note", "fair_game", "untrusted_input",
+             "merge_on_approval"}
+# What scripts/mill-finish may do with a mill pull request Josh approved. Unset, it merges nothing.
+MERGE_ON_APPROVAL = ("within-rules", "past-admins-only")
 # The title almanac gives an overdue finding (src/workflows/security_alerts.rs), and nothing else.
 TITLE = re.compile(r"security-alerts: [0-9]+ overdue on ([A-Za-z0-9._-]+/[A-Za-z0-9._-]+) \([a-z0-9 ,]+\)")
 PRIORITY = re.compile(r"p[0-4]")
@@ -182,7 +185,8 @@ def tool(name, cmd, timeout, env=None):
 
 
 def load_tiers():
-    """Repository name -> {fair, untrusted}: whether mill may take its nodes, and untrusted ones.
+    """Repository name -> {fair, untrusted, merge}: whether mill may take its nodes, and untrusted ones,
+    and its merge_on_approval, which only scripts/mill-finish reads.
     It refuses what src/tiers.rs refuses, except a signal or note of the wrong type: it reads neither."""
     files = [ROOT / "tiers.toml"]
     if (ROOT / "local" / "tiers.toml").exists():
@@ -216,7 +220,11 @@ def load_tiers():
                 raise Stop(f"{path}: {name} declares no tiers")
             if lists["untrusted_input"] - lists["fair_game"]:
                 raise Stop(f"{path}: {name}: untrusted_input needs fair_game")
-            out[name] = {"fair": "mill" in lists["fair_game"], "untrusted": "mill" in lists["untrusted_input"]}
+            merge = repo.get("merge_on_approval")
+            if merge is not None and merge not in MERGE_ON_APPROVAL:
+                raise Stop(f"{path}: {name}: merge_on_approval must be one of {', '.join(MERGE_ON_APPROVAL)}")
+            out[name] = {"fair": "mill" in lists["fair_game"], "untrusted": "mill" in lists["untrusted_input"],
+                         "merge": merge}
     return out
 
 

@@ -24,6 +24,15 @@ pub enum Worker {
     Mill,
 }
 
+/// What `scripts/mill-finish` may do with a mill pull request the owner approved. Parsed here for the
+/// same reason as [`Worker`].
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MergeOnApproval {
+    WithinRules,
+    PastAdminsOnly,
+}
+
 pub const WATCHED_BY_SECURITY_ALERTS: &[Tier] = &[Tier::Deployed, Tier::Active, Tier::Maintained];
 
 #[derive(Deserialize)]
@@ -38,6 +47,7 @@ struct Declaration {
     fair_game: BTreeSet<Worker>,
     #[serde(default)]
     untrusted_input: BTreeSet<Worker>,
+    merge_on_approval: Option<MergeOnApproval>,
 }
 
 #[derive(Deserialize)]

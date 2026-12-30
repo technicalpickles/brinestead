@@ -75,7 +75,7 @@ Don't drop the gate. A dropped gate still blocks its node, so nothing takes the 
 
 At the workflow's gate mill exits, and the node is blocked until a person answers. Until then the tick refuses the repository, even if the backlog has a newer finding for it. An ordinary node's gate holds back other ordinary nodes there, and no finding. After the answer, a later tick resumes the run, and mill closes the node. almanac files no second finding while one is open, but if the backlog does have a newer one, the tick takes that one, and never goes back to the older node. The older node stays open with its gate answered, so close it by hand once its pull request is merged.
 
-Merging the pull request is an answer: before each tick, `scripts/mill-start` runs `scripts/mill-finish` on the Mac, which completes the gate as me once GitHub says I merged the run's pull request. It leaves every other gate, a parked run's included, and `scripts/mill-finish --dry-run` says why for each. If the run left something undone, file a node for it.
+Merging the pull request is an answer: before each tick, `scripts/mill-start` runs `scripts/mill-finish` on the Mac, which completes the gate as me once GitHub says I merged the run's pull request. It leaves every other gate, a parked run's included, and `scripts/mill-finish --dry-run` says why for each. If the run left something undone, file a node for it. Where `tiers.toml` has `merge_on_approval`, [approving the pull request is enough](runbooks/mill-runner.md#merging-on-approval).
 
 When a step runs out of retries, mill parks the run: it files a gate of its own that asks a person what to do, and exits 0. The node is blocked the same way, but the tick logs the run as `parked`, exits 1 and counts it as bad.
 
