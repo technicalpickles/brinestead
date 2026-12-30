@@ -20,6 +20,7 @@
 # how far the merge may go, and docs/runbooks/mill-runner.md#landing-what-i-approved has what each means:
 #   "within-rules"      only what GitHub calls clean. sb's owner-approved lock needs no more.
 #   "past-admins-only"  also past a restrict-updates rule, with --admin. dotfiles' lock needs this.
+# Either way the default branch has to require its real checks. With none required, nothing is merged.
 #
 # local/tiers.toml uses the same schema for private repositories.
 # Code defines the tiers (src/tiers.rs); this file only assigns repositories to them.
