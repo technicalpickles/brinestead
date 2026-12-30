@@ -14,7 +14,7 @@ mkdir -p "$TMP/root/scripts"
 cp "$here/mill-repo" "$here/mill-tick" "$TMP/root/scripts/"
 step=mill/workflows/gated-quick-fix/scripts
 mkdir -p "$TMP/root/$step"
-cp "$here/../$step/declared-test" "$TMP/root/$step/"
+cp "$here/../$step/declared-test.py" "$TMP/root/$step/"
 
 # gh answers from $CASE/api/<path without the query>. No file is a 404. Anything but a plain GET fails.
 cat >"$TMP/bin/gh" <<'STUB'

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Say how a repository declares that it is tested: a mise task named test, else npm.
 
-  declared-test    in a run's checkout: print mise or npm, or say on stderr why nothing may be run
+  declared-test.py    in a run's checkout: print mise or npm, or say on stderr why nothing may be run
 
 The answer comes from the commit the run branched from. The run wrote the checkout, so anything in it that
 could change the command has to be as that commit has it, or nothing is run.

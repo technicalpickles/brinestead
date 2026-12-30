@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the tests the repository declares, as declared-test beside this reads it from the commit the run branched
+# Run the tests the repository declares, as declared-test.py beside this reads it from the commit the run branched
 # from: its mise task named test, else npm (install, build, test).
 #
 # mill hands a failed check's stderr to the session as its next prompt and drops stdout, so all output
@@ -11,7 +11,7 @@ set -euo pipefail
 [ "${1:-}" = --boxed ] || exec mill-box "$0" --boxed
 exec >&2
 
-kind=$(python3 -I "$(dirname "$0")/declared-test")
+kind=$(python3 -I "$(dirname "$0")/declared-test.py")
 
 # The box's home outlasts the session, which can write settings there that change what a command does.
 HOME=$(mktemp -d "${TMPDIR:-/tmp}/test-home.XXXXXX")

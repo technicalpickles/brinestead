@@ -52,7 +52,7 @@ def load(name, path):
 # mill-tick's own reading of tiers.toml, skift and repository names, so the two can't disagree. And the test
 # step's own reading of what a repository declares.
 tick = load("mill_tick", "scripts/mill-tick")
-declared_test = load("declared_test", "mill/workflows/gated-quick-fix/scripts/declared-test")
+declared_test = load("declared_test", "mill/workflows/gated-quick-fix/scripts/declared-test.py")
 
 OK, MISSING, UNKNOWN = "ok", "missing", "unknown"
 # GitHub's fixed ids: the Actions app, which a required status is pinned to, and the admin role.

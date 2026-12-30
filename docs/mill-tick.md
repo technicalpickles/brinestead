@@ -23,7 +23,7 @@ A security finding goes first. When none is eligible, the tick looks at the open
 | A mise task named `test`, in a config file or as a file task at the root | `mise run test` | The task does its own. |
 | `package.json` at the root | `npm ci`, the `build` script if there is one, `npm test` | `npm ci` |
 
-With neither, the step fails and the run parks. Passing would open a pull request that looks tested and isn't. The files mise looks for are listed in [`declared-test`](../mill/workflows/gated-quick-fix/scripts/declared-test), which `scripts/mill-repo` reads too. A task reached only through `[task_config] includes` isn't seen.
+With neither, the step fails and the run parks. Passing would open a pull request that looks tested and isn't. The files mise looks for are listed in [`declared-test.py`](../mill/workflows/gated-quick-fix/scripts/declared-test.py), which `scripts/mill-repo` reads too. A task reached only through `[task_config] includes` isn't seen.
 
 **A run can't change how it's tested.** For a mise task, every mise config, task file, `.tool-versions` and `.npmrc` at the root has to be as that commit has it, including files git ignores. For npm, `.npmrc` and the install, build and test scripts in `package.json` do. Otherwise nothing runs, so a node that asks for one of those changes parks, for a person to make. Three things this doesn't cover:
 
