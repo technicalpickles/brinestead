@@ -8,9 +8,9 @@ In the mill-runner VM, root starts it as `mill-tick@<repo>.service`, and `script
 
 ## Ordinary nodes
 
-A security finding goes first. When none is eligible, the tick looks at the open nodes labelled `mill-ready` and takes the one with the highest priority, then the oldest. It runs the `gated-quick-fix` workflow, which opens a pull request and waits at a gate. [The design](plans/2026-12-15-mill-general-lane.md) has the reasons.
+A security finding goes first. When none is eligible, the tick looks at the open nodes labelled `mill-ready` and takes the one with the highest priority, then the oldest. It runs the `gated-quick-fix` workflow, which opens a pull request and waits at its last step, `merge-decision`. [Steps and gates, by name](mill-gates.md) says what each gate is and where it's defined. [The design](plans/2026-12-15-mill-general-lane.md) has the reasons.
 
-**A waiting pull request doesn't stop the next node.** A repository may have three of mill's pull requests waiting at their merge gates (`MAX_OPEN_PRS` in the script), and at three it starts no other ordinary node there until you answer one. Runs still go one at a time. Each starts from the default branch as it is then, without the changes that still wait, so two waiting pull requests can conflict, and CI on one says nothing about both together. Each node has its own branch and its own gate, so answering one gate moves that node only. A run whose gate you answered goes before any new one.
+**A waiting pull request doesn't stop the next node.** A repository may have three of mill's pull requests waiting at `merge-decision` (`MAX_OPEN_PRS` in the script), and at three it starts no other ordinary node there until you answer one. Runs still go one at a time. Each starts from the default branch as it is then, without the changes that still wait, so two waiting pull requests can conflict, and CI on one says nothing about both together. Each node has its own branch and its own gate, so answering one gate moves that node only. A run whose gate you answered goes before any new one.
 
 **To mark a node,** read its title and body first. They tell mill what to build, and they can end up in the pull request. Then set the label with `skift update <node> -l mill-ready`. That replaces the node's labels, so repeat `-l` for each one it already has. Only I set it, or a session I tell to. skift doesn't enforce that, and the tick can't see who set it or whether the text changed afterwards. Leave the label on until the node is done, because the tick needs it to finish the run after you answer the gate.
 
@@ -40,8 +40,8 @@ With neither, the step fails and the run parks. Passing would open a pull reques
 - A node in a repository that doesn't declare `fair_game = ["mill"]`. `untrusted_input` isn't needed here.
 - A node that is held, blocked, claimed or not ready, that only a person can complete, or that had three bad runs.
 - A node labelled `mine` or `untrusted-input`, and any security finding. Those have their own rules.
-- Every marked node in a repository where a worker has a node, a mill gate other than a merge gate is open (a run parked or can't go on), or another node's run started, hasn't waited at its merge gate and that node is still open. To free a repository from an abandoned run, close its node.
-- Every marked node in a repository with three pull requests waiting at merge gates, except one whose own gate you answered.
+- Every marked node in a repository where a worker has a node, a mill gate other than `merge-decision` is open (a run parked or can't go on), or another node's run started, hasn't waited at `merge-decision` and that node is still open. To free a repository from an abandoned run, close its node.
+- Every marked node in a repository with three pull requests waiting at `merge-decision`, except one whose own gate you answered.
 
 **To see what it would do,** run a dry run. It names the node it would take, and prints the reason for every other marked node. When a finding is taken it doesn't look at marked nodes, and says so.
 
@@ -71,7 +71,7 @@ mill's sessions and checks run in [a box](runbooks/mill-runner.md#the-box) that 
 
 | Limit | Value | Why |
 | --- | --- | --- |
-| One run | 6 hours | The steps before the merge gate may take 257 minutes at their own timeouts for a finding, and less for an ordinary node, so this leaves more than an hour and a half for retries. |
+| One run | 6 hours | The steps before `merge-decision` may take 257 minutes at their own timeouts for a finding, and less for an ordinary node, so this leaves more than an hour and a half for retries. |
 | Bad runs of one node | three | Each tick would resume the run, so after three that didn't end well the tick refuses the node. |
 
 The token's renewal and age limits are the token unit's ([the runbook](runbooks/mill-runner.md#the-token)). When it can't renew, systemd stops the tick, which stops mill as below.

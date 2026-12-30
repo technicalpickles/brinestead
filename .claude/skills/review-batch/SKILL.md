@@ -28,7 +28,7 @@ The script needs `gh` and `skift`, so it runs on the Mac. A phone session that r
 
 | Who wrote it | How it gets in |
 |---|---|
-| mill | Its open merge gate in skift. No label, and nothing to do. |
+| mill | Its open `merge-decision` gate in skift. No label, and nothing to do. |
 | Anyone else, agents working as Josh included | The `ready-for-josh` label |
 
 `ready-for-josh` means **an agent verified this head, and it's Josh's turn**. Agents open pull requests under Josh's account, so author and draft state can't tell a verified one from an old leftover.

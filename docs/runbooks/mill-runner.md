@@ -480,7 +480,7 @@ An approval has one open task at most. When the reason changes, the task is rewr
 
 I hear nothing about a pull request whose work I dropped or completed myself, because that says I'm done with it. If mill's own run completed the work and the approved pull request is still open, I do.
 
-**If I complete the merge gate by hand,** the script never looks at that pull request again, approved or not. It closes the task it had, and merging or closing the pull request is up to me.
+**If I complete `merge-decision` by hand,** the script never looks at that pull request again, approved or not. It closes the task it had, and merging or closing the pull request is up to me.
 
 **To turn it on,** add the value for the repository's lock and pull that on the Mac's main checkout. `scripts/mill-land --dry-run` then says what it would do. Taking the line out turns it off.
 
@@ -635,7 +635,7 @@ Once, on the VM that already ran mill without it. In this order, because the boo
    orb -m mill-runner -u root systemctl is-active mill-tick@sb
    ```
 
-2. **Look for runs that stopped partway,** with `orb -m mill-runner -u mill mill status --socket /run/mill/mill.sock`. A run that waits at its merge gate can stay. Any other has its session in `mill`'s home, where the box can't see it, so [restart it](../mill-tick.md#time-limits).
+2. **Look for runs that stopped partway,** with `orb -m mill-runner -u mill mill status --socket /run/mill/mill.sock`. A run that waits at `merge-decision` can stay. Any other has its session in `mill`'s home, where the box can't see it, so [restart it](../mill-tick.md#time-limits).
 3. **Josh: make the Claude token and put it on the VM,** as in [The Claude token](#the-claude-token).
 4. **Build,** from an up-to-date checkout of `main` on the Mac:
 
