@@ -4,6 +4,7 @@ case's verdict, a stub orb, and real git on a local origin. No case reaches the 
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -372,6 +373,18 @@ class Case(unittest.TestCase):
         self.run_it()
         self.assertEqual((self.node("app#2")["status"], self.tasks(), len(self.sessions())), ("done", [], 1))
 
+    def test_stopped_before_its_first_restart(self):
+        self.answer(BROKEN)
+        self.set_vm(state="stopped")
+        self.run_it(rc=1)
+        node = self.node("app#2")
+        node["comments"] = [c for c in node["comments"] if "restart try" not in c["body"]]
+        self.world["requests"] = {k: v for k, v in self.world["requests"].items() if "restart-try" not in k}
+        self.put()
+        self.set_vm()
+        self.run_it()
+        self.assertEqual((self.node("app#2")["status"], len(self.sessions())), ("done", 1))
+
     def second_check(self):
         """mill's second pull request is merged too, and mill-finish files its `validate` node."""
         self.get()
@@ -474,6 +487,7 @@ class Case(unittest.TestCase):
     def test_a_crash_counts_as_a_try(self):
         self.answer(WORKS, "crash")
         self.run_it(rc=-9)
+        self.addCleanup(shutil.rmtree, Path(self.sessions()[0]["cwd"]).parent)  # a killed run can't remove its folder
         self.run_it()
         self.assertIn("last try gave no verdict", self.out)
         self.assertEqual(len(self.sessions()), 1)
