@@ -208,6 +208,7 @@ steps:
           scripts/mill-finish files a validate node, makes it block
           {{.NodeRef}}, and completes this node. A closed gate means merged,
           not done: {{.NodeRef}} stays open until the validate node closes.
+          Dropping the validate node skips the check.
 
           It leaves this node alone once you've reopened it, held it or
           commented on it in skift. Then it's yours to complete, and if no

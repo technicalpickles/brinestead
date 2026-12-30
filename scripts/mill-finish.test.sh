@@ -65,6 +65,8 @@ elif args[0] == "link":
         world["edges"].append({"from": ids[args[1]], "to": ids[args[2]], "kind": "blocks"})
         for g in world["gates"]:  # what a person does to the gate between the link and the completion
             g.update(world.get("meanwhile", {}))
+        for v in world["validations"]:  # and to the validate node
+            v.update(world.get("validation_meanwhile", {}))
     write(link)
     out = {}
 elif args[0] == "complete":
@@ -153,7 +155,7 @@ run
 check "merged by Josh: files the validation, links it, then completes the gate" "0 create link complete" "$rc $(verbs)"
 check "  one validate node, blocking the work node, and the gate closed" "1 1 done" "$(state)"
 check "  the gate's result says merged, not done, and names the check" "yes yes" \
-  "$(says "Merged, not done:" writes) $(says "app#1 stays open until app#101" writes)"
+  "$(says "That alone doesn't make it done" writes) $(says "app#1 stays open until app#101" writes)"
 check "  labelled validate only, for nobody" "validate no" \
   "$(jq -r '.validations[0].labels | join(",")' "$CASE/world.json") $(says "assignee" writes)"
 check "  its body stands alone: the commit, the work node, and no pull request" "yes yes no" \
@@ -235,7 +237,7 @@ left "a finding's gate, by its label" "app#1 is a security finding" 'work["label
 left "a finding's gate, by its title" "app#1 is a security finding" \
   'work["title"] = "security-alerts: 2 overdue on technicalpickles/app (high)"'
 left "a work node closed already" "app#1 is already closed" 'work["status"] = "done"'
-left "a held gate" "a person has reopened, held" 'gate["held"] = True'
+left "a held gate" "or its project is held" 'gate["held"] = True'
 left "a gate a person completed and reopened, or commented on" "a person has reopened" 'gate["human_touched"] = True'
 left "a dropped validation" "was dropped" 'world["validations"] = [check(status="dropped")]'
 
@@ -254,8 +256,18 @@ during() {
   check "left: a gate $1 during the pass" "0 create link yes" "$rc $(verbs) $(says "$3" out)"
 }
 during "commented on" '{"human_touched": True}' "a person has reopened, held"
-during "held" '{"held": True}' "a person has reopened, held"
+during "held" '{"held": True}' "or its project is held"
 during "completed" '{"status": "done", "human_touched": True}' "it was answered"
+
+# The validate node changes in the same moment. A dropped one holds nothing, so the gate has to stay.
+new 'world["validation_meanwhile"] = {"status": "dropped"}'
+run
+check "left: a validation dropped during the pass" "0 create link yes open" \
+  "$rc $(verbs) $(says "was dropped" out) $(jq -r '.gates[0].status' "$CASE/world.json")"
+new 'world["validations"] = [check(status="done")]; world["edges"] = [linked()]'
+run
+check "a validation already done: the gate closes, and nothing is said to wait" "0 complete yes no" \
+  "$rc $(verbs) $(says "app#101 has already checked it" writes) $(says "stays open until" writes)"
 
 new 'world["skift_down"] = True'
 run

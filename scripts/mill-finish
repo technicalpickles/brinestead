@@ -157,7 +157,9 @@ def untouched(ref):
     now = tick.skift("node", "show", ref)["node"]
     if now["status"] != "open":
         raise Leave("it was answered while this ran")
-    if now.get("human_touched") or now.get("held"):
+    if now.get("held"):
+        raise Leave("it, its work node or its project is held")
+    if now.get("human_touched"):
         raise Leave("a person has reopened, held, edited or commented on it, so it's yours to complete")
 
 
@@ -167,15 +169,24 @@ def validation(slug, commit):
     found = [n for n in nodes if commit in n.get("body", "")]
     live = [n for n in found if n["status"] != "dropped"]
     if found and not live:
-        raise Leave(f"{found[0]['reference']}, the validation of {commit[:7]}, was dropped, so it's yours to complete")
+        raise dropped(found[0]["reference"], commit)
     return min(live, key=lambda n: int(n["reference"].rpartition("#")[2]), default=None)
 
 
-def blocks(ref, work):
-    """Whether skift has the edge that keeps the work node waiting on this one."""
+def dropped(ref, commit):
+    return Leave(f"{ref}, the validation of {commit[:7]}, was dropped, so it's yours to complete")
+
+
+def linked(ref, work, commit):
+    """The `validate` node's status when skift has the edge that keeps the work node waiting on it, else
+    None. Read afresh, and a dropped one raises Leave: in skift it would hold nothing."""
     shown = tick.skift("node", "show", ref)
-    edge = (shown["node"]["id"], work["id"], "blocks")
-    return any((e.get("from"), e.get("to"), e.get("kind")) == edge for e in shown.get("edges", []))
+    node = shown["node"]
+    if node["status"] == "dropped":
+        raise dropped(ref, commit)
+    edge = (node["id"], work["id"], "blocks")
+    found = any((e.get("from"), e.get("to"), e.get("kind")) == edge for e in shown.get("edges", []))
+    return node["status"] if found else None
 
 
 def finish(gate, dry_run):
@@ -208,15 +219,17 @@ def finish(gate, dry_run):
             raise tick.Stop("skift does not list the validate node just filed")
         say(f"filed {check['reference']} to validate {work_ref} at {commit[:7]}")
     ref = check["reference"]
-    if not blocks(ref, work):
+    if not (status := linked(ref, work, commit)):
         run("skift", "link", ref, work_ref)
-        if not blocks(ref, work):
+        if not (status := linked(ref, work, commit)):
             raise tick.Stop(f"skift does not show {ref} blocking {work_ref}")
     untouched(gate_ref)
+    waits = f"{work_ref} stays open until {ref} has checked it" if status == "open" else \
+        f"{ref} has already checked it, so {work_ref} no longer waits on that"
     run("skift", "complete", gate_ref, "--result",
-        f"Merged, not done: {tick.OWNER} merged {pr['url']} as {commit}. {work_ref} stays open until {ref} "
-        "has checked it. Completed by scripts/mill-finish.")
-    say(f"completed {gate_ref}: {pr['url']} is merged, and {work_ref} waits on {ref}")
+        f"Merged: {tick.OWNER} merged {pr['url']} as {commit}. That alone doesn't make it done. {waits}. "
+        "Completed by scripts/mill-finish.")
+    say(f"completed {gate_ref}: {pr['url']} is merged. {waits[0].upper()}{waits[1:]}")
 
 
 def main(argv):
