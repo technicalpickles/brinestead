@@ -65,7 +65,7 @@ On an event, say in a sentence or two which node it is, by title, which step end
 
 ## Before you call a run stuck
 
-`waiting` at `merge` is normal, and stays that way after the pull request merges, until something ends the run. So look at the pull request first. One call covers every run on a repository:
+`waiting` at `merge-decision` is normal, and stays that way after the pull request merges, until something ends the run. So look at the pull request first. One call covers every run on a repository:
 
 ```bash
 gh pr list -R <owner>/<repo> --state all --limit 100 --json number,title,state,createdAt,mergedAt,headRefName,url
@@ -85,16 +85,16 @@ gh pr list -R <owner>/<repo> --state all --limit 100 --json number,title,state,c
 
 ## Gates
 
-`explain` names the gate. Read the gate's own text first, because it says what completing it does. Answer with `skift complete <gate> --result "<what was decided and why>"`, and only when the ids match Josh's skift.
+`explain` names the gate. [Steps and gates, by name](../../../docs/mill-gates.md) lists every kind and where it's defined. Read the gate's own text first, because it says what completing it does. Answer with `skift complete <gate> --result "<what was decided and why>"`, and only when the ids match Josh's skift.
 
 | Why it waits | Who answers | How |
 |---|---|---|
-| The model provider was down and used up the retries | You, once it's back | A model step in that VM must have succeeded since, with a `usage` line in its `logs`. Your own session working proves nothing about the VM. Never complete the gate while the provider is down: the new attempts fail within a minute. With no such step, tell Josh. |
-| The merge gate of a pull request Josh merged | `scripts/mill-finish`, before each tick | Run `scripts/mill-finish --dry-run`, which says why it's left or what it would do. A closed gate means merged, not done: the work node waits on its `validate` node. If the script leaves the gate, tell Josh why. Don't complete it or comment on it for him: written as Josh, either one is the last word on it. If someone other than Josh merged it, stop and tell him now. |
-| A `validate` node, after the merge | `scripts/mill-validate`, after a tick | It checks the work on the Mac, records the result, and has mill start broken work over once, see [docs/mill-tick.md](../../../docs/mill-tick.md#time-limits). Don't claim the node, because mill then starts nothing in that repository. Don't complete it either: when the work is broken, that marks it done. `scripts/mill-validate --restart`, for work that came out broken twice, is Josh's to run. |
-| A merge or a plan to approve | Josh | Link it, and recommend. Never approve it for him: where `tiers.toml` has `merge_on_approval`, `scripts/mill-land` merges what he approved. A comment on the pull request after that stops it. |
+| Parked run (filed by mill's circuit breaker): the model provider was down and used up the retries | You, once it's back | A model step in that VM must have succeeded since, with a `usage` line in its `logs`. Your own session working proves nothing about the VM. Never complete the gate while the provider is down: the new attempts fail within a minute. With no such step, tell Josh. |
+| `merge-decision` (mill gate step, our workflows), once Josh has merged the pull request | `scripts/mill-finish`, before each tick | Run `scripts/mill-finish --dry-run`, which says why it's left or what it would do. A closed gate means merged, not done: the work node waits on its `validate` node. If the script leaves the gate, tell Josh why. Don't complete it or comment on it for him: written as Josh, either one is the last word on it. If someone other than Josh merged it, stop and tell him now. |
+| A `validate` node (skift node, not a gate), after the merge | `scripts/mill-validate`, after a tick | It checks the work on the Mac, records the result, and has mill start broken work over once, see [docs/mill-tick.md](../../../docs/mill-tick.md#time-limits). Don't claim the node, because mill then starts nothing in that repository. Don't complete it either: when the work is broken, that marks it done. `scripts/mill-validate --restart`, for work that came out broken twice, is Josh's to run. |
+| A pull request to approve (GitHub review), or a plan (`plan-approval`, a mill gate step our workflows don't have) | Josh | Link it, and recommend. Never approve it for him: where `tiers.toml` has `merge_on_approval`, `scripts/mill-land` merges what he approved. A comment on the pull request after that stops it. |
 | An approved pull request that hasn't merged, or an open task labelled `mill-land` | Josh, once `scripts/mill-land --dry-run` says it's stuck | Give him its reason. |
-| Retries spent on real findings | Josh | Say what each round found and what the session said it couldn't do, and recommend. |
+| Parked run: retries spent on real findings | Josh | Say what each round found and what the session said it couldn't do, and recommend. |
 | A decision the session wouldn't make | Josh | Give the requirement in its own words, the options with their costs, and a recommendation. |
 | A merge conflict | Josh | Recommend a fix. Pushing to the branch leaves the VM's checkout behind, and nobody has tried repairing one here. |
 | Anything else | Josh | |
@@ -123,6 +123,7 @@ Leave out hostnames, addresses and secrets. Use `p0` if it can damage `main`, `p
 
 ## Report
 
+- Give a step or gate its name, its type and where it's defined the first time you mention it: "`merge-decision` (mill gate step, brinestead's `gated-quick-fix`)". Never just "the gate". Say "GitHub approval" for a review on a pull request.
 - Use the title first, then the reference: "Cache the search index (`app#17`)". If the node isn't in Josh's skift, use the pull request's title.
 - Start with what needs Josh, then what is running, what finished, what is left over, and what you filed or held.
 - Put runs in the same state under one line that says the state once, and list their titles.
