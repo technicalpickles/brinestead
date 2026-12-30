@@ -144,6 +144,17 @@ class List(Case):
         self.assertIn("Look at: the retry loop\n   Verified by: an agent", out)
         self.assertEqual(self.writes(), [])
 
+    def test_a_mill_gate_says_what_the_merge_leaves(self):
+        asked = f"Pull request: https://github.com/{REPO}/pull/1\n\nThen merge.\n\n"
+        record = ("Judged commit: " + "a1" * 20 + "\n\n## Not done\nNothing.\n\n## After merging\n{}\n\n"
+                  "## Side notes\n- A bug next door.\n\n## Done\n- The fix: `a.py:3`\n")
+        for after, want in (("- Run `scripts/install` on the Mac.", "after merging: Run `scripts/install` on the Mac.\n"),
+                            ("Nothing.", "nothing\n")):
+            self.have(pr(1, labelled=False, comments=[]), gates=[gate(9, 1, body=asked + record.format(after))])
+            self.assertIn("   Left once merged: " + want, self.run_script())
+        self.have(pr(1, labelled=False, comments=[]), gates=[gate(9, 1)])
+        self.assertNotIn("Left once merged", self.run_script())
+
     def test_mill_gates_need_no_label(self):
         self.have(pr(1, labelled=False, comments=[]), pr(2, labelled=False), gates=[gate(9, 1)])
         out = self.run_script()

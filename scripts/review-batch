@@ -37,8 +37,6 @@ LABEL = "ready-for-josh"
 LABEL_COLOR = "1d76db"
 LABEL_DESCRIPTION = "An agent verified this head. Josh's turn to review."
 MARKER = re.compile(r"<!-- review-batch head=([0-9a-f]{40}) -->")
-MERGE_GATE_STEP = "mill-step-merge-decision"
-GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
 # The status a locked default branch waits on. It goes green when Josh says yes, so it isn't CI.
 OWNER_STATUS = "owner-approved"
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
@@ -50,16 +48,18 @@ RETRY_SECONDS = 2
 PR_REF = re.compile(r"(?:https://github\.com/)?(?:([A-Za-z0-9-]+)/)?([A-Za-z0-9._-]+)(?:#|/pull/)(\d+)/?")
 
 
-def load_mill_tick():
-    """For its owner, gate label and skift paging, so the two can't disagree."""
+def load_mill_finish():
+    """For how it reads mill's merge gates, and mill-tick through it for the owner, gate label and skift
+    paging, so they can't disagree."""
     sys.dont_write_bytecode = True
-    loader = importlib.machinery.SourceFileLoader("mill_tick", str(ROOT / "scripts" / "mill-tick"))
+    loader = importlib.machinery.SourceFileLoader("mill_finish", str(ROOT / "scripts" / "mill-finish"))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
     return module
 
 
-tick = load_mill_tick()
+mill_finish = load_mill_finish()
+tick = mill_finish.tick
 
 
 class Unread(Exception):
@@ -192,6 +192,15 @@ def about(body):
     return ""
 
 
+def left(gate):
+    """What the run's whats-left step, quoted in its gate, says is left after the merge. None without one."""
+    record = mill_finish.whats_left(gate["body"]) if gate else None
+    if not record:
+        return None
+    _, said = record
+    return [one_line(f"{name.lower()}: {item}") for name in ("Not done", "After merging") for item in said[name]]
+
+
 def entry(repo, pr, gate):
     found = verification(pr)
     current = found if found and found[0] == pr["headRefOid"] else None
@@ -212,7 +221,7 @@ def entry(repo, pr, gate):
             look += f" and {pr['changedFiles'] - 4} more"
     return {"repo": repo, "number": pr["number"], "url": pr["url"], "title": one_line(pr["title"]),
             "added": pr["additions"], "removed": pr["deletions"], "files": pr["changedFiles"],
-            "about": about(pr["body"]), "look": look, "by": by,
+            "about": about(pr["body"]), "look": look, "by": by, "left": left(gate),
             "head": pr["headRefName"], "base": pr["baseRefName"], "fork": pr["isCrossRepository"]}
 
 
@@ -231,8 +240,8 @@ def gates():
                             "--view", "full")
     merges, others = {}, []
     for node in nodes:
-        found = GATE_PULL_REQUEST.search(node.get("body", ""))
-        if MERGE_GATE_STEP in node.get("labels", []) and found and found.group(1).split("/")[0] == tick.OWNER:
+        found = mill_finish.GATE_PULL_REQUEST.search(node.get("body", ""))
+        if mill_finish.MERGE_GATE_STEP in node.get("labels", []) and found and found.group(1).split("/")[0] == tick.OWNER:
             merges[(found.group(1), int(found.group(2)))] = node
         else:
             others.append(f"{node['reference']}: {one_line(node.get('title'))}")
@@ -342,6 +351,8 @@ def show(ready, not_ready, others, approved, unread, limit):
         if i["about"]:
             print(f"   Changes: {i['about']}")
         print(f"   Look at: {i['look']}\n   Verified by: {i['by']}")
+        if i["left"] is not None:
+            print(f"   Left once merged: {'; '.join(i['left']) or 'nothing'}")
     if len(ready) > limit:
         print(f"\n{len(ready) - limit} more after these.")
     for heading, lines in (("Not ready", not_ready), ("mill also waits on you, not for a review", others),

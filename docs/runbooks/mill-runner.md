@@ -171,6 +171,8 @@ What the lines ask for, when one says `missing`:
    A workflow that sets its own `permissions` still gets what it asks for, so look for a write one that runs a pull request's code.
 4. **A `SECURITY.md`** that says who can merge, tag and publish, and what's left open.
 
+If merging doesn't finish a change there (it needs a deploy, a release, or an install on the Mac), `scripts/mill-repo` can't tell. Add a line for the repository to the list in `mill/workflows/gated-quick-fix/skills/whats-left/SKILL.md`. Without one, a gate completes on merge unless the node itself names the step.
+
 What it costs: with the admins-only lock, every merge into the default branch needs the admin bypass (the box on the web, or `gh pr merge --admin`), and nothing can auto-merge there. With `owner-approved`, my own pull requests auto-merge, and mill's and Renovate's wait for my approval.
 
 ### Moving to `owner-approved`
@@ -440,7 +442,7 @@ scripts/install-mill-start sb
 
 It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`.
 
-Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-finish`, which [completes the gate](../mill-tick.md#time-limits) of each pull request I've merged. Its lines go to the same log. If it fails, or takes more than 5 minutes, `mill-start` says so and carries on.
+Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-finish`, which [completes the gate](../mill-tick.md#time-limits) of each pull request I've merged that leaves nothing to do. Its lines go to the same log. If it fails, or takes more than 5 minutes, `mill-start` says so and carries on.
 
 **Merging doesn't update the VM.** Its checkout, which has `budget.toml`, `tiers.toml`, the tick and the workflows, moves only when you run `scripts/mill-vm-bootstrap`. When it's behind the `origin/main` the Mac last fetched, `mill-start` logs a `WARNING` line before the line that says what happened, and carries on. It doesn't fetch, so a Mac checkout that hasn't fetched since the merge says nothing.
 

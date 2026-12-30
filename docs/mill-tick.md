@@ -56,7 +56,7 @@ mill's sessions and checks run in [a box](runbooks/mill-runner.md#the-box) that 
 
 | Limit | Value | Why |
 | --- | --- | --- |
-| One run | 6 hours | The steps before the merge gate may take 257 minutes at their own timeouts for a finding, and less for an ordinary node, so this leaves more than an hour and a half for retries. |
+| One run | 6 hours | The steps before the merge gate may take 257 minutes at their own timeouts for a finding, and 267 for an ordinary node, so this leaves an hour and a half for retries. |
 | Bad runs of one node | three | Each tick would resume the run, so after three that didn't end well the tick refuses the node. |
 
 The token's renewal and age limits are the token unit's ([the runbook](runbooks/mill-runner.md#the-token)). When it can't renew, systemd stops the tick, which stops mill as below.
@@ -76,9 +76,11 @@ A run ends well when the node is closed or waits at the workflow's gate. Every o
 
 Don't drop the gate. A dropped gate still blocks its node, so nothing takes the node again. If its edge is removed too, the next run of the node leaves a comment and fails, and the node stays open. `mill restart` refuses a run that has failed, so drop that node and file it again.
 
-At the workflow's gate mill exits, and the node is blocked until a person answers. A finding that waits there isn't taken again. An ordinary node's gate counts toward the three above, and holds back no finding. After the answer, a later tick resumes the run, and mill closes the node. almanac files no second finding while one is open, but if the backlog does have a newer one, the tick takes that one, and never goes back to the older node. The older node stays open with its gate answered, so close it by hand once its pull request is merged.
+At the workflow's gate mill exits, and the node is blocked until a person answers. A finding that waits there isn't taken again. An ordinary node's gate counts toward the three above until it's answered, merged or not, and holds back no finding. A merged one that's still open is waiting for me to deploy or finish something. After the answer, a later tick resumes the run, and mill closes the node. almanac files no second finding while one is open, but if the backlog does have a newer one, the tick takes that one, and never goes back to the older node. The older node stays open with its gate answered, so close it by hand once its pull request is merged.
 
-Merging the pull request is an answer: before each tick, `scripts/mill-start` runs `scripts/mill-finish` on the Mac, which completes the gate as me once GitHub says I merged the run's pull request. It leaves every other gate, a parked run's included, and `scripts/mill-finish --dry-run` says why for each. If the run left something undone, file a node for it.
+Merging an ordinary node's pull request completes its gate when nothing is left to do. After `review` approves, the same session's `whats-left` step sorts what the node asks for into done, not done and after merging, such as a deploy. The gate ends with that list, and `scripts/review-batch` shows what's left on it, so I see it before I merge. Before each tick, `scripts/mill-start` runs `scripts/mill-finish` on the Mac. It completes the gate as me when I merged the pull request and the list says nothing is left, and puts any side notes in the gate's result.
+
+Every other gate waits for a person, and `scripts/mill-finish --dry-run` says why for each. That covers a merge with something left, a missing or unreadable list, or one about another commit than the merged one: "Update branch" makes a new commit. It covers a merge that was reverted, and any gate a person has reopened, held, edited or commented on in skift, so a comment on a gate keeps it open. It also covers a parked run's gate and every finding's gate, because `dependency-alerts` has no `whats-left` step.
 
 When a step runs out of retries, mill parks the run: it files a gate of its own that asks a person what to do, and exits 0. The node is blocked the same way, but the tick logs the run as `parked`, exits 1 and counts it as bad.
 

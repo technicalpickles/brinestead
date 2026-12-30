@@ -47,7 +47,7 @@ gh pr list -R <owner>/<repo> --state all --limit 100 --json number,title,state,c
 
 | The pull request | What to report |
 |---|---|
-| Merged | The work is done and the run is left over. It isn't stuck, and nothing is urgent. `scripts/mill-finish` closes its gate, see [Gates](#gates). |
+| Merged | The work is done and the run is left over. It isn't stuck, and nothing is urgent. `scripts/mill-finish` closes its gate if nothing is left to do, see [Gates](#gates). |
 | Open | It waits for Josh to review and merge. Give the link and the CI state. |
 | Closed, not merged | Ask Josh whether he rejected it. |
 | None | Call `explain`, then `inspect` and `logs` for the step it names. Report the cause, not the status. |
@@ -61,7 +61,7 @@ gh pr list -R <owner>/<repo> --state all --limit 100 --json number,title,state,c
 | Why it waits | Who answers | How |
 |---|---|---|
 | The model provider was down and used up the retries | You, once it's back | A model step in that VM must have succeeded since, with a `usage` line in its `logs`. Your own session working proves nothing about the VM. Never complete the gate while the provider is down: the new attempts fail within a minute. With no such step, tell Josh. |
-| The merge gate of a pull request Josh merged | `scripts/mill-finish`, before each tick | Nothing to do unless it's still open. Then run `scripts/mill-finish --dry-run`, which says why it's left or that it would complete it. If someone other than Josh merged it, stop and tell him now. File nodes for whatever a merged run left undone, even after its gate closed. |
+| The merge gate of a pull request Josh merged | `scripts/mill-finish`, before each tick, when nothing is left to do. Otherwise Josh | Run `scripts/mill-finish --dry-run`, which says why it's left or that it would complete it. Tell Josh what's left: work the change didn't do, or a step after merging, such as a deploy. Offer to file a node for undone work. Don't complete the gate for him, and don't comment on it: any write to a gate as Josh keeps it open for good. If someone other than Josh merged it, stop and tell him now. |
 | A merge or a plan to approve | Josh | Link it, and recommend. |
 | Retries spent on real findings | Josh | Say what each round found and what the session said it couldn't do, and recommend. |
 | A decision the session wouldn't make | Josh | Give the requirement in its own words, the options with their costs, and a recommendation. |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Complete the merge gate of every mill pull request that Josh has merged.
+"""Complete the merge gate of every mill pull request that Josh has merged and that left nothing to do.
 
   scripts/mill-finish [--dry-run]
 
@@ -11,9 +11,16 @@ It reads skift's open mill-gate nodes, and completes a merge gate only when all 
   - it is the newest pull request from that repository's own mill/<slug>-<n> branch, the run's,
     and it goes to the default branch
   - GitHub says it merged, and technicalpickles merged it
+  - no person has ever written to the gate in skift. One that was completed and reopened is a person's
+    from then on, and so is one with a person's comment or hold, released or not
+  - the run's whats-left record, on the work node, judged the very commit that merged, and says nothing
+    is undone and nothing has to happen after merging
+  - no commit on the default branch since then says it reverts the pull request
 
-The gate's text only picks which pull request to check. Every other fact comes from skift's graph and
-from GitHub. Anything else is left, with a line saying why. A parked run's gate and a mill-blocked
+The record is what the reviewer's session answered in mill/workflows/gated-quick-fix's whats-left step. A
+run without one, a security finding's included, keeps its gate for a person. The gate's text only picks
+which pull request to check. Every other fact comes from skift's graph and from GitHub. Anything else is
+left, with a line saying why, and what is left to do. A parked run's gate and a mill-blocked
 gate are not merge gates, so they are never completed. A completed gate is no longer open, so running
 it again does nothing. --dry-run prints what it would complete and writes nothing.
 
@@ -33,11 +40,18 @@ import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 MERGE_GATE_STEP = "mill-step-merge-decision"
 GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
-FIELDS = "number,url,state,mergedBy,mergeCommit,isCrossRepository,baseRefName"
+FIELDS = "number,url,title,state,mergedBy,mergedAt,mergeCommit,headRefOid,isCrossRepository,baseRefName"
+RUN_LABEL = "mill-run-"
+WHATS_LEFT_STEP = "whats-left"
+# The form mill/workflows/gated-quick-fix/skills/whats-left/SKILL.md asks for.
+SECTIONS = ("Not done", "After merging", "Side notes", "Done")
+WHATS_LEFT = re.compile(r"^Judged commit: ([0-9a-f]{40})\n\s*"
+                        + r"\n\s*".join(rf"^## {name}\n(.*?)" for name in SECTIONS) + r"\Z", re.M | re.S)
 
 
 def load_mill_tick():
@@ -68,8 +82,8 @@ def run(name, *command):
 
 
 def locate(gate):
-    """(repository, pull request) for a merge gate: the run's newest pull request, which is also the
-    one the gate names."""
+    """(repository, work node, pull request) for a merge gate: the run's newest pull request, which is
+    also the one the gate names."""
     labels = gate.get("labels", [])
     if MERGE_GATE_STEP not in labels:
         raise Leave("it is not a merge gate")
@@ -106,7 +120,7 @@ def locate(gate):
     default = run("gh", "repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name").strip()
     if newest["baseRefName"] != default:
         raise Leave(f"{newest['url']} goes to {newest['baseRefName']}, not {default}")
-    return repo, newest
+    return repo, work, newest
 
 
 def unmerged(pr):
@@ -119,20 +133,90 @@ def unmerged(pr):
     return None
 
 
+def bullets(section):
+    """A section's items, [] when it says "Nothing.", or None when it is neither."""
+    text = section.strip()
+    if text in ("Nothing.", "Nothing"):
+        return []
+    if not text.startswith("- "):
+        return None
+    return [" ".join(item.split()) for item in re.split(r"^- ", text, flags=re.M) if item.strip()]
+
+
+def whats_left(text):
+    """(judged commit, {section: its items}) from the record that ends a text, or None when it isn't in
+    the form the step asks for."""
+    found = WHATS_LEFT.search(text.strip())
+    if not found or len(re.findall(r"^## ", found.group(0), re.M)) != len(SECTIONS):
+        return None
+    said = dict(zip(SECTIONS, map(bullets, found.groups()[1:])))
+    if None in said.values() or not said["Done"]:
+        return None
+    return found.group(1), said
+
+
+def judged(gate, work, pr):
+    """The side notes, when the run's whats-left record says the merge was all that was left. Raises Leave
+    with what else there is."""
+    runs = [label.removeprefix(RUN_LABEL) for label in gate["labels"] if label.startswith(RUN_LABEL)]
+    records = [a for a in tick.skift("node", "show", work).get("artifacts", [])
+               if (a.get("metadata") or {}).get("step") == WHATS_LEFT_STEP and [a["metadata"].get("run_id")] == runs]
+    if not records:
+        raise Leave(f"{pr['url']} is merged, but its run has no record of what's left, so it's yours to complete")
+    # mill names an artifact for its run, step and attempt.
+    newest = max(records, key=lambda a: int(a["name"].rpartition("-")[2]))
+    text = "".join(part.get("text", {}).get("text", "") for part in newest["parts"])
+    record = whats_left(text) if text.startswith("Judged commit: ") else None
+    if not record:
+        raise Leave(f"{pr['url']} is merged, but the record of what's left, {newest['name']} on {work}, "
+                    "can't be read, so it's yours to complete")
+    commit, said = record
+    left = [f"{name.lower()}: {'; '.join(said[name])}" for name in ("Not done", "After merging") if said[name]]
+    if left:
+        raise Leave(f"{pr['url']} is merged, and this is left. {' | '.join(left)}")
+    if commit != pr["headRefOid"]:
+        raise Leave(f"{pr['url']} merged {pr['headRefOid'][:7]}, but what's left was judged at {commit[:7]}, "
+                    "so it's yours to complete")
+    return said["Side notes"]
+
+
+def reverted(repo, pr):
+    """The first line of a commit on the default branch that says it reverts this pull request, or None."""
+    own = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/pulls/{pr['number']}/commits"))
+    commits = [c["sha"] for page in own for c in page] + [pr["mergeCommit"]["oid"]]
+    since = json.loads(run("gh", "api", "--paginate", "--slurp",
+                           f"repos/{repo}/commits?sha={quote(pr['baseRefName'], safe='')}&since={pr['mergedAt']}"))
+    number = re.compile(rf"\breverts (?:{re.escape(repo)})?#{pr['number']}\b", re.I)
+    title = re.compile(rf"^Revert \"{re.escape(pr['title'])}(?: \(#{pr['number']}\))?\"")
+    for message in (c["commit"]["message"] for page in since for c in page):
+        shas = re.findall(r"\breverts commit ([0-9a-f]{7,40})", message, re.I)
+        if number.search(message) or title.search(message) or any(c.startswith(s) for s in shas for c in commits):
+            return message.splitlines()[0]
+    return None
+
+
 def finish(gate, dry_run):
     """Complete one gate, or raise Leave."""
-    _, pr = locate(gate)
+    repo, work, pr = locate(gate)
     if why := unmerged(pr):
         raise Leave(why)
     ref = gate["reference"]
-    commit = (pr["mergeCommit"] or {}).get("oid", "unknown")
-    result = (f"Merged by {tick.OWNER}: {pr['url']}, merge commit {commit}. "
-              "Completed by scripts/mill-finish.")
+    # mill files its gates as an agent. skift says human_touched for good once a person has written to a node,
+    # and it's the only trace of a completion that a reopened node shows.
+    if gate.get("human_touched"):
+        raise Leave("a person has reopened, held, edited or commented on it, so it's yours to complete")
+    notes = judged(gate, work, pr)
+    if by := reverted(repo, pr):
+        raise Leave(f"{pr['url']} was merged and then reverted: {by}")
+    result = (f"Merged by {tick.OWNER}: {pr['url']}, merge commit {pr['mergeCommit']['oid']}. The review session "
+              "found nothing left to do. Completed by scripts/mill-finish.")
+    if notes:
+        result += "\n\nSide notes, not asked for and not filed:\n" + "".join(f"\n- {note}" for note in notes)
     if dry_run:
         say(f"dry run: would complete {ref}: {result}")
         return
     run("skift", "complete", ref, "--result", result)
-    say(f"completed {ref}: {pr['url']} is merged")
+    say(f"completed {ref}: {pr['url']} is merged and nothing is left")
 
 
 def main(argv):
