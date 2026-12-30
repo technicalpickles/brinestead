@@ -7,29 +7,39 @@
 
 scripts/mill-finish files a `validate` node for each merged pull request, and the work node waits on it.
 scripts/mill-start starts this after each tick, with --when-idle, which applies scripts/budget-check.
---dry-run WORK takes the newest `validate` node of that work, whatever state it's in.
+--dry-run WORK takes the newest `validate` node of that work, even a completed one, as long as WORK is open.
 
 The check is a fresh headless Claude with one tool, Bash, in Claude Code's sandbox (settings()). It gets the
 work node's title, body and Josh's comments, the merged commit, and a fresh clone. It returns a verdict, and this
 script does all the skift reading and writing:
 
   works       completes the `validate` node with the proof
-  broken      comments on the work node. The first time, has mill start it over (restart()). After that, files a
-              task for Josh that blocks the `validate` node
+  broken      comments on the work node. Has mill start it over (restart()), if mill hasn't had it back before. After
+              that, files a task for Josh that blocks the `validate` node
   needs_josh  files the step that's left as a task for Josh that blocks the `validate` node
   no verdict  records no result. After MAX_TRIES, files a task for Josh that says so
 
 Each outcome is one skift patch, so it's recorded whole or not at all. Its request id is the `validate` node and
 the round, so it's recorded once. A round ends when Josh completes the task that blocks the node, and the node is
 then checked again. A try is a comment on the `validate` node, written before the session starts, so a crash counts.
+A result that skift refuses is dropped, so it's a failed try too.
+
+A result is only as good as the commit it was reached on. Before one that was kept is recorded, or a restart is tried
+again, the default branch must still be at that commit. If it moved, the work is checked again: "broken" was then about
+the old commit, and "works" completes the node. While the work node or the `validate` node is held, nothing is written.
 
 It doesn't claim the node. scripts/mill-tick starts nothing in a repository where a node is claimed, and a crash
 would hold it until the lease ran out. A lock on this Mac keeps it to one check at a time.
 
-mill starts work over by itself once, after the first broken result. The `validate` node completes only when `mill
-explain` in the VM confirms it: with the work's run still at its last step, mill would mark the work done with nobody
-having read the comment. Without that it tries again later, and after MAX_TRIES files a task for Josh. --restart does
-the same by hand, for a later broken result.
+mill starts work over by itself at most once per work node. The `validate` node completes only when `mill explain` in
+the VM confirms it: with the work's run still at its last step, mill would mark the work done with nobody having read
+the comment. Without that it tries again later, and after MAX_TRIES files a task for Josh. --restart does the same by
+hand, for a later broken result.
+
+How that's counted: a `validate` node that came out broken closes when mill has the work back. So a "Validation failed"
+comment from another `validate` node means that the one restart is spent, and Josh is asked. One from this same node
+means that no restart was confirmed, so a new broken result still gets it. Tries at a restart add up over the checks of
+a round, so a default branch that keeps moving can't put off asking Josh.
 
 Exit status: 0 done, nothing to check and a skip included; 1 skift, a check or a restart failed; 2 usage error.
 
@@ -84,7 +94,8 @@ RETRY_HOURS = 3
 # As mill-finish writes it, and as the first ones were written by hand.
 MERGED = re.compile(r"is merged into `([^`\s]+)` of ([\w.-]+/[\w.-]+) (?:as |\()([0-9a-f]{7,40})\b")
 # This script's own comments on a `validate` node: what happened, and in which round.
-NOTE = re.compile(r"mill-validate: (try|restart try|broken)\b.*, round (\d+)\Z")
+NOTE = re.compile(r"mill-validate: (try|restart try|broken|outdated)\b(?: at ([0-9a-f]{40}))?"
+                  r".*, round (\d+)(?:-(\d+))?\Z")
 FAILED = "Validation failed"
 # Package registries, for a project's own tests. GitHub isn't one: the pull request is there.
 HOSTS = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "index.crates.io", "static.crates.io",
@@ -138,6 +149,7 @@ How to check:
 - List every request in the title, the body and the comments. Give each its own entry, with what you ran and what \
 you saw. Run the thing itself, the way the task describes the problem. The project's own tests are not enough.
 - Where you can, show that the same check fails on `{commit}^`.
+- Look for what the change broke, too. Something that worked on `{commit}^` and doesn't now makes that request broken.
 - A command that the sandbox stops says nothing about the work. Find another way to see it.
 - Fix nothing.
 
@@ -172,10 +184,11 @@ class Check:
     commit: str
     task: dict  # all of the work that the session sees
     failures: int  # how often this work has come out broken
-    round: int  # tasks filed for Josh so far. The node is only ready once they're all closed
+    restarted: bool  # mill has had this work back before
+    round: str  # tasks filed for Josh so far, and "-1" and up once a broken result of that round was outdated
     tries: tuple  # when each try of this round started
-    broken: bool  # this round came out broken, and mill is to start over
-    restarts: tuple  # when each try at that started
+    broken: str  # the commit this round came out broken on, and mill is to start over. Else empty
+    restarts: tuple  # when each try at that started, outdated results included
 
     @property
     def slug(self):
@@ -244,21 +257,24 @@ def read(ref):
         say(f"{ref}: leaving out {dropped} of {work['node']['reference']}'s comments, which Josh didn't write")
     before = edges(shown, "to", "from")
     answered = tick.skift("inputs", ref).get("inputs") or [] if before else []
-    notes = {"try": [], "restart try": [], "broken": []}
-    for c in by_josh(shown):
-        if (m := NOTE.match(c["body"])) and int(m.group(2)) == len(before):
-            notes[m.group(1)].append(ulid_time(c["id"]))
+    notes = [(*m.groups(), ulid_time(c["id"])) for c in by_josh(shown)
+             if (m := NOTE.match(c["body"])) and int(m.group(3)) == len(before)]
+    outdated = sum(kind == "outdated" for kind, *_ in notes)
+    now = [(kind, head, when) for kind, head, _, part, when in notes if int(part or 0) == outdated]
     return Check(
         ref=ref, node_id=node["id"], work=work["node"]["reference"], repo=repo, base=base, commit=commit,
         ready=node["status"] == "open" and node.get("ready") is True and not node.get("held")
-        and not node.get("claimed") and node.get("assignee_kind") != "user",
+        and not node.get("claimed") and node.get("assignee_kind") != "user" and not work["node"].get("held"),
         task={"title": work["node"]["title"], "body": work["node"].get("body", ""),
               "comments": [c["body"] for c in said],
               "answered": [{"step": i["node"]["title"], "body": i["node"].get("body", ""),
                             "reported": (i.get("result") or {}).get("body", "")} for i in answered]},
         failures=sum(c["body"].startswith(FAILED) for c in said),
-        round=len(before), tries=tuple(sorted(notes["try"])), broken=bool(notes["broken"]),
-        restarts=tuple(sorted(notes["restart try"])))
+        restarted=any(c["body"].startswith(FAILED) and not c["body"].startswith(f"{FAILED} ({ref},") for c in said),
+        round=f"{len(before)}-{outdated}" if outdated else str(len(before)),
+        tries=tuple(sorted(when for kind, _, when in now if kind == "try")),
+        broken=next((head for kind, head, _ in now if kind == "broken"), ""),
+        restarts=tuple(sorted(when for kind, *_, when in notes if kind == "restart try")))
 
 
 def oldest(nodes):
@@ -274,17 +290,15 @@ def due(now):
         ref = node["reference"]
         try:
             check = read(ref)
+            kept = check.ready and remembered(check)
         except Leave as e:
             say(f"left {ref}: {e}")
             continue
         if not check.ready:
-            say(f"left {ref}: it's held, claimed or a person's")
-        elif check.broken and len(check.restarts) >= MAX_TRIES:
-            patch(check.slug, check.request_id("-ask"), not_restarted(check))
-            say(f"{ref}: mill didn't start {check.work} over in {MAX_TRIES} tries, so Josh has a task to do it")
-        elif check.broken and check.restarts and now - check.restarts[-1] < RETRY_HOURS * 3600:
+            say(f"left {ref}: it or its work is held, or it's claimed or a person's")
+        elif check.broken and 0 < len(check.restarts) < MAX_TRIES and now - check.restarts[-1] < RETRY_HOURS * 3600:
             say(f"left {ref}: mill didn't start {check.work} over, and the next try is {RETRY_HOURS} hours after the last")
-        elif check.broken or remembered(check):
+        elif check.broken or kept:
             return check
         elif len(check.tries) >= MAX_TRIES:
             apply(check, gave_up(check))
@@ -322,6 +336,14 @@ def git(*args, cwd=None, stdin=""):
     if p.returncode != 0:
         raise NoVerdict(f"git {args[0]} failed (rc={p.returncode}): {p.stderr.strip()[-300:]}")
     return p.stdout
+
+
+def moved(check, head):
+    """Whether the default branch has left the commit that a result was reached on."""
+    try:
+        return git("ls-remote", f"https://github.com/{check.repo}.git", "HEAD").split()[:1] != [head]
+    except NoVerdict as e:
+        raise Leave(f"can't tell whether `{check.base}` moved since it was checked: {e}") from None
 
 
 def clone(check, into):
@@ -365,7 +387,9 @@ def session(prompt, schema, folder):
     command = [str(HEADLESS), "-e", "alarm shift; exec @ARGV", str(SESSION_SECONDS), "/usr/bin/env",
                f"CLAUDE_CODE_TMPDIR={scratch}", f"CLAUDE_ENV_FILE={folder}/env.sh",
                claude, "-p", prompt, "--model", MODEL, "--max-budget-usd", str(MAX_USD),
-               "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Bash", "--permission-mode", "dontAsk",
+               "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Bash",
+               # The sandbox confines Bash. Without this, dontAsk refuses loops, $(...) and `cd x && y; z`.
+               "--allowedTools", "Bash", "--permission-mode", "dontAsk",
                "--settings", str(folder / "settings.json"),
                "--output-format", "json", "--json-schema", json.dumps(schema)]
     env = {**os.environ, "CLAUDE_HEADLESS_BIN": "/usr/bin/perl", "CLAUDE_HEADLESS_TIMEOUT": str(SESSION_SECONDS + 30)}
@@ -393,6 +417,8 @@ def usable(verdict):
     outcome = next((r for r in ("broken", "needs_josh") if r in results), "works")
     if not results or verdict["outcome"] != outcome:
         raise NoVerdict(f"the verdict is {verdict['outcome']}, and its requests are {', '.join(results) or 'none'}")
+    if not all(r[part].strip() for r in verdict["requests"] for part in ("ran", "saw")):
+        raise NoVerdict("the verdict doesn't say what was run and seen for every request")
     detail = {"broken": "broken", "needs_josh": "josh"}.get(outcome)
     if detail and not all(str(v).strip() for v in (verdict.get(detail) or {"": ""}).values()):
         raise NoVerdict(f"the verdict is {outcome} and doesn't say what that means")
@@ -447,9 +473,9 @@ def broken(check, verdict):
         f"this isn't done.\n\n**What's wrong.** {wrong['whats_wrong']}\n\n**How to see it.** "
         f"{wrong['how_to_see_it']}\n\n**What done looks like.** {wrong['done_looks_like']}\n\n"
         f"## Every request\n{proof(verdict)}")}}]
-    if times == 1:
-        # Each failure leaves a comment on the work, and only the first gets here. So mill starts over once by itself.
-        return [*ops, {"add_comment": {"node": check.ref, "body": f"mill-validate: broken, round {check.round}"}}]
+    if not check.restarted:
+        return [*ops, {"add_comment": {"node": check.ref,
+                                       "body": f"mill-validate: broken at {verdict['head']}, round {check.round}"}}]
     counted = {2: "second", 3: "third"}.get(times, f"{times}th")
     return [*ops, *for_josh(check, f"{check.work} is merged but broken, for the {counted} time", (
         f"## Why\n{check.ref} checked {check.work} after its merge, and it isn't done. {wrong['whats_wrong']}\n\n"
@@ -468,9 +494,9 @@ def by_hand(check):
 
 def not_restarted(check):
     return for_josh(check, f"{check.work} is merged but broken, and mill didn't start it over", (
-        f"## Why\n{check.ref} checked {check.work} after its merge, and it isn't done. The comment on {check.work} that "
-        f"starts with \"{FAILED}\" has what's wrong. scripts/mill-validate tried {MAX_TRIES} times to have mill start "
-        f"over, and mill never confirmed it.\n\n## Steps\n1. In the main checkout of brinestead, run "
+        f"## Why\n{check.ref} checked {check.work} after its merge, and it isn't done. The newest comment on {check.work} "
+        f"that starts with \"{FAILED}\" has what's wrong. scripts/mill-validate tried {MAX_TRIES} times to have mill "
+        f"start over, and mill never confirmed it.\n\n## Steps\n1. In the main checkout of brinestead, run "
         f"`scripts/mill-validate --restart {check.work}`. It says what's in the way.\n2. Fix that, and run it again. It "
         f"completes this task.\n\nTo fix {check.work} by hand instead: {by_hand(check)}"), BROKEN_LABEL)
 
@@ -512,7 +538,9 @@ def remembered(check):
     """A verdict that was reached and not recorded, because skift was away or this was stopped."""
     try:
         kept = json.loads(state("mill-validate.verdict").read_text())
-        return usable(kept["verdict"]) if kept["question"] == check.question() else None
+        if kept["question"] != check.question() or moved(check, kept["verdict"]["head"]):
+            return None
+        return usable(kept["verdict"])
     except (OSError, ValueError, KeyError, TypeError, NoVerdict):
         return None
 
@@ -520,7 +548,12 @@ def remembered(check):
 def validate(check):
     """Check one ready node, record the outcome, and have mill start over what broke. Raises NoVerdict."""
     if check.broken:
-        return restart_once(check)
+        if not moved(check, check.broken) or (check.restarts and has_it_back(check.work)):
+            return restart_once(check)
+        finish.run("skift", "comment", check.ref,
+                   f"mill-validate: outdated, `{check.base}` moved since {check.broken[:7]}, round {check.round}",
+                   "--request-id", check.request_id("-outdated"))
+        check = read(check.ref)
     if not (verdict := remembered(check)):
         number = len(check.tries) + 1
         finish.run("skift", "comment", check.ref, f"mill-validate: try {number} of {MAX_TRIES}, round {check.round}",
@@ -532,7 +565,12 @@ def validate(check):
     now = read(check.ref)
     if not now.ready or now.question() != check.question():
         raise NoVerdict("the task or its validate node changed while it was checked")
-    apply(check, OUTCOMES[verdict["outcome"]](check, verdict))
+    try:
+        apply(check, OUTCOMES[verdict["outcome"]](check, verdict))
+    except tick.Stop as e:
+        read(check.ref)  # fails too when skift is away, and then the verdict is kept
+        state("mill-validate.verdict").unlink()
+        raise NoVerdict(f"skift refused the result: {e}") from None
     say(f"{check.ref}: {verdict['outcome']}, recorded for {check.work}")
     if (now := read(check.ref)).ready and now.broken:
         restart_once(now)
@@ -557,8 +595,21 @@ def abandoned(work):
     return re.search(rf"^{re.escape(work)} run \S+ is abandoned$", out, re.M) is not None
 
 
+def has_it_back(work):
+    """Whether an earlier try did have mill start over, and only recording that failed. Not when the VM can't say."""
+    try:
+        start.check_running()
+        return abandoned(work)
+    except start.Stop:
+        return False
+
+
 def restart_once(check):
-    """One of MAX_TRIES at having mill start over by itself."""
+    """One of MAX_TRIES at having mill start over by itself, or a task for Josh when they're used up."""
+    if len(check.restarts) >= MAX_TRIES:
+        patch(check.slug, check.request_id("-ask"), not_restarted(check))
+        say(f"{check.ref}: mill didn't start {check.work} over in {MAX_TRIES} tries, so Josh has a task to do it")
+        return
     number = len(check.restarts) + 1
     finish.run("skift", "comment", check.ref,
                f"mill-validate: restart try {number} of {MAX_TRIES}, round {check.round}",
@@ -637,7 +688,7 @@ def run(args):
         verdict = judge(check)
         say(f"dry run: {check.ref} came out as {verdict['outcome']}. This patch would be applied:")
         print(json.dumps(OUTCOMES[verdict["outcome"]](check, verdict), indent=2, ensure_ascii=False))
-        if verdict["outcome"] == "broken" and not check.failures:
+        if verdict["outcome"] == "broken" and not check.restarted:
             say(f"dry run: then mill would start {check.work} over")
         return
     check = due(time.time())

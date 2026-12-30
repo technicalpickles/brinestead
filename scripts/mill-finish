@@ -63,7 +63,7 @@ starts nothing in a repository where a node is claimed.
 ## What it records
 - Everything works: it completes this node with the proof
 - Something is broken or missing: it says so in a comment on {work}, has mill start {work} over, and completes this \
-node. From the second time on it files a task for Josh that blocks this node instead
+node. If mill has had {work} back before, it files a task for Josh that blocks this node instead
 - A step is left that only Josh can do: it files that step as a task that blocks this node, and checks again after
 
 ## Acceptance criteria

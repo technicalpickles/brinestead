@@ -63,6 +63,8 @@ def write(request, content, change):
     seen = w["requests"].get(request)
     if seen is not None and seen != content:
         die("already_exists: this request id had different content")
+    if "\\\\u0000" in json.dumps(content):
+        die("internal: invalid byte sequence")
     how = w.get("breaks", {}).pop(args[0], None)
     if how == "rival":  # another run records its own verdict between this one's last look and its write
         change()
@@ -71,11 +73,13 @@ def write(request, content, change):
         if seen is not None:
             (case / "world.json").write_text(json.dumps(w))
             die("already_exists: this request id had different content")
-    if seen is None and how != "fail":
+    if seen is None and how not in ("fail", "outage"):
         change()
         w["requests"][request] = content
     (case / "world.json").write_text(json.dumps(w))
     if how:
+        if how == "outage":
+            (case / "world.json").write_text(json.dumps({**w, "down": True}))
         die("unavailable")
 def new_id():
     w["n"] += 1
@@ -307,6 +311,10 @@ class Case(unittest.TestCase):
         self.node(ref).update(status="done", result=said)
         self.put()
 
+    def main_moves(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "a fix by hand", cwd=self.origin)
+        self.addCleanup(self.git, "reset", "-q", "--hard", self.head, cwd=self.origin)
+
     # --- outcomes ---
 
     def test_works(self):
@@ -419,8 +427,109 @@ class Case(unittest.TestCase):
         self.josh_completes(self.tasks()[0]["reference"])
         self.set_vm()
         self.run_it()
-        self.assertIn("second time", self.tasks()[1]["title"])
-        self.assertEqual(self.verbs(), [], "one failure restarts by itself, and this is the second")
+        self.assertEqual((self.verbs().count("restart"), len(self.tasks())), (1, 1), "mill hadn't had it back yet")
+        self.assertEqual(self.node("app#2")["status"], "done")
+
+    # --- the default branch moved on ---
+
+    def broken_with_the_vm_stopped(self):
+        self.answer(BROKEN)
+        self.set_vm(state="stopped")
+        self.run_it(rc=1)
+        self.later(hours=3.1)
+
+    def test_fixed_on_main_before_mill_could_start_over(self):
+        self.broken_with_the_vm_stopped()
+        self.main_moves()
+        self.set_vm()
+        self.answer(WORKS)
+        self.run_it()
+        self.assertTrue(self.node("app#2")["result"].startswith("Works:"))
+        self.assertEqual((self.verbs().count("restart"), self.tasks(), self.failures()), (0, [], 1))
+
+    def test_main_moved_and_it_is_still_broken(self):
+        self.broken_with_the_vm_stopped()
+        self.main_moves()
+        self.set_vm()
+        self.run_it()
+        self.assertEqual((len(self.sessions()), self.failures()), (2, 2))
+        self.assertEqual((self.verbs().count("restart"), self.tasks()), (1, []), "it still had its one restart")
+        self.assertTrue(self.node("app#2")["result"].startswith("Broken:"))
+        self.second_check()
+        self.run_it()
+        self.assertEqual(self.verbs().count("restart"), 1)
+        self.assertEqual(self.node("app#3")["status"], "open")
+
+    def test_a_main_that_keeps_moving_still_ends_with_josh(self):
+        self.broken_with_the_vm_stopped()
+        for _ in range(2):
+            self.main_moves()
+            self.run_it(rc=1)
+            self.later(hours=3.1)
+        self.main_moves()
+        self.run_it()
+        task, = self.tasks()
+        self.assertIn("--restart app#1", task["body"])
+        self.assertEqual((len(self.sessions()), self.verbs()), (4, []), "never asks about an old commit")
+
+    def test_main_moved_after_mill_started_over_unrecorded(self):
+        """Checked again, a "works" would close the node, and mill would still do the work over."""
+        self.answer(BROKEN)
+        self.set_vm(restart_works=False)
+        self.run_it(rc=1)
+        self.later(hours=3.1)
+        self.main_moves()
+        self.set_vm(run="abandoned")
+        self.run_it()
+        self.assertEqual((len(self.sessions()), self.verbs().count("restart")), (1, 1))
+        self.assertTrue(self.node("app#2")["result"].startswith("Broken:"))
+
+    def test_a_kept_verdict_is_dropped_when_main_moves(self):
+        for kept, fresh, starts in ((BROKEN, WORKS, "Works:"), (WORKS, BROKEN, "Broken:")):
+            with self.subTest(kept["outcome"]):
+                self.setUp()
+                self.answer(kept)
+                (self.case / "meanwhile").write_text('w["nodes"][1]["held"] = True')
+                self.run_it(rc=1)
+                (self.case / "meanwhile").unlink()
+                self.main_moves()
+                self.later(hours=3.1)
+                self.node("app#2").pop("held")
+                self.put()
+                self.answer(fresh)
+                self.run_it()
+                self.assertTrue(self.node("app#2")["result"].startswith(starts))
+                self.assertEqual(len(self.sessions()), 2)
+
+    def test_nothing_is_done_when_main_cannot_be_read(self):
+        self.broken_with_the_vm_stopped()
+        self.set_vm()
+        away = self.origin.with_name("away")
+        self.origin.rename(away)
+        self.addCleanup(lambda: away.exists() and away.rename(self.origin))
+        self.run_it(rc=1)
+        self.assertIn("can't tell whether `main` moved", self.out)
+        self.assertEqual((self.verbs(), self.node("app#2")["status"]), ([], "open"))
+        away.rename(self.origin)
+        self.run_it()
+        self.assertEqual((len(self.sessions()), self.node("app#2")["status"]), (1, "done"))
+
+    def test_work_held_after_it_broke(self):
+        self.broken_with_the_vm_stopped()
+        self.node("app#1")["held"] = True
+        self.put()
+        self.set_vm()
+        before = self.get()
+        self.main_moves()
+        for _ in range(2):
+            self.run_it()
+            self.assertIn("its work is held", self.out)
+        self.assertEqual((self.verbs(), self.get()), ([], before))
+        self.node("app#1").pop("held")
+        self.put()
+        self.answer(WORKS)
+        self.run_it()
+        self.assertTrue(self.node("app#2")["result"].startswith("Works:"))
 
     def test_held_right_after_it_broke(self):
         self.answer(BROKEN)
@@ -459,7 +568,9 @@ class Case(unittest.TestCase):
     def test_no_verdict(self):
         contradicts = {**WORKS, "outcome": "needs_josh"}
         vague = {**BROKEN, "broken": None}
-        for session, what in (("timeout", WORKS), ("limit", WORKS), ("ok", contradicts), ("ok", vague)):
+        not_run, not_seen = ({**WORKS, "requests": [{**WORKS["requests"][0], part: " "}]} for part in ("ran", "saw"))
+        for session, what in (("timeout", WORKS), ("limit", WORKS), ("ok", contradicts), ("ok", vague),
+                              ("ok", not_run), ("ok", not_seen)):
             with self.subTest(session=session, what=what["outcome"]):
                 self.setUp()
                 self.no_verdict(session, what)
@@ -504,19 +615,43 @@ class Case(unittest.TestCase):
 
     def test_a_verdict_that_could_not_be_written_is_kept(self):
         self.answer(BROKEN)
-        self.world["breaks"] = {"patch": "fail"}
+        self.world["breaks"] = {"patch": "outage"}
         self.put()
         self.run_it(rc=1)
         self.assertEqual(self.tasks(), [])
+        self.get()["down"] = False
+        self.put()
         self.run_it()
         self.assertEqual((len(self.sessions()), self.failures()), (1, 1))
 
+    def test_a_result_that_skift_refuses_is_a_failed_try(self):
+        first, second = self.world["nodes"]
+        self.world["nodes"] += [{**first, "id": ulid(2, 1), "reference": "app#21"},
+                                {**second, "id": ulid(2, 4), "reference": "app#22", "body": second["body"].replace("app#1", "app#21")}]
+        self.world["edges"].append({"from": ulid(2, 4), "to": ulid(2, 1), "kind": "blocks"})
+        self.put()
+        refused = {**WORKS, "this_mac": "a\0b"}
+        self.answer(refused)
+        self.run_it(rc=1)
+        self.answer(WORKS)
+        self.run_it()
+        self.assertEqual((self.node("app#2")["status"], self.node("app#22")["status"]), ("open", "done"))
+        self.answer(refused)
+        for _ in range(2):
+            self.later(hours=3.1)
+            self.run_it(rc=1)
+        self.later(hours=3.1)
+        self.run_it()
+        self.assertEqual(len(self.sessions()), 4)
+        self.assertEqual([n["assignee_kind"] for n in self.get()["nodes"][4:]], ["user"])
+
     def test_a_kept_verdict_is_dropped_when_the_task_changes(self):
         self.answer(BROKEN)
-        self.world["breaks"] = {"patch": "fail"}
+        self.world["breaks"] = {"patch": "outage"}
         self.put()
         self.run_it(rc=1)
-        self.node("app#1")["body"] = "Something else."
+        self.get()["down"] = False
+        self.world["nodes"][0]["body"] = "Something else."
         self.put()
         self.later(4)
         self.run_it()
@@ -542,6 +677,7 @@ class Case(unittest.TestCase):
         for what, change in {
             "the task": 'w["nodes"][0]["body"] = "Something else."',
             "held": 'w["nodes"][1]["held"] = True',
+            "its work held": 'w["nodes"][0]["held"] = True',
             "claimed": 'w["nodes"][1]["claimed"] = True',
             "answered": 'w["nodes"][1].update(status="done", result="Josh did")',
         }.items():
@@ -557,6 +693,7 @@ class Case(unittest.TestCase):
     def test_left_alone(self):
         for what, change in {
             "held": lambda w: w["nodes"][1].update(held=True),
+            "its work is held": lambda w: w["nodes"][0].update(held=True),
             "claimed": lambda w: w["nodes"][1].update(claimed=True),
             "a person's": lambda w: w["nodes"][1].update(assignee_kind="user"),
             "already closed": lambda w: w["nodes"][0].update(status="done"),
@@ -609,7 +746,7 @@ class Case(unittest.TestCase):
         self.run_it()
         seen, = self.sessions()
         told = json.dumps(seen["args"])
-        for part in ("do a thing", "Make app do it.", "and quietly", self.commit):
+        for part in ("do a thing", "Make app do it.", "and quietly", self.commit, "what the change broke"):
             self.assertIn(part, told)
         self.assertNotIn("MILLNOTE", told)
         self.assertNotIn("SECRET", seen["messages"])
@@ -623,7 +760,8 @@ class Case(unittest.TestCase):
         args, box = seen["args"], seen["settings"]["sandbox"]
         for flag in ("--restricted", "--safe-mode", "--strict-mcp-config"):
             self.assertIn(flag, args)
-        self.assertEqual(args[args.index("--tools") + 1:][:3], ["Bash", "--permission-mode", "dontAsk"])
+        self.assertEqual(args[args.index("--tools") + 1:][:5],
+                         ["Bash", "--allowedTools", "Bash", "--permission-mode", "dontAsk"])
         self.assertTrue(box["enabled"] and box["failIfUnavailable"] and box["network"]["strictAllowlist"])
         self.assertIs(box["allowUnsandboxedCommands"], False)
         self.assertNotIn("excludedCommands", box)

@@ -103,9 +103,11 @@ After each tick `scripts/mill-start` also starts `scripts/mill-validate`, which 
 | --- | --- |
 | Works | The `validate` node completes with the proof, and mill closes the work node at a later tick |
 | Broken | The work node gets a comment with what's wrong. mill starts it over, and the `validate` node completes once `mill explain` confirms that |
-| Broken again | The work node gets another comment, and I get a task. mill starts work over by itself only once |
+| Broken again, after mill had the work back | The work node gets another comment, and I get a task. mill starts work over by itself only once |
 | A step only I can do | I get that step as a task. When I complete it, the work is checked again |
 | No verdict | Nothing is recorded as a result. It tries again 3 hours later, and after 3 tries I get a task to look at it |
+
+A result holds for the commit it was reached on. If the default branch moves before mill has started broken work over, the work is checked again, so a fix I push by hand counts. To keep the script off some work, hold the work node or its `validate` node: nothing is recorded, started over or asked until I release it.
 
 Don't complete a `validate` node whose work is broken: mill would mark the work done. If mill never confirms the restart, 3 tries 3 hours apart, I get a task for that. `scripts/mill-validate --restart <work>` does it by hand, for a second broken result too. `scripts/mill-validate --dry-run <work>` runs a check and prints what it would write.
 
