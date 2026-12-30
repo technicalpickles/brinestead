@@ -145,24 +145,26 @@ const windowLit = (c, x, y) => { R(c, x - 1, y - 1, 8, 8, C.bg); R(c, x, y, 6, 6
 const door = (c, x, y, col = C.lid) => { R(c, x - 5, y - 13, 10, 13, C.bg); R(c, x - 4, y - 12, 8, 12, col); R(c, x + 1, y - 6, 1, 2, C.amber); };
 function wall(c, x, y, w, h, col, shade) { R(c, x - 1, y - 1, w + 2, h + 1, C.bg); R(c, x, y, w, h, col); R(c, x + w - 4, y, 4, h, shade); for (let i = 5; i < h; i += 5) R(c, x, y + i, w, 1, shade); }
 
-// GitHub's icon from NES.css 2.3.0 (MIT), pixel for pixel, the same one pickles.dev uses.
-const OCTO = sprite([
-".DDDDDDDDDDDDDD.",
-"DDDDWDDDDDDDDWDD",
-"DDDDWWDDDDDDWWDD",
-"DDDDWWWWWWWWWWDD",
-"DDDWWWWWWWWWWWWD",
-"DDDWWWWWWWWWWWWD",
-"DDDWWWWWWWWWWWWD",
-"DDDWWWWWWWWWWWWD",
-"DDDDWWWWWWWWWWDD",
-"DDDDDWWWWWWWWDDD",
-"DWWDDDDWWWWDDDDD",
-"DDDWDDWWWWWWDDDD",
-"DDDDWWWWWWWWDDDD",
-"DDDDDDWWWWWWDDDD",
-"DDDDDDWWWWWWDDDD",
-".DDDDDDDDDDDDDD."], { D: "#333", W: "#fff" });
+// The cat from GitHub's icon in NES.css 2.3.0 (MIT), the same one pickles.dev uses. Black by day, and a neon tube runs around it at night.
+const CAT = [
+"................",
+"....W........W..",
+"....WW......WW..",
+"....WWWWWWWWWW..",
+"...WWWWWWWWWWWW.",
+"...WWWWWWWWWWWW.",
+"...WWWWWWWWWWWW.",
+"...WWWWWWWWWWWW.",
+"....WWWWWWWWWW..",
+".....WWWWWWWW...",
+".WW....WWWW.....",
+"...W..WWWWWW....",
+"....WWWWWWWW....",
+"......WWWWWW....",
+"......WWWWWW....",
+"................"];
+const OCTO = sprite(CAT, { W: "#0a0812" }), isCat = (x, y) => (CAT[y] || "")[x] === "W";
+const NEON = sprite(CAT.map((r, y) => [...r].map((ch, x) => y < 15 && ch !== "W" && (isCat(x - 1, y) || isCat(x + 1, y) || isCat(x, y - 1) || isCat(x, y + 1)) ? "N" : ".").join("")), { N: "#5cf2ff" });
 // Each building stands with its bottom center at x,y. h is its height, for labels.
 const BUILDINGS = {
   farmhand: { h: 44, draw(c, x, y, t, st) { // a bunkhouse, once it exists
@@ -188,7 +190,7 @@ const BUILDINGS = {
   github: { h: 52, draw(c, x, y, t, st) { // the post office in town
     gable(c, x, y - 45, 34, 12, "#6a58ac", "#5a4a94");
     wall(c, x - 26, y - 28, 52, 28, "#5a4a94", "#42357a"); R(c, x - 29, y - 33, 58, 5, C.bg); R(c, x - 28, y - 32, 56, 3, C.ink);
-    put(c, OCTO, x + 21, y - 33);
+    put(c, OCTO, x + 21, y - 32);
     for (const p of [-23, 20]) { R(c, x + p, y - 28, 4, 28, C.ink); R(c, x + p + 3, y - 28, 1, 28, C.muted); }
     door(c, x + 13, y, C.mag);
     R(c, x - 18, y - 24, 23, 21, C.bg); R(c, x - 17, y - 23, 21, 19, PAL.a); // the notice board
@@ -338,7 +340,6 @@ const almanacHouse=(c,x,y,t,p=t%9)=>{const X=x-14,out=p<2.6?1:p<3.4?1-(p-2.6)/.8
 const phoneWalk=(c,x,y,t)=>{const g=stopgo(t,4.2,2.8),s=g.go?step(t,.5):{},b=s.bob||0;shade(c,x,y,16);if(g.go){shine(c,x,y-15-b);josh(c,x,y,{...s,free:'B'});R(c,x-6,y-10-b,3,3,PAL.H);R(c,x+3,y-10-b,3,3,PAL.H);R(c,x-3,y-12-b,6,8,C.bg);R(c,x-2,y-11-b,4,6,C.plumL);R(c,x-1,y-10-b,1,1,C.ink);R(c,x-2,y-13-b,4,1,'#a7ffe6');R(c,x-5,y-8-b,2,3,PAL.S);R(c,x+3,y-8-b,2,3,PAL.S)}
    else{shine(c,x+11,y-15);josh(c,x,y,{free:'R',hx:1});R(c,x+5,y-10,4,3,PAL.H);R(c,x+9,y-11,3,3,PAL.S);R(c,x+9,y-20,7,10,C.bg);R(c,x+10,y-19,5,8,'#a7ffe6');for(let i=0;i<3;i++)R(c,x+10,y-19+(i*3+Math.floor(t*4))%8,3+i%2,1,'#2f8f98')}};
 // farmhand with its sign up.
-const parked=(c,P,t)=>{const[x,y]=P.pad;flyJar(c,x,y,t,1,0)};
 const packing=(c,x,y,t)=>{BUILDINGS.farmhand.draw(c,x-8,y,t,{farmhand:1});R(c,x+18,y-18,2,18,PAL.a);R(c,x+11,y-32,17,17,C.bg);R(c,x+12,y-31,15,15,C.amber);const u=fr(t,2,.8);for(let i=0;i<3;i++)R(c,x+15-i,y-27-u+i,1+i*2,1,C.bg);R(c,x+15,y-25-u,1,6,C.bg);R(c,x+22,y-24,3,7,C.plum);for(let q=0;q<4;q++)for(let r=0;r<4;r++)R(c,x+23+Math.cos(t+q*1.57)*r,y-25+Math.sin(t+q*1.57)*r,1,1,C.plum)};
 // Me at the desk: types, thinks, walks around it.
 const atDesk=(c,x,y,t,boxes)=>{const p=t%17;if(p<5||p>15)desk(c,x,y,t,'type',null,boxes);else if(p<7.5)desk(c,x,y,t,'think',null,boxes);else{const A=[[-6,-5],[28,-5],[28,0],[6,0],[28,0],[28,-5],[-6,-5]],L=[34,5,22,22,5,34];let d=(p-7.5)/7.5*122,i=0;while(i<5&&d>L[i])d-=L[i++];const f=clamp(d/L[i]);desk(c,x,y,t,null,{x:x+A[i][0]+(A[i+1][0]-A[i][0])*f,y:y+A[i][1]+(A[i+1][1]-A[i][1])*f},boxes)}};
@@ -350,10 +351,10 @@ const buildFarm=(c,x,y,t)=>{const p=t%8.5,X=x-8,busy=p>.4&&p<2.6,g=clamp((p-2)/.
 
 // The farm itself: where everything sits, and one still picture of it. Needs the art (farm.html) and the cast helpers (cast.js).
 // The laptop's yard is the left side and the whole front. A hedge separates it from the forge. The river means another machine.
-const WIDE={W:360,H:204,hz:36,sun:[190,30],moon:[292,14],almanac:[26,92],mill:[104,90],farmhand:[70,126],github:[190,110],brent:[326,90],skift:[272,114],home:[150,200],out:[54,186],pad:[39,101],cart:[104,141],bubble:[318,170],
+const WIDE={W:360,H:204,hz:36,sun:[190,30],moon:[292,14],almanac:[26,92],mill:[104,90],farmhand:[70,126],github:[190,110],brent:[326,90],skift:[272,114],home:[150,200],out:[54,186],pad:[39,101],bubble:[318,170],
  hedge:128,river:234,rw:11,front:141,lane:126,path:203,helper:[172,132],lamps:[[142,124],[222,124]],flags:[[56,60,'L'],[246,62,'H'],[136,74,'O']],
  trees:[[7,142,2],[24,152,1],[9,166,1],[28,174,2],[8,190,2],[25,202,1],[350,166,2],[334,174,1],[352,186,1],[336,196,2],[318,184,1],[296,190,1]],names:[['my laptop',262,178],['my homelab',313,118]],under:{farmhand:[70,146]}};
-const PHONE={W:220,H:236,hz:28,sun:[116,26],moon:[172,13],almanac:[25,86],mill:[63,134],farmhand:[22,146],github:[114,136],brent:[190,86],skift:[190,138],home:[78,232],out:[16,208],pad:[38,95],cart:[60,159],bubble:[186,196],brentPath:211,
+const PHONE={W:220,H:236,hz:28,sun:[116,26],moon:[172,13],almanac:[25,86],mill:[63,134],farmhand:[22,146],github:[114,136],brent:[190,86],skift:[190,138],home:[78,232],out:[16,208],pad:[38,95],bubble:[186,196],brentPath:211,
  hedge:80,river:150,rw:8,front:167,lane:150,path:127,helper:[115,156],lamps:[[90,149],[143,149]],flags:[[60,50,'L'],[161,52,'H'],[86,88,'O']],
  trees:[[146,190,1],[208,186,2],[190,196,1],[210,208,1],[158,212,2],[194,222,2],[212,226,1],[172,227,1]],names:[],under:{farmhand:[22,169],mill:[60,169]}};
 const PLACES={almanac:['almanac',60],mill:['mill',64],farmhand:['farmhand',45],github:['the forge',46],brent:['Brent',47],skift:['skift',43]};
@@ -382,7 +383,8 @@ function building(g,n,P,m,t){const[x,y]=P[n],on=m.run.includes(n);
 // Running means a lit window and a pool of light.
 function lights(c,n,x,y,day){const pw=day?.32:.66,amb=[255,190,95];if(!day)for(const[a,b]of LITWIN[n]||[])windowLit(c,x+a,y+b);
  if(n=='github')glow(c,x-7,y-14,30,24,day?amb:[255,120,210],pw);else if(n=='skift')glow(c,x-6,y-12,30,24,[110,230,120],pw);else glow(c,x-3,y-14,27,26,amb,pw);
- if(!day&&n!='github')glow(c,x,y+2,24,9,amb,.35)}
+ if(!day&&n!='github')glow(c,x,y+2,24,9,amb,.35);
+ if(!day&&n=='github'){glow(c,x+21,y-40,20,18,[92,242,255],.6);put(c,NEON,x+21,y-32);put(c,OCTO,x+21,y-32)}}
 const tinted=(im,col)=>{const o=document.createElement('canvas');o.width=im.width;o.height=im.height;const q=o.getContext('2d');q.drawImage(im,0,0);q.globalCompositeOperation='multiply';q.fillStyle=col;q.fillRect(0,0,o.width,o.height);q.globalCompositeOperation='destination-in';q.drawImage(im,0,0);return o};
 const SOIL={dirt:['#c9a08e','#ddb9a0','#a97f7c'],stone:['#8486b4','#9c9ecb','#666892']};
 function scene(P,m){const{W,H,hz,hedge,river,rw,front:F,lane:L}=P,day=m.day,mood=day?SUNSET:NIGHT,cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d'),on=n=>m.run.includes(n);
@@ -425,7 +427,6 @@ function scene(P,m){const{W,H,hz,hedge,river,rw,front:F,lane:L}=P,day=m.day,mood
  const amb=[255,190,95];for(const n of m.run)if(shown.includes(n))lights(c,n,...P[n],day);
  if(!day){P.lamps.forEach(([x,y])=>glow(c,x+1,y-16,18,16,[0,224,164],.55));for(const w of wet)R(c,...w,'rgba(60,255,200,.16)')}
  if(m.live)return cv;
- parked(c,P,0);if(on('farmhand')&&!m.walk)jarRide(c,...P.cart,0,1);
  const[ox,oy]=P.home,[hs,h]=layer(c);homestead(h,ox,oy,{on:m.lit,who:m.lit?(m.out?'claude':'me'):'',n:m.n,things:m.things});c.drawImage(m.lit?hs:tint(hs,NIGHT.off),0,0);
  if(m.lit)glow(c,ox-8,oy-14,62,34,amb,.3);
  if(m.hi!=null){const x=P.github[0]-16+m.hi*10,y=P.github[1]-22;for(const q of[[0,0,9,1],[0,10,9,1],[0,0,1,11],[8,0,1,11]])R(c,x+q[0],y+q[1],q[2],q[3],C.amber);glow(c,x+4,y+5,14,14,[255,225,120],.8)}
@@ -484,7 +485,7 @@ const line=pts=>{const d=[0];for(let k=1;k<pts.length;k++)d.push(d[k-1]+Math.hyp
 function routes(){const L=P.lane+5,gx=P.github[0]+13,door=[gx,P.github[1]+8],[hx,hy]=P.home,own=[[hx+32,hy+1],[P.path,hy+1],[P.path,L]],[fx,fy]=P.farmhand;
  const out={home:own,farmhand:[[fx+7,fy+2],[fx+7,L]],almanac:[P.pad,[P.pad[0],L]],mill:[[P.mill[0],P.mill[1]+2],[P.mill[0],L]],skift:[[P.skift[0]+14,P.skift[1]+2],[P.skift[0]+14,L]]};
  const wide=k=>k=='ride'||k=='timer';
- P.route=T=>line([...(wide(T.who)&&T.from=='home'?[[P.path+16,hy+1],[P.path+16,hy-44],[P.path+3,L+10]]:T.who=='timer'&&T.from=='farmhand'?[P.cart,[P.cart[0]+12,L]]:out[T.from]),...(T.to=='door'?[[gx,L],T.who=='ride'?[gx+(P==PHONE?3:8),door[1]+2]:door]:[[T.from=='home'?gx-7:P.helper[0],L]])]);
+ P.route=T=>line([...(wide(T.who)&&T.from=='home'?[[P.path+16,hy+1],[P.path+16,hy-44],[P.path+3,L+10]]:T.who=='timer'&&T.from=='farmhand'?[[fx+9,fy+7],[fx+21,L]]:out[T.from]),...(T.to=='door'?[[gx,L],T.who=='ride'?[gx+(P==PHONE?3:8),door[1]+2]:door]:[[T.from=='home'?gx-7:P.helper[0],L]])]);
  P.toLot=line([...own,[fx+30,L],[fx+28,fy]]);P.away=line([[hx+32,hy+1],[P.W+14,hy+1]])}
 // A small canvas of its own for anything that moves, redrawn ten times a second.
 const parts={};
@@ -500,7 +501,7 @@ function myHouse(c,st,t){const w=120,h=76,px=56,py=72,look=(k,on)=>region(k,w,h,
 // Someone on the move. Everyone is drawn facing right, then turned around for the way back.
 const walkMe=(c,x,y,t)=>{shade(c,x,y,16);put(c,t<0?S.josh0:fr(t,2,.29)?S.josh1:S.josh2,x,y)},look1=(c,x,y,t)=>{const e=[0,1,2,2,1,0][fr(Math.max(0,t),6,1.4)];shade(c,x,y,14);claude(c,x,y,{eye:e})};
 const KIND={code:(c,x,y,t,o)=>flyJar(c,x,y,o.now,!o.item||o.lift<.6,o.lift),timer:(c,x,y,t,o)=>jarRide(c,x,y,t<0?o.now:t,t<0),phone:(c,x,y,t,o)=>phoneRide(c,x,y,t<0?o.now:t,t<0),ride:(c,x,y,t)=>chairRide(c,x,y,t<0?.2:t),me:walkMe,claude:(c,x,y,t,o)=>t<0?(o.got!=null?claude(c,x,y,{hop:o.got<.3?3:0}):look1(c,x,y,o.now)):scurry(c,x,y,t)};
-function stamp(c,who,x,y,t,dir,o){const cv=document.createElement('canvas');cv.width=130;cv.height=70;KIND[who](cv.getContext('2d'),60,62,t,o);c.save();c.translate(Math.round(x),Math.round(y));if(dir<0)c.scale(-1,1);c.drawImage(cv,-60,-62);c.restore();if(o.item&&who!='code')put(c,S[o.item],x,y-(who=='claude'?12:26))}
+function stamp(c,who,x,y,t,dir,o){const cv=document.createElement('canvas');cv.width=130;cv.height=70;const g=cv.getContext('2d');KIND[who](g,60,62,t,o);if(o.seen<1)for(let j=0;j<70;j++)for(let k=0;k<130;k++)if(o.seen<=B4(k,j))g.clearRect(k,j,1,1);c.save();c.translate(Math.round(x),Math.round(y));if(dir<0)c.scale(-1,1);c.drawImage(cv,-60,-62);c.restore();if(o.item&&who!='code')put(c,S[o.item],x,y-(who=='claude'?12:26))}
 function actors(c,st,t){const b=B[i],T=b.trip,day=st.day,[bx,by]=P.brent;
  for(let k=0;k<4;k++){const y=P.hz+8+((t*9+k*31)%(P.front-P.hz-18));if(y<P.lane-3||y>P.lane+8)R(c,P.river+3+(k*5)%5+Math.round(Math.sin(y/14)*1.6),y,3,1,day?'#ffd0ec':'#d8fff2')}
  for(let k=0;k<3;k++){const w=P.W-P.river-24;R(c,P.river+16+((t*9+k*47)%w),P.front-Math.round(P.rw/2)+3+k*2%(P.rw-3),4,1,day?'#ffd0ec':'#d8fff2')}
@@ -514,8 +515,6 @@ function actors(c,st,t){const b=B[i],T=b.trip,day=st.day,[bx,by]=P.brent;
  if(st.hi){const x=P.github[0]-16+(b.forge[0].replace(/[fF]/g,'').length-1)*10,y=P.github[1]-22;for(const r of[[0,0,9,1],[0,10,9,1],[0,0,1,11],[8,0,1,11]])R(c,x+r[0],y+r[1],r[2],r[3],C.amber);if(!day)glow(c,x+4,y+5,14,14,[255,225,120],.8)}
  // Claude asks, looks around, and gives up for a bit
  if(st.ask){const[x,y]=P.farmhand,k=st.ask,X=x+27;shade(c,X,y,14);claude(c,X,y,{hop:k<4&&(s+idle-1.3)%8%1.7<.2?2:0,eye:[0,0,-1,1,0,0][k],ey:k>3?1:0,blink:k>3&&t%2>1.7});if(k>3){const d=(t*5)%9;R(c,X-5,y-5+d*.5,1,2,'#9fe8ff')}}
- if(b.trip.who!='code'||st.trip==null)parked(c,P,t);
- if(st.run.includes('farmhand')&&!(T.who=='timer'&&st.trip!=null))jarRide(c,...P.cart,t,1);
  if(st.alone)elsewhere(c,...P.bubble,t);
  if(st.pr!=null){const e=1-(1-st.pr)**2,[mx,my]=P.mill,[gx,gy]=P.github;put(c,S.pr,mx+(gx-10-mx)*e,my+(gy-1-my)*e-Math.sin(st.pr*3.14)*16)}
  if(st.mine=='out'&&s>.2){const g=stopgo(t,4.2,2.8),w=P==PHONE?12:26,d=(g.d*8)%(w*2),x=P.out[0]-6+(d<w?d:w*2-d);phoneWalk(c,x,P.out[1],t)}
@@ -526,7 +525,7 @@ function movers(c,st,t,front){const T=B[i].trip,b=B[i],[hx,hy]=P.home,here=y=>(y
  if(st.lot!=null){const[x,y]=P.toLot(st.lot),back=s>b.build.there;open(st.lot);if(here(y))stamp(c,'me',x,y,t,back?1:x>P.path-2?1:-1,{})}
  if(st.trip!=null){const r=P.route(T),p=st.trip,[x,y]=r(p),go=p>0&&p<1,home=s>T.leave+T.walk+T.stay,dx=r(Math.min(1,p+.03))[0]-r(Math.max(0,p-.03))[0],dir=!go?1:['ride','phone','timer'].includes(T.who)?(home?-1:1):(dx||1)*(home?-1:1)<0?-1:1;
   if(T.from=='home'&&(T.who=='me'||T.who=='claude'))open(p);if(!here(y))return;
-  if(!st.day)glow(c,x,y-9,34,24,[255,190,95],.45);const got=st.say?s-(T.leave+T.walk+T.act):null;stamp(c,T.who,x,y,go?t:-1,dir,{item:st.item,now:t,got,lift:cl(p*7)});if(st.say&&T.who!='me')mark(c,x+(T.who=='timer'||T.who=='phone'?15:-2),y-24)}}
+  if(!st.day)glow(c,x,y-9,34,24,[255,190,95],.45);const got=st.say?s-(T.leave+T.walk+T.act):null;stamp(c,T.who,x,y,go?t:-1,dir,{item:st.item,now:t,got,seen:T.who=='code'||T.who=='timer'?Math.min(1,(s-T.leave)/.3,(T.leave+T.walk+T.stay+T.home-s)/.3):1,lift:cl(p*7)});if(st.say&&T.who!='me')mark(c,x+(T.who=='timer'||T.who=='phone'?15:-2),y-24)}}
 let tagKey='';
 function tags(m){const k=P.W+m.run.join();if(k==tagKey)return;tagKey=k;$('tags').innerHTML=Object.entries(PLACES).map(([n,[t,h]])=>{const on=m.run.includes(n),u=(P.under||{})[n],[x,y]=u||[P[n][0],P[n][1]-(on?h:11)];return`<span class="${on?'':'off'}" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`}).join('')+P.names.map(([t,x,y])=>`<span class="y" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`).join('')}
 function draw(now){const b=B[i],st=state(b,s),m=look(st),len=span(b),t=q.has('s')?s:now/1000;

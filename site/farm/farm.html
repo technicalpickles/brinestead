@@ -145,24 +145,26 @@ const windowLit = (c, x, y) => { R(c, x - 1, y - 1, 8, 8, C.bg); R(c, x, y, 6, 6
 const door = (c, x, y, col = C.lid) => { R(c, x - 5, y - 13, 10, 13, C.bg); R(c, x - 4, y - 12, 8, 12, col); R(c, x + 1, y - 6, 1, 2, C.amber); };
 function wall(c, x, y, w, h, col, shade) { R(c, x - 1, y - 1, w + 2, h + 1, C.bg); R(c, x, y, w, h, col); R(c, x + w - 4, y, 4, h, shade); for (let i = 5; i < h; i += 5) R(c, x, y + i, w, 1, shade); }
 
-// GitHub's icon from NES.css 2.3.0 (MIT), pixel for pixel, the same one pickles.dev uses.
-const OCTO = sprite([
-".DDDDDDDDDDDDDD.",
-"DDDDWDDDDDDDDWDD",
-"DDDDWWDDDDDDWWDD",
-"DDDDWWWWWWWWWWDD",
-"DDDWWWWWWWWWWWWD",
-"DDDWWWWWWWWWWWWD",
-"DDDWWWWWWWWWWWWD",
-"DDDWWWWWWWWWWWWD",
-"DDDDWWWWWWWWWWDD",
-"DDDDDWWWWWWWWDDD",
-"DWWDDDDWWWWDDDDD",
-"DDDWDDWWWWWWDDDD",
-"DDDDWWWWWWWWDDDD",
-"DDDDDDWWWWWWDDDD",
-"DDDDDDWWWWWWDDDD",
-".DDDDDDDDDDDDDD."], { D: "#333", W: "#fff" });
+// The cat from GitHub's icon in NES.css 2.3.0 (MIT), the same one pickles.dev uses. Black by day, and a neon tube runs around it at night.
+const CAT = [
+"................",
+"....W........W..",
+"....WW......WW..",
+"....WWWWWWWWWW..",
+"...WWWWWWWWWWWW.",
+"...WWWWWWWWWWWW.",
+"...WWWWWWWWWWWW.",
+"...WWWWWWWWWWWW.",
+"....WWWWWWWWWW..",
+".....WWWWWWWW...",
+".WW....WWWW.....",
+"...W..WWWWWW....",
+"....WWWWWWWW....",
+"......WWWWWW....",
+"......WWWWWW....",
+"................"];
+const OCTO = sprite(CAT, { W: "#0a0812" }), isCat = (x, y) => (CAT[y] || "")[x] === "W";
+const NEON = sprite(CAT.map((r, y) => [...r].map((ch, x) => y < 15 && ch !== "W" && (isCat(x - 1, y) || isCat(x + 1, y) || isCat(x, y - 1) || isCat(x, y + 1)) ? "N" : ".").join("")), { N: "#5cf2ff" });
 // Each building stands with its bottom center at x,y. h is its height, for labels.
 const BUILDINGS = {
   farmhand: { h: 44, draw(c, x, y, t, st) { // a bunkhouse, once it exists
@@ -188,7 +190,7 @@ const BUILDINGS = {
   github: { h: 52, draw(c, x, y, t, st) { // the post office in town
     gable(c, x, y - 45, 34, 12, "#6a58ac", "#5a4a94");
     wall(c, x - 26, y - 28, 52, 28, "#5a4a94", "#42357a"); R(c, x - 29, y - 33, 58, 5, C.bg); R(c, x - 28, y - 32, 56, 3, C.ink);
-    put(c, OCTO, x + 21, y - 33);
+    put(c, OCTO, x + 21, y - 32);
     for (const p of [-23, 20]) { R(c, x + p, y - 28, 4, 28, C.ink); R(c, x + p + 3, y - 28, 1, 28, C.muted); }
     door(c, x + 13, y, C.mag);
     R(c, x - 18, y - 24, 23, 21, C.bg); R(c, x - 17, y - 23, 21, 19, PAL.a); // the notice board
@@ -292,7 +294,7 @@ const line=pts=>{const d=[0];for(let k=1;k<pts.length;k++)d.push(d[k-1]+Math.hyp
 function routes(){const L=P.lane+5,gx=P.github[0]+13,door=[gx,P.github[1]+8],[hx,hy]=P.home,own=[[hx+32,hy+1],[P.path,hy+1],[P.path,L]],[fx,fy]=P.farmhand;
  const out={home:own,farmhand:[[fx+7,fy+2],[fx+7,L]],almanac:[P.pad,[P.pad[0],L]],mill:[[P.mill[0],P.mill[1]+2],[P.mill[0],L]],skift:[[P.skift[0]+14,P.skift[1]+2],[P.skift[0]+14,L]]};
  const wide=k=>k=='ride'||k=='timer';
- P.route=T=>line([...(wide(T.who)&&T.from=='home'?[[P.path+16,hy+1],[P.path+16,hy-44],[P.path+3,L+10]]:T.who=='timer'&&T.from=='farmhand'?[P.cart,[P.cart[0]+12,L]]:out[T.from]),...(T.to=='door'?[[gx,L],T.who=='ride'?[gx+(P==PHONE?3:8),door[1]+2]:door]:[[T.from=='home'?gx-7:P.helper[0],L]])]);
+ P.route=T=>line([...(wide(T.who)&&T.from=='home'?[[P.path+16,hy+1],[P.path+16,hy-44],[P.path+3,L+10]]:T.who=='timer'&&T.from=='farmhand'?[[fx+9,fy+7],[fx+21,L]]:out[T.from]),...(T.to=='door'?[[gx,L],T.who=='ride'?[gx+(P==PHONE?3:8),door[1]+2]:door]:[[T.from=='home'?gx-7:P.helper[0],L]])]);
  P.toLot=line([...own,[fx+30,L],[fx+28,fy]]);P.away=line([[hx+32,hy+1],[P.W+14,hy+1]])}
 // A small canvas of its own for anything that moves, redrawn ten times a second.
 const parts={};
@@ -308,7 +310,7 @@ function myHouse(c,st,t){const w=120,h=76,px=56,py=72,look=(k,on)=>region(k,w,h,
 // Someone on the move. Everyone is drawn facing right, then turned around for the way back.
 const walkMe=(c,x,y,t)=>{shade(c,x,y,16);put(c,t<0?S.josh0:fr(t,2,.29)?S.josh1:S.josh2,x,y)},look1=(c,x,y,t)=>{const e=[0,1,2,2,1,0][fr(Math.max(0,t),6,1.4)];shade(c,x,y,14);claude(c,x,y,{eye:e})};
 const KIND={code:(c,x,y,t,o)=>flyJar(c,x,y,o.now,!o.item||o.lift<.6,o.lift),timer:(c,x,y,t,o)=>jarRide(c,x,y,t<0?o.now:t,t<0),phone:(c,x,y,t,o)=>phoneRide(c,x,y,t<0?o.now:t,t<0),ride:(c,x,y,t)=>chairRide(c,x,y,t<0?.2:t),me:walkMe,claude:(c,x,y,t,o)=>t<0?(o.got!=null?claude(c,x,y,{hop:o.got<.3?3:0}):look1(c,x,y,o.now)):scurry(c,x,y,t)};
-function stamp(c,who,x,y,t,dir,o){const cv=document.createElement('canvas');cv.width=130;cv.height=70;KIND[who](cv.getContext('2d'),60,62,t,o);c.save();c.translate(Math.round(x),Math.round(y));if(dir<0)c.scale(-1,1);c.drawImage(cv,-60,-62);c.restore();if(o.item&&who!='code')put(c,S[o.item],x,y-(who=='claude'?12:26))}
+function stamp(c,who,x,y,t,dir,o){const cv=document.createElement('canvas');cv.width=130;cv.height=70;const g=cv.getContext('2d');KIND[who](g,60,62,t,o);if(o.seen<1)for(let j=0;j<70;j++)for(let k=0;k<130;k++)if(o.seen<=B4(k,j))g.clearRect(k,j,1,1);c.save();c.translate(Math.round(x),Math.round(y));if(dir<0)c.scale(-1,1);c.drawImage(cv,-60,-62);c.restore();if(o.item&&who!='code')put(c,S[o.item],x,y-(who=='claude'?12:26))}
 function actors(c,st,t){const b=B[i],T=b.trip,day=st.day,[bx,by]=P.brent;
  for(let k=0;k<4;k++){const y=P.hz+8+((t*9+k*31)%(P.front-P.hz-18));if(y<P.lane-3||y>P.lane+8)R(c,P.river+3+(k*5)%5+Math.round(Math.sin(y/14)*1.6),y,3,1,day?'#ffd0ec':'#d8fff2')}
  for(let k=0;k<3;k++){const w=P.W-P.river-24;R(c,P.river+16+((t*9+k*47)%w),P.front-Math.round(P.rw/2)+3+k*2%(P.rw-3),4,1,day?'#ffd0ec':'#d8fff2')}
@@ -322,8 +324,6 @@ function actors(c,st,t){const b=B[i],T=b.trip,day=st.day,[bx,by]=P.brent;
  if(st.hi){const x=P.github[0]-16+(b.forge[0].replace(/[fF]/g,'').length-1)*10,y=P.github[1]-22;for(const r of[[0,0,9,1],[0,10,9,1],[0,0,1,11],[8,0,1,11]])R(c,x+r[0],y+r[1],r[2],r[3],C.amber);if(!day)glow(c,x+4,y+5,14,14,[255,225,120],.8)}
  // Claude asks, looks around, and gives up for a bit
  if(st.ask){const[x,y]=P.farmhand,k=st.ask,X=x+27;shade(c,X,y,14);claude(c,X,y,{hop:k<4&&(s+idle-1.3)%8%1.7<.2?2:0,eye:[0,0,-1,1,0,0][k],ey:k>3?1:0,blink:k>3&&t%2>1.7});if(k>3){const d=(t*5)%9;R(c,X-5,y-5+d*.5,1,2,'#9fe8ff')}}
- if(b.trip.who!='code'||st.trip==null)parked(c,P,t);
- if(st.run.includes('farmhand')&&!(T.who=='timer'&&st.trip!=null))jarRide(c,...P.cart,t,1);
  if(st.alone)elsewhere(c,...P.bubble,t);
  if(st.pr!=null){const e=1-(1-st.pr)**2,[mx,my]=P.mill,[gx,gy]=P.github;put(c,S.pr,mx+(gx-10-mx)*e,my+(gy-1-my)*e-Math.sin(st.pr*3.14)*16)}
  if(st.mine=='out'&&s>.2){const g=stopgo(t,4.2,2.8),w=P==PHONE?12:26,d=(g.d*8)%(w*2),x=P.out[0]-6+(d<w?d:w*2-d);phoneWalk(c,x,P.out[1],t)}
@@ -334,7 +334,7 @@ function movers(c,st,t,front){const T=B[i].trip,b=B[i],[hx,hy]=P.home,here=y=>(y
  if(st.lot!=null){const[x,y]=P.toLot(st.lot),back=s>b.build.there;open(st.lot);if(here(y))stamp(c,'me',x,y,t,back?1:x>P.path-2?1:-1,{})}
  if(st.trip!=null){const r=P.route(T),p=st.trip,[x,y]=r(p),go=p>0&&p<1,home=s>T.leave+T.walk+T.stay,dx=r(Math.min(1,p+.03))[0]-r(Math.max(0,p-.03))[0],dir=!go?1:['ride','phone','timer'].includes(T.who)?(home?-1:1):(dx||1)*(home?-1:1)<0?-1:1;
   if(T.from=='home'&&(T.who=='me'||T.who=='claude'))open(p);if(!here(y))return;
-  if(!st.day)glow(c,x,y-9,34,24,[255,190,95],.45);const got=st.say?s-(T.leave+T.walk+T.act):null;stamp(c,T.who,x,y,go?t:-1,dir,{item:st.item,now:t,got,lift:cl(p*7)});if(st.say&&T.who!='me')mark(c,x+(T.who=='timer'||T.who=='phone'?15:-2),y-24)}}
+  if(!st.day)glow(c,x,y-9,34,24,[255,190,95],.45);const got=st.say?s-(T.leave+T.walk+T.act):null;stamp(c,T.who,x,y,go?t:-1,dir,{item:st.item,now:t,got,seen:T.who=='code'||T.who=='timer'?Math.min(1,(s-T.leave)/.3,(T.leave+T.walk+T.stay+T.home-s)/.3):1,lift:cl(p*7)});if(st.say&&T.who!='me')mark(c,x+(T.who=='timer'||T.who=='phone'?15:-2),y-24)}}
 let tagKey='';
 function tags(m){const k=P.W+m.run.join();if(k==tagKey)return;tagKey=k;$('tags').innerHTML=Object.entries(PLACES).map(([n,[t,h]])=>{const on=m.run.includes(n),u=(P.under||{})[n],[x,y]=u||[P[n][0],P[n][1]-(on?h:11)];return`<span class="${on?'':'off'}" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`}).join('')+P.names.map(([t,x,y])=>`<span class="y" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`).join('')}
 function draw(now){const b=B[i],st=state(b,s),m=look(st),len=span(b),t=q.has('s')?s:now/1000;

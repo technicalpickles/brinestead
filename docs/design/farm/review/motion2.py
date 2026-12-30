@@ -51,11 +51,11 @@ sw("helper:trip(s,1.3,3.1,5.8,7.4),say:s>3.6&&s<5.8?'build nothing':''","helper:
 sw("lit:1,n:6,fh:1,josh:","lit:1,n:6,fh:1,done:s>.3,josh:")
 sw("lit:1,n:6,fh:1,b:'✓✓',sk:","lit:1,n:6,fh:1,done:1,b:'✓✓',sk:")
 # From Josh's comments on the Story page, 2026-12-29. Lengths are unchanged.
-# whoever Claude pulls is driving: me on my phone, or a jar with a clock. Jars wait outside when they're not out.
+# whoever Claude pulls is driving: me on my phone, or a jar with a clock. Jars are only out while they're working.
 sw("function draw(){","const pull=([x,y],k)=>`<path d=\"M${x-4} ${y+1}H${x+5}\" stroke=\"#222\"/>`+(k=='phone'?R(x-14,y-14,10,15)+`<circle cx=\"${x-9}\" cy=\"${y-6}\" r=\"3\" fill=\"#fff\" stroke=\"#222\" stroke-width=\"1.4\"/>`:R(x-14,y-5,10,7,'#bbb')+`<circle cx=\"${x-9}\" cy=\"${y-9}\" r=\"3.4\" fill=\"#fff\" stroke=\"#222\"/><path d=\"M${x-9} ${y-11}V${y-9}H${x-7.4}\" fill=\"none\" stroke=\"#222\" stroke-width=\".8\"/>`)+`<circle cx=\"${x-12}\" cy=\"${y+3}\" r=\"1.8\"/><circle cx=\"${x-6}\" cy=\"${y+3}\" r=\"1.8\"/>`+actor([x+9,y],'model');\nfunction draw(){")
-sw("o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':'',flag:1});","o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':''});else o+=actor(at(g.cart,0),'cart');")
+sw("o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':'',flag:1});","o+=actor(at(g.cart,st.cart),'cart',{sheet:st.load?'!':''});")
 sw("o+=actor(at(g.down,st.model),'model');","{const p=at(g.down,st.model),[x,y]=p;o+=actor(p,'model')+R(x-5,y-19,10,14,'#fff','rx=\"1.5\"')+`<circle cx=\"${x}\" cy=\"${y-13}\" r=\"2.8\" fill=\"#fff\" stroke=\"#222\" stroke-width=\"1.4\"/><path d=\"M${x-8} ${y-15}Q${x-10} ${y-12} ${x-8} ${y-9}\" fill=\"none\" stroke=\"#222\"/>`}")
-sw("if(st.helper!=null)o+=actor(at(g.helper,st.helper),'model',{flag:1});","if(st.helper!=null||st.fh>=1)o+=pull(at(g.helper,st.helper||0),'jar');")
+sw("if(st.helper!=null)o+=actor(at(g.helper,st.helper),'model',{flag:1});","if(st.helper!=null)o+=pull(at(g.helper,st.helper),'jar');")
 # almanac reads Brent's logs: pages fly back to it
 i=h.index(" if(st.see)o+=");j=h.index("\n",i)
 h=h[:i]+" if(st.see!=null)for(let k=0;k<6;k++){const p=1-(st.see*1.5-k*.09);if(p>0&&p<1){const[x,y]=at(g.see,p);o+=R(x-3,y-1,6,8,k%2?'#999':'#fff')}}"+h[j:]

@@ -1,9 +1,9 @@
 // The farm itself: where everything sits, and one still picture of it. Needs the art (farm.html) and the cast helpers (cast.js).
 // The laptop's yard is the left side and the whole front. A hedge separates it from the forge. The river means another machine.
-const WIDE={W:360,H:204,hz:36,sun:[190,30],moon:[292,14],almanac:[26,92],mill:[104,90],farmhand:[70,126],github:[190,110],brent:[326,90],skift:[272,114],home:[150,200],out:[54,186],pad:[39,101],cart:[104,141],bubble:[318,170],
+const WIDE={W:360,H:204,hz:36,sun:[190,30],moon:[292,14],almanac:[26,92],mill:[104,90],farmhand:[70,126],github:[190,110],brent:[326,90],skift:[272,114],home:[150,200],out:[54,186],pad:[39,101],bubble:[318,170],
  hedge:128,river:234,rw:11,front:141,lane:126,path:203,helper:[172,132],lamps:[[142,124],[222,124]],flags:[[56,60,'L'],[246,62,'H'],[136,74,'O']],
  trees:[[7,142,2],[24,152,1],[9,166,1],[28,174,2],[8,190,2],[25,202,1],[350,166,2],[334,174,1],[352,186,1],[336,196,2],[318,184,1],[296,190,1]],names:[['my laptop',262,178],['my homelab',313,118]],under:{farmhand:[70,146]}};
-const PHONE={W:220,H:236,hz:28,sun:[116,26],moon:[172,13],almanac:[25,86],mill:[63,134],farmhand:[22,146],github:[114,136],brent:[190,86],skift:[190,138],home:[78,232],out:[16,208],pad:[38,95],cart:[60,159],bubble:[186,196],brentPath:211,
+const PHONE={W:220,H:236,hz:28,sun:[116,26],moon:[172,13],almanac:[25,86],mill:[63,134],farmhand:[22,146],github:[114,136],brent:[190,86],skift:[190,138],home:[78,232],out:[16,208],pad:[38,95],bubble:[186,196],brentPath:211,
  hedge:80,river:150,rw:8,front:167,lane:150,path:127,helper:[115,156],lamps:[[90,149],[143,149]],flags:[[60,50,'L'],[161,52,'H'],[86,88,'O']],
  trees:[[146,190,1],[208,186,2],[190,196,1],[210,208,1],[158,212,2],[194,222,2],[212,226,1],[172,227,1]],names:[],under:{farmhand:[22,169],mill:[60,169]}};
 const PLACES={almanac:['almanac',60],mill:['mill',64],farmhand:['farmhand',45],github:['the forge',46],brent:['Brent',47],skift:['skift',43]};
@@ -32,7 +32,8 @@ function building(g,n,P,m,t){const[x,y]=P[n],on=m.run.includes(n);
 // Running means a lit window and a pool of light.
 function lights(c,n,x,y,day){const pw=day?.32:.66,amb=[255,190,95];if(!day)for(const[a,b]of LITWIN[n]||[])windowLit(c,x+a,y+b);
  if(n=='github')glow(c,x-7,y-14,30,24,day?amb:[255,120,210],pw);else if(n=='skift')glow(c,x-6,y-12,30,24,[110,230,120],pw);else glow(c,x-3,y-14,27,26,amb,pw);
- if(!day&&n!='github')glow(c,x,y+2,24,9,amb,.35)}
+ if(!day&&n!='github')glow(c,x,y+2,24,9,amb,.35);
+ if(!day&&n=='github'){glow(c,x+21,y-40,20,18,[92,242,255],.6);put(c,NEON,x+21,y-32);put(c,OCTO,x+21,y-32)}}
 const tinted=(im,col)=>{const o=document.createElement('canvas');o.width=im.width;o.height=im.height;const q=o.getContext('2d');q.drawImage(im,0,0);q.globalCompositeOperation='multiply';q.fillStyle=col;q.fillRect(0,0,o.width,o.height);q.globalCompositeOperation='destination-in';q.drawImage(im,0,0);return o};
 const SOIL={dirt:['#c9a08e','#ddb9a0','#a97f7c'],stone:['#8486b4','#9c9ecb','#666892']};
 function scene(P,m){const{W,H,hz,hedge,river,rw,front:F,lane:L}=P,day=m.day,mood=day?SUNSET:NIGHT,cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d'),on=n=>m.run.includes(n);
@@ -75,7 +76,6 @@ function scene(P,m){const{W,H,hz,hedge,river,rw,front:F,lane:L}=P,day=m.day,mood
  const amb=[255,190,95];for(const n of m.run)if(shown.includes(n))lights(c,n,...P[n],day);
  if(!day){P.lamps.forEach(([x,y])=>glow(c,x+1,y-16,18,16,[0,224,164],.55));for(const w of wet)R(c,...w,'rgba(60,255,200,.16)')}
  if(m.live)return cv;
- parked(c,P,0);if(on('farmhand')&&!m.walk)jarRide(c,...P.cart,0,1);
  const[ox,oy]=P.home,[hs,h]=layer(c);homestead(h,ox,oy,{on:m.lit,who:m.lit?(m.out?'claude':'me'):'',n:m.n,things:m.things});c.drawImage(m.lit?hs:tint(hs,NIGHT.off),0,0);
  if(m.lit)glow(c,ox-8,oy-14,62,34,amb,.3);
  if(m.hi!=null){const x=P.github[0]-16+m.hi*10,y=P.github[1]-22;for(const q of[[0,0,9,1],[0,10,9,1],[0,0,1,11],[8,0,1,11]])R(c,x+q[0],y+q[1],q[2],q[3],C.amber);glow(c,x+4,y+5,14,14,[255,225,120],.8)}

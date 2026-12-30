@@ -25,7 +25,7 @@ P=[
  ["How long each moment takes, and what happens before what.",
   "The three stops, and whether it's clear that it's waiting for you.",
   "The routes: who goes where, and which way.",
-  "New here, from your notes on the Story: pages fly from Brent to almanac, the jars wait outside when they're not out, Claude carries my phone on Nov 11, and I leave by the road.",
+  "New here, from your notes on the Story: pages fly from Brent to almanac, the jars only come out when there's work, Claude carries my phone on Nov 11, and I leave by the road.",
   "Put the date in your comment, like \"Dec 7: too slow\"."],
  ["The story uses these routes. Dec 6 and Today run a little longer there, to fit the hammering and mill's pull request."]),
 (4,'Three moods','07-moods.html',1,

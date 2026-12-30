@@ -169,3 +169,7 @@ Josh: "it is looking good. it is mostly animation bugs spotted", then "make sure
 
 ## The storyboard is one strip now (2026-12-29)
 Josh asked for "an actual storyboard" in one wireframe style, so nobody has to wonder where new things go. Frames are numbered 1 to 13 in the order a visitor sees them. Show me around and Explain sit under "Maybe later", and dropped ideas are folded away at the bottom. `04-storyboard.html` is edited directly: `round2.py`, `round3.py`, `round4.py` and `ends.py` (painted mockups) are gone, and git has them.
+
+## Josh's notes on the pull request (2026-12-29)
+- "Fix the octocat though, probably make it black without an outline, and maybe give it some florescents at night?" It's a plain black cat now, with neon around it at night.
+- "noticing some artifacts of the code jar after some of the steps thst doesnt do anythin". The jars stood outside between trips, for the rest of the story. Now they only show up while they're working: they fade in at their own door and fade out there. This replaces "waits on a pad" and "waits on its cart" on Motion.
