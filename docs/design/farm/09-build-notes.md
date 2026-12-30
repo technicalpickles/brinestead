@@ -158,10 +158,11 @@ Josh: "it is looking good. it is mostly animation bugs spotted", then "make sure
 - Thinking dots: white with a black edge, on the wall beside my head, so they clear the roof and my hair.
 - "Doesn't cross the bridge" and "not attached" were read right. Josh confirmed both.
 
-## Getting it onto the site (2026-12-29, proposed, not agreed)
-- The live page already tells this story: "One failure, twice around" is the same six steps. So the farm replaces that section.
-- The farm becomes the front page. Today's page moves to `how/` and keeps the ideas, the status table, the gap and the links.
-- One source for the story: `story.json`. The laps in `site/loop.toml` go away, and `how/` gets a plain text version made from `story.json`.
+## Getting it onto the site (2026-12-29)
+- The live page already tells this story: "One failure, twice around" is the same six steps. That section stays, and links to the farm.
+- DECIDED by Josh 2026-12-29: today's front page stays, and links to the farm at `/farm/`. "How it works" on the farm goes back to the front page.
+- The farm's source lives in `site/farm/`. `site/farm.go` builds the page visitors get, and `farm/build.py` builds the review pages from the same files. The words in `site/loop.toml` are still separate.
+- Welcome 1C and ending 13C, picked by Josh. "Tell me your idea" opens a new GitHub issue (Claude's suggestion, not confirmed).
 - Feedback still goes to the earliest page that owns it. Only update that page and the painted farm, not every page in between.
 - Welcome and ending: three versions of each, drawn as frames 1 and 13 on the storyboard. Tapping a place is frame 2.
 

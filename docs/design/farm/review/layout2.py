@@ -5,7 +5,7 @@ h=(S/'05e-layout-final.html').read_text();sb=(S/'04-storyboard.html').read_text(
 def sw(a,b):
     global h
     assert h.count(a)==1,(h.count(a),a);h=h.replace(a,b)
-st={b['id']:b for b in json.loads((S/'farm/story.json').read_text())}
+st={b['id']:b for b in json.loads((S.parents[2]/'site/farm/story.json').read_text())}
 import sys;sys.path.insert(0,str(S/'review'))
 from words import W
 for k,v in W.items():st[k].update(v)

@@ -74,13 +74,9 @@ const row=()=>G(195)+[['almanac',32],['mill',90],['farmhand',148],['forge',210],
 const post=(x,w,ls,to)=>R(x-w/2,4,w,10+ls.length*13,{r:6})+ls.map((l,i)=>T(x,18+i*13,l,'s')).join('')+L(x,14+ls.length*13,x,to);
 const after=[[22,128,'Tell me your idea'],[158,88,'How it works'],[254,86,'Watch again']];
 const S=[
-["1. Welcome","What someone sees before they press anything. <b>Pick one.</b>",[
- ["1A. Straight in",up(mini(),90)+pane('Welcome to brinestead',["This is how I keep my projects moving when I'm not","at my desk. Here's one real bug going through it."],[[22,120,'▶ Start the story']]),
-  "Today's farm, one idea and one button. Nothing to work out first.","",""],
- ["1B. The problem first",up(G(190)+room(22,118,190,1)+desk(70,190)+two(70,190)+notes(70,190,5)+lot(180,190)+board(290,190,sheet(272,133,'✓')+sheet(306,133,'!'))+R(128,74,94,36,{r:6})+`<g transform="translate(146 86) scale(.4)">${josh(0,0)}</g>`+T(162,96,'me, away','s','start'),68)+pane("I work in bursts. Then I'm gone.",["Things break while I'm away, and I used to find out late.","So I built a place that notices, and gets started without me."],[[22,120,'▶ See one real bug']]),
-  "Night, and my house is dark. You see the thing I'm trying to fix before you see the fix. Pressing the button brings the sun up.","",""],
- ["1C. The farm is already open (Claude's pick)",up(mini(),90)+pane('Welcome to brinestead',["I work in bursts, and this keeps things moving in between.","It's my real setup, as it is today.","Tap anything to see what it is."],[[132,208,'▶ See one real bug go through it']])+point(222,100),
-  "Today's farm, and you can tap around right away (frame 2). Tapping does the job of a guided tour, so we may never need one. The button rewinds to Nov 10.","",""]]],
+["1. Welcome","What someone sees before they press anything.",[
+ ["1. The farm is already open",up(mini(),90)+pane('Welcome to brinestead',["I work in bursts, and this keeps things moving in between.","It's my real setup, as it is today.","Tap anything to see what it is."],[[132,208,'▶ See one real bug go through it']])+point(222,100),
+  "Today's farm, and you can tap around right away (frame 2). Tapping does the job of a guided tour, so there isn't one. The button rewinds to Nov 10.","",""]]],
 ["2. Tap a place","Works any time: before, during and after the story.",[
  ["2. Tap a place",up(R(4,122,56,94,{r:8,f:'#fff3b8'})+mini(),90)+pane('almanac',["Watches things I care about, like errors and security alerts,","and writes down what needs attention.","Plain code. It never calls a model."],[[132,208,'▶ See one real bug go through it'],[22,70,'Close']])+point(40,92),
   "The place lights up, and the words under the farm change to say what it is. They never cover the farm.","",""]],
@@ -112,13 +108,9 @@ const S=[
  ["11. I close it",date('Dec 9')+G(190)+board(280,190,sheet(260,133,'✓')+sheet(300,133,'✓'))+josh(200,138)+L(212,160,238,146)+model(36,138)+room(97,183,190)+desk(140,190)+two(140,190,1)+notes(140,190,6)+T(140,208,'still here','s')+say(42,104,70,['I think it','can close']),
   "farmhand's answer: it's harmless. One call failed, and Brent got past it by itself. There's nothing to fix, so I close the issue. Brinestead closing its own tasks is finished too. The secret redactor and the notes are still there. Those get done in my interactive sessions, when I'm around to steer.",`farmhand can say it's fine to close, but I'm still the one who closes it. Once I've watched it be right enough times, and checking has turned into a chore, I'll hand that off too.`,""],
  ["12. Back to today",date('Today')+up(R(120,122,58,94,{r:8,f:'#fff3b8'})+mini(),90)+words('farmhand',["Claude on a timer. Looks into issues while I'm away,",'and only leaves comments.','Moving to mill. Still open today.'],go)+point(158,92),
-  "The story catches up to now. mill and skift have arrived, and farmhand's moving sign is out. The notes and one of those half-built things, the secret redactor, are still on my desk. Click any place and it explains itself.","",""]]],
-["13. Ending","What they see after Today. I want them thinking about their own setup, and whether they have ideas for mine. <b>Pick one.</b>",[
- ["13A. Now picture yours",G(120)+[[['What breaks','before you','notice?'],52],[['Where would','you write','it down?'],138],[["What's worth",'an agent\'s','time?'],222],[['What do you','keep for','yourself?'],308]].map(([ls,x])=>post(x,80,ls,66)+R(x-28,86,56,34,{d:1})+P(`M${x-34} 86L${x} 66L${x+34} 86Z`,'stroke-dasharray="5 4"')).join('')+pane('What would yours look like?',["I'd start with one thing that notices.","That's almanac's whole job here."],after),
-  "My farm empties out into blank lots, and each lot asks one question. Nothing to fill in.","",""],
- ["13B. What I haven't figured out",up(row(),90)+post(92,164,['How can Claude prove a','fix works, so I don\'t','have to check?'],62)+post(268,164,['How do I tell which','projects are still in use?'],62)+pane('Got ideas for mine?',["These two are still open.","If you've solved one, I want to hear about it."],after),
-  "Back on my farm, with two signs up. Both are real.","",""],
- ["13C. One of each (Claude's pick)",up(mini(),90)+pane("That's one bug, start to finish",["What breaks at your place that you only find out about later?","That's where I'd start. And one I'm stuck on: how can Claude","prove a fix works, so I don't have to check every one?"],after),
+  "The story catches up to now. Then one more Next turn, to the ending. mill and skift have arrived, and farmhand's moving sign is out. The notes and one of those half-built things, the secret redactor, are still on my desk. Click any place and it explains itself.","",""]]],
+["13. Ending","What they see after Today. I want them thinking about their own setup, and whether they have ideas for mine.",[
+ ["13. One of each",up(mini(),90)+pane("That's one bug, start to finish",["What breaks at your place that you only find out about later?","That's where I'd start. And one I'm stuck on: how can Claude","prove a fix works, so I don't have to check every one?"],after),
   "One question for them, one from me. The farm stays open behind it, so they can keep tapping places.","",""]]],
 ["Maybe later","Drawn already, but the first version works without them. Say so if you want one sooner.",[
  ["During the story",date('Nov 10')+brent('x x x x x x x')+G(190)+house(165,190,'almanac')+cart(226,175)+arr(246,170,262,170)+board(308,190)+help,
@@ -134,6 +126,15 @@ const S=[
  ["Rewind",T(180,36,'Now, one real bug.','b')+T(180,58,'Back to Nov 10','b')+btn(180,92,130,'▶ Start the story')+G(195)+house(46,195,'Brent')+house(134,195,'almanac')+lot(306,195)+T(306,120,'just started','s'),
   "The date rolls back. farmhand goes back to being barely started, and mill's and skift's places turn into empty lots. That sets up the quiet part later.","",""]]]];
 const OLD=[
+["Not picked: other welcomes and endings, 2026-12-29","",[
+ ["Straight in",up(mini(),90)+pane('Welcome to brinestead',["This is how I keep my projects moving when I'm not","at my desk. Here's one real bug going through it."],[[22,120,'▶ Start the story']]),
+  "Today's farm, one idea and one button. Nothing to work out first.","",""],
+ ["The problem first",up(G(190)+room(22,118,190,1)+desk(70,190)+two(70,190)+notes(70,190,5)+lot(180,190)+board(290,190,sheet(272,133,'✓')+sheet(306,133,'!'))+R(128,74,94,36,{r:6})+`<g transform="translate(146 86) scale(.4)">${josh(0,0)}</g>`+T(162,96,'me, away','s','start'),68)+pane("I work in bursts. Then I'm gone.",["Things break while I'm away, and I used to find out late.","So I built a place that notices, and gets started without me."],[[22,120,'▶ See one real bug']]),
+  "Night, and my house is dark. You see the thing I'm trying to fix before you see the fix. Pressing the button brings the sun up.","",""],
+ ["Now picture yours",G(120)+[[['What breaks','before you','notice?'],52],[['Where would','you write','it down?'],138],[["What's worth",'an agent\'s','time?'],222],[['What do you','keep for','yourself?'],308]].map(([ls,x])=>post(x,80,ls,66)+R(x-28,86,56,34,{d:1})+P(`M${x-34} 86L${x} 66L${x+34} 86Z`,'stroke-dasharray="5 4"')).join('')+pane('What would yours look like?',["I'd start with one thing that notices.","That's almanac's whole job here."],after),
+  "My farm empties out into blank lots, and each lot asks one question. Nothing to fill in.","",""],
+ ["What I haven't figured out",up(row(),90)+post(92,164,['How can Claude prove a','fix works, so I don\'t','have to check?'],62)+post(268,164,['How do I tell which','projects are still in use?'],62)+pane('Got ideas for mine?',["These two are still open.","If you've solved one, I want to hear about it."],after),
+  "Back on my farm, with two signs up. Both are real.","",""]]],
 ["Not picked: the welcome, before the farm was painted","",[
  ["Welcome page",T(180,48,'Welcome to brinestead!','b')+T(180,72,'How my software factory works, through one real bug.','s')+big(95,100,'▶ Show me around',"I'm new to this")+big(265,100,'▶ Just the story','I know my way')+T(180,190,'you can change this any time','s'),
   "Its own page. Nothing plays until you pick, and either button starts the story.","",""]]],

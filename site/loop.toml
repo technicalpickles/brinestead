@@ -74,9 +74,9 @@ doc = "docs/workflows.md#farmhand"
 
 [[piece]]
 name = "mill opening pull requests"
-state = "built, off"
-checked = 2026-12-24
-basis = "No repository is opted in"
+state = "running"
+checked = 2026-12-29
+basis = "I merged ones it opened in dotfiles and sb on December 28"
 doc = "docs/mill-tick.md"
 
 [[piece]]

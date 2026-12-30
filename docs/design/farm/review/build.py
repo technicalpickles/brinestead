@@ -8,13 +8,12 @@ URL=json.loads((D/'urls.json').read_text())
 # n, name, source, settled?, what to comment on, what changed since
 P=[
 (1,'Storyboard','04-storyboard.html',0,
- ["<b>Pick a welcome (frame 1) and an ending (frame 13).</b> Tell Claude in chat, like \"1C, 13A\", or leave a comment on the frame.",
-  "What happens, in what order, and whether any step is missing or not needed.",
+ ["What happens, in what order, and whether any step is missing or not needed.",
   "Who it's for: a friend from Steading, watching alone, to see how you work and why. They should leave with an idea to steal or a suggestion for you.",
   "The words for tapping each place (frame 2).",
   "New here, from your notes on the Story: on Nov 11 Claude carries my phone on its back, with me on the call. In the quiet Claude keeps asking, and a bubble shows me somewhere else. On Nov 10 almanac reads Brent's logs.",
   "Still undecided: where \"Tell me your idea\" goes. Claude suggests a new GitHub issue, which is public."],
- ["Frames 3 to 12 are built on the Story. The welcome, tapping a place and the ending aren't yet."]),
+ ["Every numbered frame is built on the Story now, except tapping the half-built things in frame 6."]),
 (2,'Layout','05f-layout-round-2.html',0,
  ["Where each place sits, how big it is, and what's next to what.",
   "Whether you can tell what runs on your laptop, in your homelab, and outside.",
@@ -47,12 +46,12 @@ P=[
   "Picks don't reach Claude by themselves. Use \"Copy my picks\" at the bottom and paste them in chat."],
  ["The story and Day into night both use these drawings now."]),
 (8,'Story','09-farm.html',0,
- ["New: Claude carries my phone call on its back, I shuffle everywhere, my laptop has a lap to sit on, and the thinking dots stay under the roof.",
+ ["New: the welcome, tapping any place, and the ending. Try tapping things before, during and after the story.",
   "How it all feels together, played from the start.",
   "The words, and who carries what.",
   "Put the date in your comment, like \"Nov 21: wording\".",
   "Changes made in \"Tweak this moment\" don't reach Claude by themselves. Copy them from the panel and paste them in chat."],
- ["Still to come: the welcome, the ending and tapping a place. Pick those on the Storyboard."]),
+ ["Tapping a half-built thing doesn't say what it is yet (frame 6 on the Storyboard)."]),
 ]
 # kind of feedback -> the earliest page that owns it
 ROUTE=[("What happens, the order, the intro or the ending",1),("Where things sit, or their size",2),("Timing, stops or routes",3),("Colors, light or buildings",6),("How a character looks or moves",7),("The words, or who carries what",8)]

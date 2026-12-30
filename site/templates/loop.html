@@ -7,6 +7,8 @@
 <p>I'm <a href="https://technicalpickles.com/">Josh</a>, and brinestead is the setup I'm building to keep my projects moving through the quiet. Code notices what needs doing, AI agents work on it when I'm not using them, and I make the decisions.</p>
 </header>
 
+<p class="farm"><a href="farm/"><img src="farm.png" width="360" height="204" alt="A pixel-art farm at sunset. A few small buildings share one road, and I'm at a desk in the house at the front."><span>See it as a farm, and watch one real bug go through it</span></a></p>
+
 <section>
 <h2>How the loop works</h2>
 <ol>
@@ -21,7 +23,7 @@
 <section>
 <h2>One failure, twice around</h2>
 <p>Brent is my bot, running on <a href="https://openclaw.ai/">OpenClaw</a>. Its scheduling tool kept rejecting its calls. <a href="https://www.bugsink.com/">Bugsink</a>, an error tracker, groups failures like that together, and almanac reads those groups.</p>
-<p>This one went around the loop twice. The first lap ended in a fix, and the second ended with nothing to build. Each step says who acted: code, a model, or me.</p>
+<p>This one went around the loop twice. The first lap ended in a fix, and the second ended with nothing to build. Each step says who acted: code, a model, or me. You can also <a href="farm/">watch it happen on the farm</a>.</p>
 
 <div class="controls" hidden>
 <button type="button" data-step="previous">Previous</button>
@@ -68,7 +70,7 @@
 
 <section>
 <h2>What's running, and what isn't</h2>
-<p>The loop above is running. Agents that write code on their own are built but switched off. That's the job of <a href="https://mill.stead.ing/">mill</a>, a second worker that takes a task through set steps to a pull request.</p>
+<p>The loop above is running. So is <a href="https://mill.stead.ing/">mill</a>, a second worker that takes a task through set steps to a pull request. It's new, and it works on two of my repositories so far. I still do the merging.</p>
 <table role="table">
 <thead role="rowgroup">
 <tr role="row"><th role="columnheader" scope="col">Piece</th><th role="columnheader" scope="col">State</th><th role="columnheader" scope="col">Last checked</th><th role="columnheader" scope="col">How I know</th></tr>

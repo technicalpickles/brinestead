@@ -1,13 +1,16 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>One real bug at brinestead</title>
-<meta name="claude:search" content="A pixel-art vaporwave farm that plays a true story about one software bug, from Nov 10 to today. Press Start and watch; it stops three times and waits for a Next turn button. Night falls when the farm's owner is away, and anything lit is running.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
+<meta name="description" content="A pixel-art farm that shows how my software factory works, through one real bug.">
+<!--FONT-->
 <style>
 *{box-sizing:border-box}body{margin:0;background:#14111f;color:#dfe3e6;font:17px/1.45 system-ui,sans-serif;color-scheme:dark}
 main{max-width:1080px;margin:0 auto;padding:10px 16px 0}h1{font:30px/1 VT323,monospace;color:#00e0a4;margin:0 0 8px}p{margin:4px 0}
 #stage{position:relative;overflow:hidden;border:2px solid #2f2848}canvas{display:block;width:100%;image-rendering:pixelated}
 #stage span{position:absolute;transform:translate(-50%,-100%);font:clamp(13px,1.9vw,21px)/1 VT323,monospace;background:#14111fd9;color:#dfe3e6;padding:1px 5px 2px;white-space:nowrap}#stage span.off{opacity:.55}#stage span.y{background:none;color:#ffcf4d;text-shadow:0 0 3px #14111f,0 0 3px #14111f,0 0 3px #14111f}#stage #say{background:#fff;color:#14111f;font-size:clamp(18px,2.4vw,26px);padding:3px 9px 4px;border:2px solid #14111f}
+#stage span{pointer-events:none}#hit button{position:absolute;padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}@media(hover:hover){#hit button:hover{box-shadow:inset 0 0 0 2px #ffcf4d88}}#hit button[aria-pressed=true]{box-shadow:inset 0 0 0 3px #ffcf4d,0 0 0 2000px #14111f99}
+[hidden]{display:none!important}header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}header a{color:#c9b8ff;font:21px/1 VT323,monospace;padding:12px 0;white-space:nowrap}
+#ctl a{display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;min-height:60px;flex:1 1 0;font:23px/1.05 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;padding:4px 8px}#ctl a.hot{flex:2 1 0;background:#00e0a4;border-color:#00e0a4;color:#14111f}a:focus-visible{outline:3px solid #fff;outline-offset:-3px}
 #words{background:#1b1730;border:2px solid #2f2848;border-top:0;padding:10px 14px;min-height:150px}#date{font:26px/1 VT323,monospace;color:#ffcf4d}#why{color:#c9b8ff}#why.off{visibility:hidden}
 #dots{display:flex;gap:4px}#dots button{flex:1;min-height:40px;padding:0;border:0;background:none;cursor:pointer}#dots i{display:block;height:7px;background:#2f2848;overflow:hidden}#dots i i{background:#00e0a4;width:0;height:100%}#dots .stop i i{background:#ff5cc8}
 #ctl{display:flex;gap:8px;position:sticky;bottom:0;background:#14111f;padding:6px 0 10px}#ctl button{min-height:60px;flex:1 1 0;font:23px/1.05 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;cursor:pointer}#ctl button:disabled{opacity:.4}#ctl #go{flex-grow:2}#go b{font-size:28px;font-weight:400}#go small{display:block;font-size:19px}
@@ -18,16 +21,17 @@ main{max-width:1080px;margin:0 auto;padding:10px 16px 0}h1{font:30px/1 VT323,mon
 #pan .p{display:flex;flex-wrap:wrap;gap:6px}#pan .p button,#pan .do button{min-height:44px;font:18px/1 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;padding:4px 10px;cursor:pointer}#pan .p button[aria-pressed=true]{border-color:#00e0a4;background:#0f4b40}#pan .p canvas{width:auto;height:52px;margin:0 auto 3px}#pan .do{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}#pan .do button{flex:1 1 150px}#pan .do .hot{background:#00e0a4;color:#14111f;border-color:#00e0a4}
 @media(max-width:899px){.tw #stage{width:64%;margin:0 auto;position:sticky;top:0;z-index:2;box-shadow:170px 0 0 #14111f,-170px 0 0 #14111f}.tw h1,.tw #words{display:none}.tw #ctl{z-index:3}}
 @media(min-width:900px){main.tw{max-width:1400px;display:grid;grid-template-columns:minmax(0,1fr) 400px;column-gap:20px;align-content:start}.tw>*{grid-column:1}.tw #pan{grid-column:2;grid-row:1/9;height:calc(100vh - 20px);overflow:auto;padding-right:8px}}
-@media(max-width:620px){main{padding:8px 0 0}h1{padding:0 12px;font-size:25px;margin-bottom:5px}#stage,#words{border-left:0;border-right:0}#words{font-size:16px;padding:8px 12px;min-height:182px}#dots,#ctl{padding-left:10px;padding-right:10px}#pan{padding:0 12px 40px}#twk{width:calc(100% - 20px);margin-left:10px}}
+@media(max-width:620px){main{padding:8px 0 0}h1{padding:0 12px;font-size:25px;margin-bottom:5px}header a{padding-right:12px}#stage,#words{border-left:0;border-right:0}#words{font-size:16px;padding:8px 12px;min-height:182px}#dots,#ctl{padding-left:10px;padding-right:10px}#pan{padding:0 12px 40px}#twk{width:calc(100% - 20px);margin-left:10px}}
 @media(prefers-reduced-motion:reduce){#ctl.turn #go{animation:none;box-shadow:0 0 0 4px #ff5cc8}}
 </style></head><body><main>
-<h1>One real bug at brinestead</h1>
-<div id="stage"><canvas id="cv"></canvas><div id="tags"></div><span id="say" hidden></span></div>
+<header><h1>One real bug at brinestead</h1><a class="home" href="/*HOME*/">How it works</a></header>
+<noscript><p>The farm needs JavaScript. <a href="/*HOME*/">The same story is here in plain words.</a></p></noscript>
+<div id="stage"><canvas id="cv"></canvas><div id="tags"></div><span id="say" hidden></span><div id="hit"></div></div>
 <div id="words"><b id="date"></b><p id="cap" aria-live="polite"></p><p id="why"></p></div>
 <div id="dots"></div>
-<div id="ctl"><button id="back">Back</button><button id="go">Start</button><button id="next">Next</button></div>
-<button id="twk" aria-expanded="false">Tweak this moment</button>
-<section id="pan" hidden></section>
+<div id="ctl"><button id="back">Back</button><button id="go">Start</button><button id="next">Next</button><a id="idea" class="hot" href="https://github.com/technicalpickles/brinestead/issues/new?title=Idea%20from%20the%20farm" hidden>Tell me your idea</a><a id="how" href="/*HOME*/" hidden>How it works</a><button id="again" hidden>Watch again</button></div>
+<!--TWEAK--><button id="twk" aria-expanded="false">Tweak this moment</button>
+<section id="pan" hidden></section><!--/TWEAK-->
 </main>
 <script>
 {
@@ -257,7 +261,20 @@ function state(b,s){const T=b.trip,on=!!T.who,at=T.leave+T.walk,turn=at+T.stay,e
   hi:p==1&&(T.who=='claude'||T.who=='phone'||T.who=='timer'),trip:p,item:!done?T.carry:s<turn?T.hold:T.back,say:on&&done&&s<turn?T.says:'',alone:mine=='away'&&!(leaves&&s<3.6)}}
 const read=b=>cl(Math.max((b.what+' '+b.why).split(' ').length/3.6-span(b)*.45,b.why.split(' ').length/3.6),2.5,13),waits=k=>tw||k==B.length-1||B[k].stop;
 const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
-let idle=0,tw=false,i=+(q.get('b')||0),s=+(q.get('s')||0),run=false,started=q.has('s'),last=0,P=null;
+// Before the story starts, and after it ends, this is the farm as it is today.
+const END=B.length-1;let idle=0,tw=false,started=q.has('s'),i=started?+(q.get('b')||0):END,s=started?+q.get('s'):span(B[END]),run=false,ended=false,last=0,P=null;
+// What each place says when you tap it. hold remembers whether the story was playing.
+const ABOUT={almanac:'Watches things I care about, like errors and security alerts, and writes down what needs attention. Plain code. It never calls a model.',
+ github:"GitHub. Issues and pull requests sit here, and it's where almanac and farmhand meet. One leaves an issue, the other finds it.",
+ farmhand:"Claude on a timer. It looks into issues while I'm away, and it only leaves comments.",
+ mill:'The new one. It takes a task through set steps and opens a pull request. Merging is still up to me.',
+ skift:'My backlog. Tasks wait here until I pick one up, or an agent does.',brent:"My bot. It's the one that broke.",
+ home:"Where my own Claude sessions run. Lit means I'm working in them, at my desk or from my phone. Dark means I'm away."};
+const BOX={almanac:[-25,-61,66,63],mill:[-22,-64,44,66],farmhand:[-21,-42,44,44],github:[-28,-46,58,48],brent:[-24,-47,48,49],skift:[-22,-43,46,45],home:[-47,-68,94,71]};
+let place='',hold=false;
+const tap=n=>{if(n&&!place){hold=run;run=false}place=n;[...$('hit').children].forEach(e=>e.setAttribute('aria-pressed',e.dataset.n==n))},close=()=>{if(!place)return;tap('');run=hold;hold=false};
+const hits=()=>{$('hit').innerHTML=Object.entries(BOX).map(([n,[x,y,w,h]])=>`<button data-n="${n}" aria-pressed="${n==place}" aria-label="What is ${n=='home'?'my house':PLACES[n][0]}?" style="left:${(P[n][0]+x)/P.W*100}%;top:${(P[n][1]+y)/P.H*100}%;width:${w/P.W*100}%;height:${h/P.H*100}%"></button>`).join('');[...$('hit').children].forEach(e=>e.onclick=v=>{v.stopPropagation();place==e.dataset.n?close():tap(e.dataset.n)})};
+$('stage').onclick=()=>close();addEventListener('keydown',e=>{if(e.key=='Escape')close()});
 // Everything that stands still is painted once per look and kept.
 const cache={};
 const CODE={'!':'o','?':'O','✓':'c','✔':'C'},look=st=>({live:1,day:st.mine!='away'?1:0,run:['almanac','brent','github',...st.run],iss:[...st.b].filter(k=>CODE[k]).map(k=>CODE[k]),pr:st.b.includes('F')?'merged':st.b.includes('f')||st.up?'open':''});
@@ -322,22 +339,27 @@ function draw(now){const b=B[i],st=state(b,s),m=look(st),len=span(b),t=q.has('s'
  st.day=m.day;backdrop(st,m,now,t);const c=$('cv').getContext('2d');c.drawImage(base,0,0);actors(c,st,t);movers(c,st,t,false);myHouse(c,st,t);movers(c,st,t,true);tags(m);
  if(st.ask)st.say=['','confirm?','someone?','anyone?','',''][st.ask];const sy=$('say');if(sy.hidden!=!st.say)sy.hidden=!st.say;if(st.say&&sy.textContent!=st.say)sy.textContent=st.say;const road=b.trip.to!='door',cx=(b.trip.who=='timer'?P.helper[0]+(P==PHONE?34:50):b.trip.who=='phone'?P.github[0]+(P==PHONE?50:56):P.github[0]+(P==PHONE?28:34));sy.style.left=(st.ask?P.farmhand[0]+27+(P==PHONE?4:0):cx)/P.W*100+'%';sy.style.top=(st.ask?P.farmhand[1]-13:road?P.lane-(P==PHONE?10:9):P.github[1]-22)/P.H*100+'%';
  const put=(k,v)=>{if($(k).textContent!=v)$(k).textContent=v};
- put('date',!started?'It starts on Nov 10':st.date);put('cap',started?b.what:"This one really happened. I'm home, the sun's still up, and almanac is watching. If it's lit, it's running.");put('why',started?(b.why?'Why: '+b.why:''):'');$('why').className=s>=len?'':'off';
+ const here=place=='home'||place=='github'||m.run.includes(place),[title,first,second]=place?[place=='home'?'my house':PLACES[place][0],here?ABOUT[place]+(place=='farmhand'&&st.pack?" It's packing to move in with mill, but it's still open.":''):(place=='farmhand'?"Half built at this point. Here's what it turns into:":"An empty lot at this point. Here's what moves in later:"),here?'':ABOUT[place]]
+  :!started?['Welcome to brinestead',"I work in bursts, and this keeps things moving in between. It's my real setup, as it is today. If it's lit, it's running.",'Tap anything to see what it is.']
+  :ended?["That's one bug, start to finish","What breaks at your place that you only find out about later? That's where I'd start.","And one I'm stuck on: how can Claude prove a fix works, so I don't have to check every one?"]:[st.date,b.what,b.why?'Why: '+b.why:''];
+ put('date',title);put('cap',first);put('why',second);$('why').className=place||!started||ended||s>=len?'':'off';
  [...$('dots').children].forEach((e,k)=>e.firstChild.firstChild.style.width=(k<i?100:k>i||!started?0:100*cl(s/(len+(waits(i)?0:read(b)))))+'%');
- const done=s>=len,end=i==B.length-1&&done,turn=!tw&&started&&!end&&done&&waits(i),lab=tw&&done?'<b>Play again</b>':!started?'<b>Start</b>':turn?`<b>Next turn ▶</b><small>Next: ${esc(b.next||B[i+1].date)}</small>`:end?'<b>Watch again</b>':run?'Pause':'Play';
- if($('go').dataset.l!=lab){$('go').dataset.l=lab;$('go').innerHTML=lab}const cn=turn?'turn':!started||end?'ready':'';if($('ctl').className!=cn)$('ctl').className=cn;$('next').disabled=i==B.length-1;$('back').disabled=!started}
+ const done=s>=len,turn=!tw&&started&&done&&waits(i),lab=!started?'<b>See one real bug go through it</b>':place?(ended?'Close':'<b>Keep going</b>'):tw&&done?'<b>Play again</b>':turn?`<b>Next turn ▶</b><small>Next: ${esc(b.next||B[i+1].date)}</small>`:run?'Pause':'Play';
+ if($('go').dataset.l!=lab){$('go').dataset.l=lab;$('go').innerHTML=lab}const cn=!started||place&&!ended?'ready':turn&&!place?'turn':'';if($('ctl').className!=cn)$('ctl').className=cn;
+ const over=ended&&!place;put('back',place?'Close':'Back');const show={back:place?!started:started&&!ended,go:!over,next:started&&!ended&&!place,idea:over,how:over,again:over,dots:started};for(const k in show)if($(k).hidden==show[k])$(k).hidden=!show[k];$('next').disabled=i==END;$('back').disabled=!place&&i==0&&s<=1.5}
 function loop(now){const dt=Math.min(.1,(now-last)/1000);last=now;
  if(run)idle=0;else idle+=dt;if(run){s+=dt;const b=B[i];if(waits(i)){if(s>=span(b)){s=span(b);run=false}}else if(s>=span(b)+read(b)){i++;s=0;}}
  draw(now);requestAnimationFrame(loop)}
 const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-const jump=k=>{const was=i;i=cl(k,0,B.length-1);if(tw&&was!=i)panel();s=0;started=true;run=true};
-$('go').onclick=()=>{const done=s>=span(B[i]);if(run)run=false;else if(tw&&done)jump(i);else if(started&&i==B.length-1&&done)jump(0);else if(started&&waits(i)&&done)jump(i+1);else{started=true;run=true}};
-$('next').onclick=()=>jump(started?i+1:0);$('back').onclick=()=>jump(s>1.5?i:i-1);
+const jump=k=>{if(place){tap('');hold=false}ended=false;const was=i;i=cl(k,0,B.length-1);if(tw&&was!=i)panel();s=0;started=true;run=true};
+$('go').onclick=()=>{const done=s>=span(B[i]);if(!started)jump(0);else if(place)close();else if(run)run=false;else if(tw&&done)jump(i);else if(i==END&&done)ended=true;else if(waits(i)&&done)jump(i+1);else run=true};$('again').onclick=()=>jump(0);
+$('next').onclick=()=>jump(i+1);$('back').onclick=()=>place?close():jump(s>1.5?i:i-1);
 const dots=()=>{$('dots').innerHTML=B.map(b=>`<button aria-label="${esc(b.date)}" class="${b.stop?'stop':''}"><i><i></i></i></button>`).join('');[...$('dots').children].forEach((e,k)=>e.onclick=()=>jump(k))};dots();
 // Paint the other looks ahead of time, a little at a time, so nothing hitches mid-story.
 function ahead(){const p=P,todo=[],seen={};const was=i;for(i=0;i<B.length;i++)for(let b=B[i],x=0;x<=span(b);x+=.1){const m=look(state(b,x)),k=keyOf(m);if(!seen[k]){seen[k]=1;todo.push(m)}}
  i=was;const step=()=>{if(P!=p||!todo.length){if(!todo.length)document.body.dataset.ready=Object.keys(cache).length;return}paint(todo.shift());setTimeout(step,20)};setTimeout(step,60)}
-function size(){const n=$('stage').clientWidth<600?PHONE:WIDE;if(n==P)return;P=n;$('cv').width=P.W;$('cv').height=P.H;base=document.createElement('canvas');base.width=P.W;base.height=P.H;cur=document.createElement('canvas');cur.width=P.W;cur.height=P.H;key='';was=null;tagKey='';routes();draw(performance.now());ahead()}
+function size(){const n=$('stage').clientWidth<600?PHONE:WIDE;if(n==P)return;P=n;$('cv').width=P.W;$('cv').height=P.H;base=document.createElement('canvas');base.width=P.W;base.height=P.H;cur=document.createElement('canvas');cur.width=P.W;cur.height=P.H;key='';was=null;tagKey='';routes();hits();draw(performance.now());ahead()}
+/*TWEAK*/
 // The tweak panel. It edits the story in place, keeps your edits in this browser, and writes them out as text.
 const ORIG=JSON.parse(JSON.stringify(B)),EMPTY='farm-tweaks-2',at=(o,p)=>p.split('.').reduce((a,k)=>a?.[k],o),put2=(o,p,v)=>{const k=p.split('.'),z=k.pop();k.reduce((a,n)=>a[n],o)[z]=v};
 const FIELDS=['date','what','why','me','stop','next',...['who','from','to','carry','hold','back','says','leave','walk','stay','home'].map(k=>'trip.'+k)];
@@ -366,6 +388,7 @@ function panel(){const b=B[i],T=b.trip,el=$('pan'),y1=el.scrollTop,y2=scrollY;se
  d.children[0].onclick=async()=>{const e=d.children[0];o.select();let ok=false;if(o.value){try{await navigator.clipboard.writeText(o.value);ok=true}catch{ok=document.execCommand('copy')}}e.textContent=!o.value?'Nothing to copy yet':ok?'Copied':'Select the text above to copy';setTimeout(()=>e.textContent='Copy my changes',2500)};
  d.children[1].onclick=()=>{B[i]=JSON.parse(JSON.stringify(ORIG[i]));keep();dots();jump(i);panel()};keep()}
 $('twk').onclick=()=>{tw=!tw;document.querySelector('main').classList.toggle('tw',tw);$('pan').hidden=!tw;$('twk').textContent=tw?'Done tweaking':'Tweak this moment';$('twk').setAttribute('aria-expanded',tw);if(tw){panel();jump(i)}};
+/*END TWEAK*/
 const ro=new ResizeObserver(size);ro.observe($('stage'));size();requestAnimationFrame(n=>{last=n;loop(n)});
 }
 </script></body></html>

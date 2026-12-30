@@ -15,4 +15,4 @@ python3 review/build.py     # review/1.html to 8.html, each with a note on what 
 
 The storyboard is `04-storyboard.html`. Edit it directly. Anything new about what a visitor sees gets drawn there first, as a frame in the same stick-figure style. Undecided frames get A, B and C versions side by side.
 
-`review/words.py` has the newest words for layout and motion. They go into `farm/story.json` when the painted farm gets updated.
+`review/words.py` has the newest words for layout and motion. They go into `site/farm/story.json` when the painted farm gets updated.
