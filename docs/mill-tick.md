@@ -22,12 +22,12 @@ A security finding goes first. When none is eligible, the tick looks at the open
 
 | Declared | What runs | Installs |
 |---|---|---|
-| A mise task named `test`, in a config file or as a file task at the root | `mise run test` | The task does its own. |
+| A mise task named `test`, in a config file (`conf.d` ones too) or as a file task at the root | `mise run --force test`, so a task with `sources` and `outputs` is never skipped as up to date | The task does its own. |
 | `package.json` at the root | `npm ci`, the `build` script if there is one, `npm test` | `npm ci` |
 
 With neither, the step fails and the run parks. Passing would open a pull request that looks tested and isn't. The files mise looks for are listed in [`declared-test.py`](../mill/workflows/gated-quick-fix/scripts/declared-test.py), which `scripts/mill-repo` reads too. A task reached only through `[task_config] includes` isn't seen.
 
-**A run can't change how it's tested.** For a mise task, every mise config, task file, `.tool-versions` and `.npmrc` at the root has to be as that commit has it, including files git ignores. For npm, `.npmrc` and the install, build and test scripts in `package.json` do. Otherwise nothing runs, so a node that asks for one of those changes parks, for a person to make. Three things this doesn't cover:
+**A run can't change how it's tested.** For a mise task, every mise config, `miserc.toml`, task file, `.tool-versions` and `.npmrc` at the root has to be as that commit has it, including files git ignores. One of those committed as a symlink is always refused. For npm, `.npmrc` and the install, build and test scripts in `package.json` do. Otherwise nothing runs, so a node that asks for one of those changes parks, for a person to make. The tests also get an empty `HOME`, and mise reads no config above the checkout, so settings a session left in the box's home don't reach a mise task. Three things this doesn't cover:
 
 - The tests themselves and whatever the command calls. Those are in the pull request's diff.
 - Files git ignores that a test run reads, such as build output.

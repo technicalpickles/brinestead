@@ -202,4 +202,71 @@ g symbolic-ref -d refs/remotes/origin/HEAD
 run 1
 says "Can't tell which commit this run branched from"
 
+# A task that mise thinks is up to date still runs, and so does one it depends on.
+fresh=('sources = ["src"]' 'outputs = ["report"]')
+for task in test unit; do
+  empty
+  write mise.toml "[tasks.$task]" 'run = "echo really-ran; exit 1"' "${fresh[@]}"
+  [[ $task == test ]] || printf '%s\n' '[tasks.test]' 'depends = ["unit"]' >>"$TMP/repo/mise.toml"
+  write src one
+  write .gitignore report
+  base
+  write report 'left by an earlier run'
+  run 1
+  says really-ran
+done
+
+# A link that mise doesn't read is no concern of this step, at the root or in .config, committed or not.
+for link in CLAUDE.md .config/x; do
+  tasks 'echo linked-ran'
+  write AGENTS.md hi
+  mkdir -p "$(dirname "$TMP/repo/$link")"
+  ln -s "$TMP/repo/AGENTS.md" "$TMP/repo/$link"
+  base
+  ln -s AGENTS.md "$TMP/repo/untracked-link"
+  run 0
+  says linked-ran
+done
+# One mise does read is still a change.
+tasks 'touch tested'
+mkdir "$TMP/repo/.config"
+ln -s ../mise.toml "$TMP/repo/.config/mise.toml"
+refused .config/mise.toml
+
+# Nothing above the checkout reaches the task. In the VM that's the box's home, which the session can write.
+mkdir "$TMP/above"
+printf '#!/bin/sh\necho from-above\n' >"$TMP/above/only-above"
+chmod +x "$TMP/above/only-above"
+tasks 'only-above'
+for config in mise.toml .config/mise/config.toml; do
+  mkdir -p "$(dirname "$TMP/$config")"
+  printf '[env]\n_.path = "%s"\n' "$TMP/above" >"$TMP/$config"
+  run 127
+  rm "$TMP/$config"
+done
+
+# A miserc can have mise read a config file of any name, so a run can't add one.
+for miserc in .config/miserc.toml .miserc.local.toml; do
+  tasks 'touch tested; exit 1'
+  printf '%s\nother.toml\n' "$miserc" >>"$TMP/repo/.git/info/exclude"
+  write "$miserc" 'override_config_filenames = ["other.toml"]'
+  write other.toml '[tasks.test]' 'run = "true"'
+  refused "$miserc"
+done
+
+# A task in conf.d, or a file task's _default, is seen too, so npm doesn't run in its place.
+for file in mise/conf.d/t.toml .mise/conf.d/t.toml .config/mise/conf.d/t.toml; do
+  project '{"test": "echo npm-ran"}'
+  write "$file" '[tasks.test]' 'run = "echo from-conf-d"'
+  base
+  run 0
+  says from-conf-d
+done
+project '{"test": "echo npm-ran"}'
+write mise-tasks/test/_default '#!/bin/sh' 'echo from-a-default'
+chmod +x "$TMP/repo/mise-tasks/test/_default"
+base
+run 0
+says from-a-default
+
 echo "gated-quick-fix test step: ok"

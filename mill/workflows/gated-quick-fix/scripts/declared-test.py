@@ -19,11 +19,12 @@ import tomllib
 # The places a mise task named test is looked for, as a table in a config file or as a file.
 MISE_TOML = ("mise.toml", ".mise.toml", "mise/config.toml", ".mise/config.toml", ".config/mise.toml",
              ".config/mise/config.toml")
-FILE_TASK = re.compile(r"(\.?mise-tasks|\.mise/tasks|mise/tasks|\.config/mise/tasks)/test(\.\w+)?")
+CONF_D = re.compile(r"(mise|\.mise|\.config/mise)/conf\.d/[^./][^/]*\.toml")
+FILE_TASK = re.compile(r"(\.?mise-tasks|\.mise/tasks|mise/tasks|\.config/mise/tasks)/test(/_default)?(\.\w+)?")
 
 # Every file mise reads at the root, whatever it declares: any of them can redirect a task.
 MISE_DIRS = ("mise", ".mise", ".config/mise", "mise-tasks", ".mise-tasks")
-MISE_FILE = re.compile(r"(\.config/)?\.?mise(\.[\w-]+)*\.toml|\.tool-versions|\.miserc\.toml"
+MISE_FILE = re.compile(r"(\.config/)?\.?mise(rc)?(\.[\w-]+)*\.toml|\.tool-versions"
                        r"|(mise|\.mise|\.config/mise|mise-tasks|\.mise-tasks)(/.*)?|\.config")
 # npm's settings can name the shell its scripts run in.
 NPMRC = ".npmrc"
@@ -37,7 +38,7 @@ def declared(files, read):
 
     A config file that isn't TOML raises ValueError: what it declares can't be told."""
     files = set(files)
-    for path in MISE_TOML:
+    for path in (*MISE_TOML, *sorted(filter(CONF_D.fullmatch, files))):
         if path in files and "test" in tomllib.loads(read(path)).get("tasks", {}):
             return "mise", path
     for path in sorted(files):
@@ -79,14 +80,17 @@ def on_disk():
     found = {}
 
     def add(path):
-        if os.path.islink(path):
-            found[path] = "a link"
-        elif os.path.isdir(path):
+        if os.path.isdir(path) and not os.path.islink(path):
             if path == ".config" or any(path == d or path.startswith(d + "/") for d in MISE_DIRS):
                 for name in os.listdir(path):
                     add(f"{path}/{name}")
         elif MISE_FILE.fullmatch(path) or path == NPMRC:
-            found[path] = git("hash-object", "--no-filters", "--", path).strip() if os.path.isfile(path) else "not a file"
+            if os.path.islink(path):
+                found[path] = "a link"
+            elif os.path.isfile(path):
+                found[path] = git("hash-object", "--no-filters", "--", path).strip()
+            else:
+                found[path] = "not a file"
 
     for name in os.listdir("."):
         add(name)
