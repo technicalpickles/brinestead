@@ -16,7 +16,6 @@ farm=(src/'farm.html').read_text();art=farm[farm.index('<script>\n{')+10:farm.in
 cast=(src/'cast.js').read_text();people=cast[:cast.index('const CAST=')]
 fill=lambda h:h.replace('/*ART*/',art).replace('/*PEOPLE*/',people).replace('/*SCENE*/',(src/'scene.js').read_text())
 # the story, the cast and day into night all share one set of drawings
-FONT='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">'
-(d.parent/'09-farm.html').write_text(fill(farm).replace('<!--FONT-->',FONT).replace('name="description"','name="claude:search"').replace('/*HOME*/','https://technicalpickles.com/brinestead/').replace('/*STORY*/',json.dumps(story,ensure_ascii=False).replace('<','\\u003c')))
+(d.parent/'09-farm.html').write_text(fill(farm).replace('name="description"','name="claude:search"').replace('/*HOME*/','https://technicalpickles.com/brinestead/').replace('/*STORY*/',json.dumps(story,ensure_ascii=False).replace('<','\\u003c')))
 (d.parent/'10-cast.html').write_text(fill((d/'cast.html').read_text()).replace('/*CAST*/',cast))
 (d.parent/'07c-farm.html').write_text(fill((d/'day.html').read_text()))

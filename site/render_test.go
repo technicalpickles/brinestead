@@ -120,7 +120,12 @@ func TestLoadsNothingFromElsewhere(t *testing.T) {
 		regexp.MustCompile(`(?i)<(script|link|img|iframe)\b[^>]*\b(src|href)\s*=\s*["']?\s*(https?:|//)`),
 		regexp.MustCompile(`(?i)(@import\s+(url\()?|url\()\s*["']?\s*(https?:|//)`),
 	}
+	// The farm's pixel font is the one exception.
+	const font = `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">`
 	for name, text := range pages(t, built(t), ".html", ".css") {
+		if name == "farm/index.html" {
+			text = strings.Replace(text, font, "", 1)
+		}
 		for _, re := range remote {
 			if hit := re.FindString(text); hit != "" {
 				t.Errorf("%s loads from another origin: %s", name, hit)

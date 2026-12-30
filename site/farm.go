@@ -75,7 +75,7 @@ var (
 	// The tweak panel is for working on the story, so visitors don't get it.
 	tweak = regexp.MustCompile(`(?s)<!--TWEAK-->.*?<!--/TWEAK-->|/\*TWEAK\*/.*?/\*END TWEAK\*/`)
 	// What farm.html leaves for whoever builds the page.
-	marker = regexp.MustCompile(`/\*(PEOPLE|SCENE|STORY|HOME|TWEAK|END TWEAK)\*/|<!--/?(FONT|TWEAK)-->`)
+	marker = regexp.MustCompile(`/\*(PEOPLE|SCENE|STORY|HOME|TWEAK|END TWEAK)\*/|<!--/?TWEAK-->`)
 )
 
 // farmPage puts the farm's parts together into one page that sits one directory below the front page.
@@ -102,7 +102,6 @@ func farmPage(dir fs.FS) ([]byte, error) {
 		"/*SCENE*/", part["scene.js"],
 		"/*STORY*/", strings.ReplaceAll(story.String(), "<", `\u003c`),
 		"/*HOME*/", "../",
-		"<!--FONT-->", "",
 	).Replace(tweak.ReplaceAllString(part["farm.html"], ""))
 	if left := marker.FindString(page); left != "" {
 		return nil, fmt.Errorf("farm.html: %s was not filled in", left)

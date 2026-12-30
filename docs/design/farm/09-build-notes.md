@@ -162,7 +162,8 @@ Josh: "it is looking good. it is mostly animation bugs spotted", then "make sure
 - The live page already tells this story: "One failure, twice around" is the same six steps. That section stays, and links to the farm.
 - DECIDED by Josh 2026-12-29: today's front page stays, and links to the farm at `/farm/`. "How it works" on the farm goes back to the front page.
 - The farm's source lives in `site/farm/`. `site/farm.go` builds the page visitors get, and `farm/build.py` builds the review pages from the same files. The words in `site/loop.toml` are still separate.
-- Welcome 1C and ending 13C, picked by Josh. "Tell me your idea" opens a new GitHub issue (Claude's suggestion, not confirmed).
+- Welcome 1C and ending 13C, picked by Josh. "Tell me your idea" opens a new GitHub issue, agreed by Josh.
+- The forge's cat is now the GitHub icon from NES.css, the one in the pickles.dev header. VT323 comes from Google Fonts, also like pickles.dev.
 - Feedback still goes to the earliest page that owns it. Only update that page and the painted farm, not every page in between.
 - Welcome and ending: three versions of each, drawn as frames 1 and 13 on the storyboard. Tapping a place is frame 2.
 

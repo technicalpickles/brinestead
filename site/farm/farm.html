@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>One real bug at brinestead</title>
 <meta name="description" content="A pixel-art farm that shows how my software factory works, through one real bug.">
-<!--FONT-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#14111f;color:#dfe3e6;font:17px/1.45 system-ui,sans-serif;color-scheme:dark}
 main{max-width:1080px;margin:0 auto;padding:10px 16px 0}h1{font:30px/1 VT323,monospace;color:#00e0a4;margin:0 0 8px}p{margin:4px 0}
@@ -145,22 +145,24 @@ const windowLit = (c, x, y) => { R(c, x - 1, y - 1, 8, 8, C.bg); R(c, x, y, 6, 6
 const door = (c, x, y, col = C.lid) => { R(c, x - 5, y - 13, 10, 13, C.bg); R(c, x - 4, y - 12, 8, 12, col); R(c, x + 1, y - 6, 1, 2, C.amber); };
 function wall(c, x, y, w, h, col, shade) { R(c, x - 1, y - 1, w + 2, h + 1, C.bg); R(c, x, y, w, h, col); R(c, x + w - 4, y, 4, h, shade); for (let i = 5; i < h; i += 5) R(c, x, y + i, w, 1, shade); }
 
+// GitHub's icon from NES.css 2.3.0 (MIT), pixel for pixel, the same one pickles.dev uses.
 const OCTO = sprite([
-".X...........X.",
-".XXX.......XXX.",
-".XXXXXXXXXXXXX.",
-"XXXXXXXXXXXXXXX",
-"XXSSSSXXXSSSSXX",
-"XSSSSSSSSSSSSSX",
-"XSSXXSSSSSXXSSX",
-"XSSXXSSSSSXXSSX",
-"XXSSSSSmSSSSSXX",
-".XXSSSmmmSSSXX.",
-"...XXXXXXXXX...",
-".....XXXXX.....",
-"....XXXXXXX....",
-"...XX.X.X.XX...",
-"..XX..X.X..XX.."], { ...PAL, X: "#0a0812" });
+".DDDDDDDDDDDDDD.",
+"DDDDWDDDDDDDDWDD",
+"DDDDWWDDDDDDWWDD",
+"DDDDWWWWWWWWWWDD",
+"DDDWWWWWWWWWWWWD",
+"DDDWWWWWWWWWWWWD",
+"DDDWWWWWWWWWWWWD",
+"DDDWWWWWWWWWWWWD",
+"DDDDWWWWWWWWWWDD",
+"DDDDDWWWWWWWWDDD",
+"DWWDDDDWWWWDDDDD",
+"DDDWDDWWWWWWDDDD",
+"DDDDWWWWWWWWDDDD",
+"DDDDDDWWWWWWDDDD",
+"DDDDDDWWWWWWDDDD",
+".DDDDDDDDDDDDDD."], { D: "#333", W: "#fff" });
 // Each building stands with its bottom center at x,y. h is its height, for labels.
 const BUILDINGS = {
   farmhand: { h: 44, draw(c, x, y, t, st) { // a bunkhouse, once it exists
@@ -186,7 +188,7 @@ const BUILDINGS = {
   github: { h: 52, draw(c, x, y, t, st) { // the post office in town
     gable(c, x, y - 45, 34, 12, "#6a58ac", "#5a4a94");
     wall(c, x - 26, y - 28, 52, 28, "#5a4a94", "#42357a"); R(c, x - 29, y - 33, 58, 5, C.bg); R(c, x - 28, y - 32, 56, 3, C.ink);
-    put(c, OCTO, x + 21, y - 33); R(c, x + 12, y - 39 + Math.round(Math.sin(t * 2)), 3, 2, "#0a0812"); R(c, x + 14, y - 38, 3, 2, "#0a0812");
+    put(c, OCTO, x + 21, y - 33);
     for (const p of [-23, 20]) { R(c, x + p, y - 28, 4, 28, C.ink); R(c, x + p + 3, y - 28, 1, 28, C.muted); }
     door(c, x + 13, y, C.mag);
     R(c, x - 18, y - 24, 23, 21, C.bg); R(c, x - 17, y - 23, 21, 19, PAL.a); // the notice board
