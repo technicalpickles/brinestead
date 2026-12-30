@@ -162,5 +162,5 @@ Josh: "it is looking good. it is mostly animation bugs spotted", then "make sure
 - The live page already tells this story: "One failure, twice around" is the same six steps. So the farm replaces that section.
 - The farm becomes the front page. Today's page moves to `how/` and keeps the ideas, the status table, the gap and the links.
 - One source for the story: `story.json`. The laps in `site/loop.toml` go away, and `how/` gets a plain text version made from `story.json`.
-- Stop carrying changes back to pages 1 to 6. They're history now. The painted farm is the only place that changes.
-- `review/ends.py` makes three welcomes, three endings, and the words for each place. They sit under the Story, on the same page, because Josh didn't want another page to find.
+- Feedback still goes to the earliest page that owns it. Only update that page and the painted farm, not every page in between.
+- `review/ends.py` makes three welcomes, three endings, and the words for each place. They sit on top of the Storyboard, the earliest page that shows them (Josh: "that is the earliest one to see it").

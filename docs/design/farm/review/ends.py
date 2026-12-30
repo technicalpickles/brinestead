@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Welcome and ending, three versions each, on stills of the real farm.
-Writes ends.html, a section that review/build.py puts under the Story.
+Writes ends.html, a section that review/build.py puts on top of the Storyboard.
 Takes its own stills from 09-farm.html, so run farm/build.py first."""
 import base64, glob, html, io, os, pathlib, subprocess, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -91,7 +91,7 @@ def options(name, group):
     return out
 
 
-CSS = '''#ends{max-width:1080px;margin:50px auto 0;padding:20px 16px 60px;border-top:4px solid #ffcf4d;*{min-width:0}
+CSS = '''#ends{box-sizing:border-box;max-width:1080px;margin:0 auto 40px;padding:20px 16px 40px;background:#14111f;color:#dfe3e6;font:17px/1.45 system-ui,sans-serif;color-scheme:dark;*{min-width:0;box-sizing:border-box}
 h1,h2,h3,b,button,.go,.more span,.sign{font-family:VT323,monospace;font-weight:400}
 h1{font-size:36px;line-height:1;color:#00e0a4;margin:0 0 6px}h2{font-size:30px;line-height:1;color:#ffcf4d;margin:40px 0 4px}h3{font-size:25px;line-height:1.1;margin:0}p{margin:4px 0;max-width:68ch}.why{color:#c9b8ff}
 .set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:26px 20px;margin-top:14px}
@@ -110,9 +110,9 @@ const show=()=>{$('.pick').forEach(b=>{const on=v[b.dataset.g]==b.id;b.setAttrib
 $('input').forEach(n=>{n.value=v[n.id]||'';n.oninput=()=>{v[n.id]=n.value;show()}});$('.pick').forEach(b=>b.onclick=()=>{const g=b.dataset.g;v[g]=v[g]==b.id?'':b.id;show()});
 document.getElementById('ends-copy').onclick=async e=>{const b=e.target;try{await navigator.clipboard.writeText(out.value);b.textContent='Copied'}catch{out.focus();out.select();b.textContent='Selected, copy it from the box'}setTimeout(()=>b.textContent='Copy my picks',2000)};show()}'''
 places = ''.join(f'<div><dt>{esc(n)}</dt><dd>{esc(t)}</dd></div>' for n, t in PLACES)
-(D / 'review/ends.html').write_text(f'''<style>{CSS}</style><section id="ends">
+(D / 'review/ends.html').write_text(f'''<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap"><style>{CSS}</style><section id="ends">
 <h1>Pick a welcome and an ending</h1>
-<p>These go before and after the story above. They're stills, so the buttons inside the pictures don't do anything yet.</p>
+<p>These replace the welcome and ending drawings further down. They're stills of the real farm, so the buttons inside the pictures don't do anything yet.</p>
 <h2>Welcome</h2><p>What someone sees before they press anything.</p><div class="set">{options('Welcome', WELCOME)}</div>
 <h2>Ending</h2><p>What they see after "Today".</p><div class="set">{options('Ending', ENDING)}</div>
 <h2>When you tap a place</h2><p>Works any time: before, during and after the story. Do these sound like you?</p><dl>{places}</dl>

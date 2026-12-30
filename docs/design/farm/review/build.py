@@ -8,11 +8,12 @@ URL=json.loads((D/'urls.json').read_text())
 # n, name, source, settled?, what to comment on, what changed since
 P=[
 (1,'Storyboard','04-storyboard.html',0,
- ["What happens, in what order, and whether any step is missing or not needed.",
+ ["<b><a href=\"#ends\">Pick a welcome and an ending</a></b>, right below this note. Then copy your picks and paste them in chat. The words for tapping each place are there too.",
+  "What happens, in what order, and whether any step is missing or not needed.",
   "Who it's for: a friend from Steading, watching alone, to see how you work and why. They should leave with an idea to steal or a suggestion for you.",
   "The parts that only exist here: the welcome page, Show me around, the Explain button, clicking a place, and the ending.",
   "New here, from your notes on the Story: on Nov 11 Claude carries my phone on its back, with me on the call. In the quiet Claude keeps asking, and a bubble shows me somewhere else. On Nov 10 almanac reads Brent's logs.",
-  "Still undecided: which two questions the ending asks, and where \"Tell me your idea\" goes."],
+  "Still undecided: where \"Tell me your idea\" goes. Claude suggests a new GitHub issue, which is public."],
  ["The story now shows everything on this page except the welcome, Show me around, Explain and the ending."]),
 (2,'Layout','05f-layout-round-2.html',0,
  ["Where each place sits, how big it is, and what's next to what.",
@@ -46,13 +47,12 @@ P=[
   "Picks don't reach Claude by themselves. Use \"Copy my picks\" at the bottom and paste them in chat."],
  ["The story and Day into night both use these drawings now."]),
 (8,'Story','09-farm.html',0,
- ["<b><a href=\"#ends\">Pick a welcome and an ending</a></b>. They're under the story, with the words for tapping each place. Copy your picks from the bottom and paste them in chat.",
-  "New: Claude carries my phone call on its back, I shuffle everywhere, my laptop has a lap to sit on, and the thinking dots stay under the roof.",
+ ["New: Claude carries my phone call on its back, I shuffle everywhere, my laptop has a lap to sit on, and the thinking dots stay under the roof.",
   "How it all feels together, played from the start.",
   "The words, and who carries what.",
   "Put the date in your comment, like \"Nov 21: wording\".",
   "Changes made in \"Tweak this moment\" don't reach Claude by themselves. Copy them from the panel and paste them in chat."],
- ["Still to come: the welcome and ending you pick, and tapping a place. Show me around and Explain can wait."]),
+ ["Still to come: the welcome, the ending and tapping a place. Pick those on the Storyboard."]),
 ]
 # kind of feedback -> the earliest page that owns it
 ROUTE=[("What happens, the order, the intro or the ending",1),("Where things sit, or their size",2),("Timing, stops or routes",3),("Colors, light or buildings",6),("How a character looks or moves",7),("The words, or who carries what",8)]
@@ -71,8 +71,7 @@ def note(n,name,_,done,focus,since):
     o=f'<aside id="rv" aria-label="Review note"><h2>Review {n} of {len(P)}: {name}</h2>'
     if done:o+=f'<p><b>Already decided, so you can skip this one.</b> Comment on colors in {link(6)}.</p>'
     o+='<h3>Comment here on</h3>'+ul(focus)
-    if n==8:o+='<p style="margin-top:10px"><b>This is the only page you need now.</b> Comment here on anything: layout, timing, colors, characters or words. Pages 1 to 7 are how we got here.</p>'
-    else:o+='<h3>Comment elsewhere on</h3>'+ul(f'{k}: {link(m)}' for k,m in ROUTE if m!=n)
+    o+='<h3>Comment elsewhere on</h3>'+ul(f'{k}: {link(m)}' for k,m in ROUTE if m!=n)
     o+=f'<details{" open" if n in(2,3,8) else ""}><summary>{"What doesn’t match yet" if n==8 else "What changed after this page"}</summary>'+ul(since)+'</details><nav>'
     o+=(link(n-1,f'← {n-1}. {NAME[n-1]}') if n>1 else '<span></span>')+(link(n+1,f'{n+1}. {NAME[n+1]} →') if n<len(P) else '')
     return o+'</nav></aside>'
@@ -85,7 +84,6 @@ for p in P:
     n=p[0];h=(S/p[2]).read_text()
     if n in META:
         t,m=META[n];h=re.sub(r'<title>.*?</title>',f'<title>{t}</title>\n<meta name="claude:search" content="{m}">',h,count=1);h=swap(h,'background:#fff;margin:0 auto','background:#fff;color-scheme:light;margin:0 auto')
-    h=h.replace('</head>',CSS+'</head>',1);h=re.sub(r'<body>',lambda _:'<body>'+note(*p),h,count=1)
-    if n==8:h=swap(h,'</body>',(D/'ends.html').read_text()+'</body>')
+    h=h.replace('</head>',CSS+'</head>',1);h=re.sub(r'<body>',lambda _:'<body>'+note(*p)+((D/'ends.html').read_text() if n==1 else ''),h,count=1)
     (D/f'{n}.html').write_text(h)
 print('wrote',len(P))
