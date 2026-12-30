@@ -151,6 +151,12 @@ class List(Case):
         self.assertIn("nobody reviewed it; mill's own checks passed (gate widget#9)", out)
         self.assertIn("Look at: src/a.py", out)
 
+    def test_mills_own_review_is_credited(self):
+        body = (f"Pull request: https://github.com/{REPO}/pull/1\n\nA model wrote this change and a second "
+                "model session\napproved it. No person has reviewed it.")
+        self.have(pr(1, labelled=False, comments=[]), gates=[gate(9, 1, body=body)])
+        self.assertIn("Verified by: a second model session approved it; mill's own checks", self.run_script())
+
     def test_a_push_after_mills_gate_needs_a_new_verification(self):
         late = {"labelled": False, "commits": [{"oid": head(1), "committedDate": "2026-01-01T00:02:00Z"}]}
         self.have(pr(1, comments=[], **late), gates=[gate(9, 1)])

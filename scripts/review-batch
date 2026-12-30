@@ -198,7 +198,10 @@ def entry(repo, pr, gate):
     if current:
         by, look = current[1], current[2]
     else:
-        reviewed = "nobody reviewed it" if "nobody has reviewed" in gate["body"] else "no agent review recorded"
+        # What gated-quick-fix's gate says, without and with its review step.
+        text = one_line(gate["body"])
+        reviewed = ("a second model session approved it" if "a second model session approved it" in text
+                    else "nobody reviewed it" if "nobody has reviewed" in text else "no agent review recorded")
         by, look = f"{reviewed}; mill's own checks passed (gate {gate['reference']})", ""
     if not pr["statusCheckRollup"]:
         by += "; no CI ran on it"
