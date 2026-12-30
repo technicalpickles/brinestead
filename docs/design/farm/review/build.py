@@ -8,13 +8,13 @@ URL=json.loads((D/'urls.json').read_text())
 # n, name, source, settled?, what to comment on, what changed since
 P=[
 (1,'Storyboard','04-storyboard.html',0,
- ["<b><a href=\"#ends\">Pick a welcome and an ending</a></b>, right below this note. Then copy your picks and paste them in chat. The words for tapping each place are there too.",
+ ["<b>Pick a welcome (frame 1) and an ending (frame 13).</b> Tell Claude in chat, like \"1C, 13A\", or leave a comment on the frame.",
   "What happens, in what order, and whether any step is missing or not needed.",
   "Who it's for: a friend from Steading, watching alone, to see how you work and why. They should leave with an idea to steal or a suggestion for you.",
-  "The parts that only exist here: the welcome page, Show me around, the Explain button, clicking a place, and the ending.",
+  "The words for tapping each place (frame 2).",
   "New here, from your notes on the Story: on Nov 11 Claude carries my phone on its back, with me on the call. In the quiet Claude keeps asking, and a bubble shows me somewhere else. On Nov 10 almanac reads Brent's logs.",
   "Still undecided: where \"Tell me your idea\" goes. Claude suggests a new GitHub issue, which is public."],
- ["The story now shows everything on this page except the welcome, Show me around, Explain and the ending."]),
+ ["Frames 3 to 12 are built on the Story. The welcome, tapping a place and the ending aren't yet."]),
 (2,'Layout','05f-layout-round-2.html',0,
  ["Where each place sits, how big it is, and what's next to what.",
   "Whether you can tell what runs on your laptop, in your homelab, and outside.",
@@ -84,6 +84,6 @@ for p in P:
     n=p[0];h=(S/p[2]).read_text()
     if n in META:
         t,m=META[n];h=re.sub(r'<title>.*?</title>',f'<title>{t}</title>\n<meta name="claude:search" content="{m}">',h,count=1);h=swap(h,'background:#fff;margin:0 auto','background:#fff;color-scheme:light;margin:0 auto')
-    h=h.replace('</head>',CSS+'</head>',1);h=re.sub(r'<body>',lambda _:'<body>'+note(*p)+((D/'ends.html').read_text() if n==1 else ''),h,count=1)
+    h=h.replace('</head>',CSS+'</head>',1);h=re.sub(r'<body>',lambda _:'<body>'+note(*p),h,count=1)
     (D/f'{n}.html').write_text(h)
 print('wrote',len(P))

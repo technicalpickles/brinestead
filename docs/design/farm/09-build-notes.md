@@ -163,4 +163,7 @@ Josh: "it is looking good. it is mostly animation bugs spotted", then "make sure
 - The farm becomes the front page. Today's page moves to `how/` and keeps the ideas, the status table, the gap and the links.
 - One source for the story: `story.json`. The laps in `site/loop.toml` go away, and `how/` gets a plain text version made from `story.json`.
 - Feedback still goes to the earliest page that owns it. Only update that page and the painted farm, not every page in between.
-- `review/ends.py` makes three welcomes, three endings, and the words for each place. They sit on top of the Storyboard, the earliest page that shows them (Josh: "that is the earliest one to see it").
+- Welcome and ending: three versions of each, drawn as frames 1 and 13 on the storyboard. Tapping a place is frame 2.
+
+## The storyboard is one strip now (2026-12-29)
+Josh asked for "an actual storyboard" in one wireframe style, so nobody has to wonder where new things go. Frames are numbered 1 to 13 in the order a visitor sees them. Show me around and Explain sit under "Maybe later", and dropped ideas are folded away at the bottom. `04-storyboard.html` is edited directly: `round2.py`, `round3.py`, `round4.py` and `ends.py` (painted mockups) are gone, and git has them.
