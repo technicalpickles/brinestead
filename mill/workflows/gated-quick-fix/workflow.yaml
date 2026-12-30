@@ -243,13 +243,14 @@ steps:
             listed, or file it as a node of its own. Then complete THIS node,
             not {{.NodeRef}}, and mill marks {{.NodeRef}} done.
 
-          It also stays open if you merge any commit but the judged one (Update
-          branch makes a new one), if the merge is reverted, or once you've
-          reopened it, held it or commented on it in skift. A comment on
-          {{.NodeRef}} that the session hadn't seen keeps it open too. So to keep
-          it open whatever the list says, comment on either one before you merge.
-          Editing {{.NodeRef}} doesn't count: nothing notices, and this node
-          still completes.
+          Update branch is fine, unless it had a conflict or the default branch
+          changed a file this pull request changes. This node stays open then, and
+          after any other new commit. It also stays open if the merge is reverted,
+          or once you've reopened it, held it or commented on it in skift. A
+          comment on {{.NodeRef}} that the session hadn't seen, or that was edited
+          since the run began, keeps it open too. So to keep it open whatever the
+          list says, comment on either one before you merge. Editing {{.NodeRef}}
+          itself doesn't count: nothing notices, and this node still completes.
 
           If you won't merge, close the pull request and delete its branch, then
           do one of these:

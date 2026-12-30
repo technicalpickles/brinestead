@@ -14,10 +14,13 @@ It reads skift's open mill-gate nodes, and completes a merge gate only when all 
   - no person has ever written to the gate in skift, up to the moment it's completed. One that was
     completed and reopened is a person's from then on, and so is one with a person's comment or hold,
     released or not
-  - the run's whats-left record, on the work node, judged the very commit that merged, and says nothing
-    is undone and nothing has to happen after merging
-  - that record was made with every comment now on the work node in view, resolved ones aside. An edit to
-    the work node leaves no time in skift, so it isn't noticed
+  - the run's whats-left record, on the work node, says nothing is undone and nothing has to happen after
+    merging
+  - that record judged the very commit that merged, or one that differs from it only by merges of the
+    default branch, as GitHub's "Update branch" makes, in files the pull request doesn't touch
+  - that record was made with every comment now on the work node in view, resolved ones aside, and none of
+    them was edited since the run began. An edit to the work node itself leaves no time in skift, so it
+    isn't noticed
   - no commit on the default branch since then says it reverts the pull request
 
 The record is what the reviewer's session answered in mill/workflows/gated-quick-fix's whats-left step. A
@@ -41,7 +44,7 @@ import os
 import re
 import shutil
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -50,6 +53,8 @@ MERGE_GATE_STEP = "mill-step-merge-decision"
 GATE_PULL_REQUEST = re.compile(r"^Pull request: https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)\s*$", re.M)
 FIELDS = "number,url,title,state,mergedBy,mergedAt,mergeCommit,headRefOid,isCrossRepository,baseRefName"
 RUN_LABEL = "mill-run-"
+TOOL_SECONDS = 60
+ULID_DIGITS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 WHATS_LEFT_STEP = "whats-left"
 # The form mill/workflows/gated-quick-fix/skills/whats-left/SKILL.md asks for.
 SECTIONS = ("Not done", "After merging", "Side notes", "Done")
@@ -78,7 +83,7 @@ def say(text, to=sys.stdout):
 
 
 def run(name, *command):
-    rc, out, err = tick.tool(name, [name, *command], 60)
+    rc, out, err = tick.tool(name, [name, *command], TOOL_SECONDS)
     if rc != 0:
         raise tick.Stop(f"{name} failed (rc={rc}): {err.strip()[-300:]}")
     return out
@@ -156,7 +161,55 @@ def whats_left(text):
     return found.group(1), found.group(2), said
 
 
-def judged(gate, work, pr):
+def began(run_id):
+    """When a run began: its id is a ULID, whose first ten digits are milliseconds."""
+    milliseconds = 0
+    for digit in run_id[:10]:
+        milliseconds = milliseconds * 32 + ULID_DIGITS.index(digit)
+    return datetime.fromtimestamp(milliseconds / 1000, timezone.utc)
+
+
+def only_updated(repo, pr, judged_at, commits):
+    """Raise Leave unless the merged head is the judged commit plus merges of the default branch that left
+    the pull request's own change as it was judged. commits is the pull request's {commit: its parents}."""
+    def read(path):
+        return json.loads(run("gh", "api", f"repos/{repo}/{path}"))
+
+    def files(commit):
+        listing = read(f"git/trees/{commit}?recursive=1")
+        if listing["truncated"]:
+            raise Leave(f"GitHub cut off the list of files at {commit[:7]}")
+        return {e["path"]: (e["mode"], e["sha"]) for e in listing["tree"] if e["type"] != "tree"}
+
+    def change(commit):
+        """{path: (before, after)}. Before counts too: a conflict settled by dropping the default branch's
+        side leaves the pull request's file as it was judged."""
+        before = files(read(f"compare/{default}...{commit}")["merge_base_commit"]["sha"])
+        after = files(commit)
+        return {path: (before.get(path), after.get(path)) for path in before.keys() | after.keys()
+                if before.get(path) != after.get(path)}
+
+    # The default branch as the merge found it. After a merge commit, everything merged is on the branch.
+    default = read(f"git/commits/{pr['mergeCommit']['oid']}")["parents"][0]["sha"]
+    at = pr["headRefOid"]
+    while at != judged_at:
+        if at not in commits:
+            raise Leave("GitHub's list of its commits doesn't lead back to that one")
+        if len(commits[at]) != 2:
+            raise Leave(f"{at[:7]} is a commit nobody judged")
+        before, merged = commits[at]
+        if read(f"compare/{default}...{merged}")["status"] not in ("behind", "identical"):
+            raise Leave(f"{at[:7]} merged {merged[:7]}, which wasn't on {pr['baseRefName']}")
+        at = before
+    was, now = change(judged_at), change(pr["headRefOid"])
+    if not was:
+        raise Leave("GitHub shows no change in it")
+    if differ := sorted(path for path in was.keys() | now.keys() if was.get(path) != now.get(path)):
+        more = f" and {len(differ) - 3} more" if len(differ) > 3 else ""
+        raise Leave(f"merging {pr['baseRefName']} changed what it does to {', '.join(differ[:3])}{more}")
+
+
+def judged(gate, work, repo, pr, commits):
     """The side notes, when the run's whats-left record says the merge was all that was left. Raises Leave
     with what else there is."""
     runs = [label.removeprefix(RUN_LABEL) for label in gate["labels"] if label.startswith(RUN_LABEL)]
@@ -177,21 +230,39 @@ def judged(gate, work, pr):
     if left:
         raise Leave(f"{pr['url']} is merged, and this is left. {' | '.join(left)}")
     if commit != pr["headRefOid"]:
-        raise Leave(f"{pr['url']} merged {pr['headRefOid'][:7]}, but what's left was judged at {commit[:7]}, "
-                    "so it's yours to complete")
+        try:
+            only_updated(repo, pr, commit, commits)
+        except Leave as e:
+            raise Leave(f"{pr['url']} merged {pr['headRefOid'][:7]}, but what's left was judged at {commit[:7]}, "
+                        f"and {e}, so it's yours to complete") from None
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:
+            raise tick.Stop(f"GitHub's answer on what {pr['headRefOid'][:7]} adds to the judged {commit[:7]} "
+                            f"can't be read: {e!r}") from None
+        # Those reads take about ten seconds, and a person may have commented since.
+        shown = tick.skift("node", "show", work)
     # Comment ids are ULIDs, so they sort by time. mill gives the session the unresolved ones.
     comments = shown.get("comments", [])
     known = seen in [c["id"] for c in comments]
-    if any(not known or c["id"] > seen for c in comments if not c.get("resolved_at")):
+    unresolved = [c for c in comments if not c.get("resolved_at")]
+    if any(not known or c["id"] > seen for c in unresolved):
         raise Leave(f"{pr['url']} is merged, but {work} has a comment that what's left was judged without, "
+                    "so it's yours to complete")
+    # A revision is what an edit replaced, with the time of the edit. The record has no time of its own.
+    if any(datetime.fromisoformat(r["created_at"]) > began(runs[0]) for c in unresolved for r in c.get("revisions", [])):
+        raise Leave(f"{pr['url']} is merged, but a comment on {work} was edited after the run began, "
                     "so it's yours to complete")
     return said["Side notes"]
 
 
-def reverted(repo, pr):
+def own_commits(repo, pr):
+    """The pull request's {commit: its parents}. GitHub lists no more than 250."""
+    pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/pulls/{pr['number']}/commits"))
+    return {c["sha"]: [p["sha"] for p in c["parents"]] for page in pages for c in page}
+
+
+def reverted(repo, pr, commits):
     """The first line of a commit on the default branch that says it reverts this pull request, or None."""
-    own = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/pulls/{pr['number']}/commits"))
-    commits = [c["sha"] for page in own for c in page] + [pr["mergeCommit"]["oid"]]
+    commits = [*commits, pr["mergeCommit"]["oid"]]
     since = json.loads(run("gh", "api", "--paginate", "--slurp",
                            f"repos/{repo}/commits?sha={quote(pr['baseRefName'], safe='')}&since={pr['mergedAt']}"))
     number = re.compile(rf"\breverts (?:{re.escape(repo)})?#{pr['number']}\b", re.I)
@@ -208,9 +279,10 @@ def finish(gate, dry_run):
     repo, work, pr = locate(gate)
     if why := unmerged(pr):
         raise Leave(why)
-    if by := reverted(repo, pr):
+    commits = own_commits(repo, pr)
+    if by := reverted(repo, pr, commits):
         raise Leave(f"{pr['url']} was merged and then reverted: {by}")
-    notes = judged(gate, work, pr)
+    notes = judged(gate, work, repo, pr, commits)
     ref = gate["reference"]
     # Read again, and last: the list is as old as this pass, and a person may have acted since. mill files its
     # gates as an agent. skift says human_touched for good once a person has written to a node, and it's the

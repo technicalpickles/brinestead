@@ -173,7 +173,8 @@ def blocker(pr, gate):
     if found and found[0] == pr["headRefOid"]:
         return None
     if gate:
-        return f"pushed since mill opened its gate {gate['reference']}" if pushed_after(pr, gate) else None
+        return (f"pushed since mill opened its gate {gate['reference']}, which is fine if it was only Update branch"
+                if pushed_after(pr, gate) else None)
     if not found:
         return "labelled, with no record of which head was verified"
     return f"pushed since it was verified ({found[0][:7]} then, {pr['headRefOid'][:7]} now)"
