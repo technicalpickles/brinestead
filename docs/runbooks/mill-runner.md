@@ -446,7 +446,9 @@ Before anything else, and whether or not a tick starts, `mill-start` runs `scrip
 
 Off everywhere until a repository has `merge_on_approval` in `tiers.toml`. With it, approving a mill pull request on GitHub is enough: within 30 minutes `mill-finish` merges it as me, pinned to the head I approved, and completes the gate. It reads the `tiers.toml` of the Mac's checkout, so it takes effect at the next pull there.
 
-It merges only when my last review that isn't a comment is an approval of the current head, no request for changes stands, and every check on that head passed. A push after the approval, a dismissal, or one failed or unfinished check leaves it open. So does a branch that fell behind where the rules want it current, and updating it needs a new approval.
+It merges only when my last review that isn't a comment is an approval of the current head, no request for changes stands, and every check on that head passed. A push after the approval, a dismissal, or one failed or unfinished check leaves it open.
+
+`sb`'s ruleset wants a branch current before it merges. So merging one pull request leaves any other that waits there behind, approved or not. `mill-finish` logs that and leaves them. Update the branch on GitHub, wait for CI, and approve the new head.
 
 I'm on the bypass list of both locks, so GitHub doesn't refuse a merge made as me. The value says what `mill-finish` may skip:
 

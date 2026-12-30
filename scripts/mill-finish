@@ -179,7 +179,7 @@ def green_checks(pr, head):
     return set(green)
 
 
-def check_admin_lock(repo, pr, head, green):
+def check_admin_lock(repo, pr, head, green, stale):
     """For --admin, which skips every rule: raise Leave unless the only one unmet can be the lock that
     lets admins through. GitHub doesn't say why it calls a pull request BLOCKED."""
     url, base = pr["url"], quote(pr["base"], safe="")
@@ -205,7 +205,7 @@ def check_admin_lock(repo, pr, head, green):
     if required.get("strict"):
         behind = run("gh", "api", f"repos/{repo}/compare/{base}...{head}", "--jq", ".behind_by").strip()
         if behind != "0":
-            raise Leave(f"{url} is behind {pr['base']}, which its branch protection doesn't allow")
+            raise Leave(stale)
 
 
 def approved(repo, pr, mode):
@@ -238,13 +238,17 @@ def approved(repo, pr, mode):
     checked = {"url": url, "base": pr["baseRefName"], "commit": live["commits"]["nodes"][0]["commit"]}
     green = green_checks(checked, head)
     state = live["mergeStateStatus"]
+    # Updating the branch moves the head, so it takes a new approval. That's Josh's to do.
+    stale = f"{url} is approved, but behind {pr['baseRefName']}: update its branch on GitHub and approve the new head"
+    if state == "BEHIND":
+        raise Leave(stale)
     allowed = ("CLEAN",) if mode == "within-rules" else ("CLEAN", "BLOCKED")
     if state not in allowed:
         raise Leave(f"{url}: GitHub calls it {state}, and {mode} merges only {' or '.join(allowed)}")
     method = f"--{data['viewerDefaultMergeMethod'].lower()}"
     if state == "CLEAN":
         return head, [method]
-    check_admin_lock(repo, checked, head, green)
+    check_admin_lock(repo, checked, head, green, stale)
     return head, [method, "--admin"]
 
 

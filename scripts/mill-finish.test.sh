@@ -257,7 +257,9 @@ unapproved "more checks than a page" "can't all be read" \
   'live["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["pageInfo"]["hasNextPage"] = True'
 unapproved "checks of another commit" "moved while it was being read" 'live["commits"]["nodes"][0]["commit"]["oid"] = "h2"'
 unapproved "closed since it was listed" "pull/5 is closed" 'live["state"] = "CLOSED"'
-for state in BLOCKED BEHIND UNSTABLE UNKNOWN; do
+unapproved "behind, where the rules want it current" "is approved, but behind main: update its branch" \
+  'live["mergeStateStatus"] = "BEHIND"'
+for state in BLOCKED UNSTABLE UNKNOWN; do
   unapproved "within the rules, and GitHub says $state" "GitHub calls it $state" "live['mergeStateStatus'] = '$state'"
 done
 unapproved "a newer pull request from the branch" "the newest pull request" 'world["prs"].append(dict(pr, number=6))'
@@ -275,9 +277,9 @@ kept "a review rule in branch protection" "also has required_pull_request_review
 kept "a locked branch" "also has lock_branch" 'world["protection"]["lock_branch"]["enabled"] = True'
 kept "a required check that never ran" "required check build hasn't run" \
   'world["protection"]["required_status_checks"]["contexts"].append("build")'
-kept "behind a branch that must be current" "is behind main" 'world["behind"] = 2'
+kept "behind a branch that must be current" "is approved, but behind main" 'world["behind"] = 2'
 kept "a push after the approval" "changed after" 'review["commit"]["oid"] = "h0"'
-kept "GitHub says BEHIND" "GitHub calls it BEHIND" 'live["mergeStateStatus"] = "BEHIND"'
+kept "GitHub says BEHIND" "is approved, but behind main" 'live["mergeStateStatus"] = "BEHIND"'
 
 new "${locked}world['protection'] = 'broken'"
 run
