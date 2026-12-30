@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The layout</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;color:#222;background:#fff;margin:0 auto;padding:24px;max-width:1180px}
+h1{font-size:24px;margin:0 0 4px} h2{font-size:18px;margin:24px 0 0} p{margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:16px} .w{flex:0 0 560px;max-width:100%} .p{flex:0 0 209px}
+svg{display:block;width:100%;height:auto} text{font:9.5px system-ui,sans-serif;fill:#222}
+</style></head><body>
+<h1>The layout: yards with flags</h1>
+<p>One flag per yard, with a picture on it: a laptop, a server, a globe for outside. farmhand's helper carries its yard's flag when it leaves. On a phone, the flag replaces the yard's name. Dashed: not there yet. Boxes only.</p>
+<div id="out"></div>
+<script>
+const R=(x,y,w,h,c='#fff',o='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" stroke="#222" stroke-width="1.3" ${o}/>`;
+const T=(x,y,s,z=9.5,o='')=>`<text x="${x}" y="${y}" text-anchor="middle" style="font-size:${z}px;${o}">${s}</text>`;
+const mid=a=>[a[0]+a[2]/2,a[1]+a[3]/2];
+const road=(a,b,w)=>{const[p,q]=mid(a),[r,s]=mid(b);return`<path d="M${p} ${q}Q${(p+r)/2} ${q} ${r} ${s}" fill="none" stroke="#cfcfcf" stroke-width="${w}"/>`};
+const box=(a,s)=>R(...a,'#e2e2e2')+T(a[0]+a[2]/2,a[1]+a[3]/2+3.5,s,Math.min(9.5,(a[2]-4)/(s.length*.54)));
+const zone=(a,s,c)=>`<rect x="${a[0]}" y="${a[1]}" width="${a[2]}" height="${a[3]}" rx="7" fill="${c}" stroke="#777" stroke-dasharray="2 3"/>`+T(a[0]+a[2]/2,a[1]+8.5,s,8,'font-weight:700');
+const icon=(x,y,k)=>k=='L'?R(x+3,y+1.5,7,5)+`<path d="M${x+1.5} ${y+8}H${x+11.5}" stroke="#222" stroke-width="1.6"/>`:k=='H'?R(x+3.5,y+1.2,6,3.4)+R(x+3.5,y+5,6,3.4):`<g fill="none" stroke="#222" stroke-width="1"><circle cx="${x+6.5}" cy="${y+4.8}" r="3.6"/><ellipse cx="${x+6.5}" cy="${y+4.8}" rx="1.5" ry="3.6"/><path d="M${x+3} ${y+4.8}H${x+10}"/></g>`;
+const flag=(x,y,k,z=1)=>`<g transform="translate(${x} ${y}) scale(${z})"><path d="M0 0V18" stroke="#222" stroke-width="1.6"/>${R(0,0,13,9.6)}${icon(0,0,k)}</g>`;
+const ST={burst:{t:'Nov 12: burst',in:1,n:3,b:'✓'},quiet:{t:'Nov 27: quiet',n:5,b:'✓ !'},solo:{t:'Dec 7: farmhand on its own',n:8,b:'✓ !',fh:1,walk:1},today:{t:"Today",in:1,n:6,b:'✓ ✓',fh:1,now:1}};
+function scene(P,ph,k){const st=ST[k],mode='yards',off={mill:!st.now,skift:!st.now,farmhand:!st.fh};const W=ph?112:300,H=ph?146:170,N=['almanac','mill','farmhand','Brent','skift'];let o='';
+ if(mode=='yards')o+=zone(P.lz,ph?'':'my laptop','#f0f0f0')+zone(P.hz,ph?'':'my homelab','#dcdcdc')+P.flags.map(f=>flag(...f)).join('');
+ for(const n of N)if(!off[n])o+=road(P[n],P.board,ph?3:5);
+ for(const n of N)o+=off[n]?R(...P[n],'#fff','stroke-dasharray="3 2"')+T(...[P[n][0]+P[n][2]/2,P[n][1]+P[n][3]/2+3.5],n,Math.min(9.5,(P[n][2]-4)/(n.length*.54)),'fill:#888'):box(P[n],n);
+ const f=P.farmhand;if(st.now)o+=R(f[0]+f[2]-3,f[1]+f[3]-4,6,6)+R(f[0]+f[2]+3,f[1]+f[3]-4,6,6);
+ o+=R(...P.board)+T(P.board[0]+P.board[2]/2,P.board[1]+11,ph?'board':'issue board',ph?8.5:9.5)+T(P.board[0]+P.board[2]/2,P.board[1]+P.board[3]-6,st.b,11,'font-weight:700');
+ o+=`<path d="${P.hill}" fill="#ececec" stroke="#222" stroke-width="1.3"/><path d="${P.trail}" fill="none" stroke="#cfcfcf" stroke-width="${ph?4:7}" stroke-linecap="round"/>`;
+ const[x,y,w,h]=P.home;o+=R(x,y,w,h,st.in?'#fff':'#a9a9a9')+T(x+w/2,y+10,st.in?'home, lights on':'home, dark',Math.min(9.5,w/8.2),'font-weight:700')+R(x+w*.1,y+h*.5,w*.42,h*.32,'#6f6f6f')+[...Array(st.n).keys()].map(i=>R(x+w*.1+2+(i%4)*7,y+h*.5-6+(i>3?7:0),5,5)).join('')+(!st.in?'':`<circle cx="${x+w*.64}" cy="${y+h*.66}" r="${ph?5:6.5}" fill="#fff" stroke="#222" stroke-width="1.8"/>`)+R(x+w*.78,y+h*.5,w*.14,h*.34,'#fff','stroke-dasharray="3 2"');
+ if(st.walk){const[a,c]=P.dot;o+=`<circle cx="${a}" cy="${c}" r="${ph?4:5}" fill="#111"/>`+flag(a+(ph?2:3),c-(ph?15:19),'L',ph?.7:.85)}
+ o+=R(5,H,W-10,205-H,'#777')+T(W/2,H+(205-H)/2+3,ph?'words':'what is happening, and why',ph?8:9.5,'fill:#fff');
+ return `<svg viewBox="0 0 ${W} 210">${R(1,1,W-2,208)}${o}</svg>`}
+const home={home:[92,86,116,50],hill:'M2 164C46 156 72 106 150 104S254 156 298 164V170H2Z',trail:'M206 130C238 124 206 98 176 84C158 78 147 76 146 70'};
+const ph0={home:[16,84,80,40],hill:'M2 134C18 128 24 102 56 100S96 128 110 134V146H2Z',trail:'M94 118C104 104 74 92 57 74'};
+const W0={...home,almanac:[24,16,36,52],mill:[72,12,32,22],board:[116,26,60,42],skift:[190,34,32,26],Brent:[224,12,36,20],farmhand:[240,50,48,28]};
+const P0={...ph0,almanac:[6,12,30,22],mill:[42,10,24,16],Brent:[74,10,28,16],board:[30,38,40,34],skift:[78,36,26,16],farmhand:[74,62,30,16]};
+const W1={...home,lz:[5,5,102,86],hz:[193,5,102,78],flags:[[10,4,'L'],[198,4,'H'],[122,8,'O']],dot:[108,66],almanac:[11,24,34,46],mill:[60,20,34,20],farmhand:[50,54,46,26],board:[118,26,62,44],skift:[202,48,38,24],Brent:[248,20,38,22]};
+const P1={...ph0,lz:[4,4,35,78],hz:[74,4,34,58],flags:[[16,2,'L',.8],[86,2,'H',.8],[51,14,'O',.8]],dot:[41,72],almanac:[7,16,29,20],mill:[7,40,29,14],farmhand:[7,60,27,16],board:[42,28,29,38],skift:[77,40,28,16],Brent:[77,17,28,16]};
+const K=Object.keys(ST);
+document.getElementById('out').innerHTML=`<div class="row">${K.map(k=>`<div class="w">${scene(W1,0,k)}${ST[k].t}</div>`).join('')}</div><div class="row">${K.map(k=>`<div class="p">${scene(P1,1,k)}Phone, ${ST[k].t.split(':')[0]}</div>`).join('')}</div>`;
+</script></body></html>

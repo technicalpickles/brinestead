@@ -190,16 +190,21 @@ cat >"$TMP/vm/psql" <<STUB
 cat "$TMP/admin"
 STUB
 chmod +x "$TMP/vm/mill" "$TMP/vm/psql"
-mkdir -p "$TMP/workflows"/{dependency-alerts,gated-quick-fix} "$TMP/release/sidecar" "$TMP/release/workflows/quick-fix/skills"/{commit,pr}
-touch "$TMP/workflows/dependency-alerts/workflow.yaml" "$TMP/release/workflows/quick-fix/skills"/{commit,pr}/SKILL.md
-printf '    skill: quick-fix/commit\n    skill: quick-fix/pr\n' >"$TMP/workflows/gated-quick-fix/workflow.yaml"
+mkdir -p "$TMP/workflows"/{dependency-alerts,gated-quick-fix} "$TMP/release/sidecar" "$TMP/release/workflows/quick-fix/skills"/{commit,pr} \
+  "$TMP/release/workflows/feature/skills"/{plan,review}
+touch "$TMP/workflows/dependency-alerts/workflow.yaml" "$TMP/release/workflows/quick-fix/skills"/{commit,pr}/SKILL.md \
+  "$TMP/release/workflows/feature/skills"/{plan,review}/SKILL.md
+printf '    skill: quick-fix/commit\n    skill: quick-fix/pr\n    skill: feature/review\n' >"$TMP/workflows/gated-quick-fix/workflow.yaml"
 # The step of root's script that borrows them, run twice as two bootstraps would.
-sed -n '/^# gated-quick-fix borrows/,/^ln -sfn/p' "$here/mill-vm-bootstrap" | sed "s|/usr/local/lib/mill-sidecar|$TMP/release/sidecar|" >"$TMP/borrow"
+sed -n '/^# gated-quick-fix borrows/,/^done/p' "$here/mill-vm-bootstrap" | sed "s|/usr/local/lib/mill-sidecar|$TMP/release/sidecar|" >"$TMP/borrow"
 borrow() { checkout=$TMP/checkout bash -euc '. "$1"' _ "$TMP/borrow"; }
 borrow && borrow
-check "the bootstrap borrows quick-fix's skills alone" "skills|commit pr" \
-  "$(cd "$TMP/checkout/mill/workflows/quick-fix" && echo *)|$(cd "$TMP/checkout/mill/workflows/quick-fix/skills" && echo *)"
-mv "$TMP/checkout/mill/workflows/quick-fix" "$TMP/workflows/"
+for lender in "quick-fix|commit pr" "feature|plan review"; do
+  name=${lender%|*}
+  check "the bootstrap borrows $name's skills alone" "skills|${lender#*|}" \
+    "$(cd "$TMP/checkout/mill/workflows/$name" && echo *)|$(cd "$TMP/checkout/mill/workflows/$name/skills" && echo *)"
+  mv "$TMP/checkout/mill/workflows/$name" "$TMP/workflows/"
+done
 # shellcheck disable=SC2016 # the pattern is the script's own text
 sed -n '/^stored=\$(mill/,/^if \[ "\$admin"/p' "$here/mill-vm-bootstrap" | sed "s|/opt/brined-almanac/mill/workflows|$TMP/workflows|g; s|/usr/local/lib/mill-sidecar|$TMP/release/sidecar|" >"$TMP/store-checks"
 store_checks() {
@@ -208,16 +213,20 @@ store_checks() {
   PATH="$TMP/vm:$PATH" bash -c 'line() { printf "%s: %s\n" "$1" "$2"; }; . "$1"' _ "$TMP/store-checks" | sed -E 's/: (ok|FAIL).*/ \1/' | tr '\n' '|'
 }
 both=$'NAME SCOPE\ngated-quick-fix org\ndependency-alerts org'
-check "--verify: the repository's workflows, and no rights" "workflows in mill's store ok|quick-fix's skills ok|no admin rights in Postgres ok|" "$(store_checks "$both" f)"
-check "--verify: one is missing" "workflows in mill's store FAIL|quick-fix's skills ok|no admin rights in Postgres ok|" "$(store_checks "${both%$'\n'*}" f)"
-check "--verify: one is there for a project too" "workflows in mill's store FAIL|quick-fix's skills ok|no admin rights in Postgres ok|" \
+check "--verify: the repository's workflows, and no rights" "workflows in mill's store ok|quick-fix's skills ok|feature's skills ok|no admin rights in Postgres ok|" "$(store_checks "$both" f)"
+check "--verify: one is missing" "workflows in mill's store FAIL|quick-fix's skills ok|feature's skills ok|no admin rights in Postgres ok|" "$(store_checks "${both%$'\n'*}" f)"
+check "--verify: one is there for a project too" "workflows in mill's store FAIL|quick-fix's skills ok|feature's skills ok|no admin rights in Postgres ok|" \
   "$(store_checks "$both"$'\ngated-quick-fix project:sb' f)"
-check "--verify: the store doesn't answer" "workflows in mill's store FAIL|quick-fix's skills ok|no admin rights in Postgres ok|" "$(store_checks "" f)"
-check "--verify: mill may make roles" "workflows in mill's store ok|quick-fix's skills ok|no admin rights in Postgres FAIL|" "$(store_checks "$both" t)"
+check "--verify: the store doesn't answer" "workflows in mill's store FAIL|quick-fix's skills ok|feature's skills ok|no admin rights in Postgres ok|" "$(store_checks "" f)"
+check "--verify: mill may make roles" "workflows in mill's store ok|quick-fix's skills ok|feature's skills ok|no admin rights in Postgres FAIL|" "$(store_checks "$both" t)"
 
-check "--verify: quick-fix itself is in the store" "workflows in mill's store FAIL|quick-fix's skills ok|no admin rights in Postgres ok|" \
+check "--verify: quick-fix itself is in the store" "workflows in mill's store FAIL|quick-fix's skills ok|feature's skills ok|no admin rights in Postgres ok|" \
   "$(store_checks "$both"$'\nquick-fix org' f)"
 skills_verdict() { store_checks "$both" f | tr '|' '\n' | sed -n "s/^quick-fix's skills //p"; }
+rm "$TMP/release/workflows/feature/skills/review/SKILL.md"
+check "--verify: the release lacks the review skill" FAIL \
+  "$(store_checks "$both" f | tr '|' '\n' | sed -n "s/^feature's skills //p")"
+touch "$TMP/release/workflows/feature/skills/review/SKILL.md"
 rm "$TMP/release/workflows/quick-fix/skills/pr/SKILL.md"
 check "--verify: the release lacks a borrowed skill" FAIL "$(skills_verdict)"
 touch "$TMP/release/workflows/quick-fix/skills/pr/SKILL.md"

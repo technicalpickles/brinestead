@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One real bug at brinestead</title>
+<meta name="description" content="A pixel-art farm that shows how my software factory works, through one real bug.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#14111f;color:#dfe3e6;font:17px/1.45 system-ui,sans-serif;color-scheme:dark}
+main{max-width:1080px;margin:0 auto;padding:10px 16px 0}h1{font:30px/1 VT323,monospace;color:#00e0a4;margin:0 0 8px}p{margin:4px 0}
+#stage{position:relative;overflow:hidden;border:2px solid #2f2848}canvas{display:block;width:100%;image-rendering:pixelated}
+#stage span{position:absolute;transform:translate(-50%,-100%);font:clamp(13px,1.9vw,21px)/1 VT323,monospace;background:#14111fd9;color:#dfe3e6;padding:1px 5px 2px;white-space:nowrap}#stage span.off{opacity:.55}#stage span.y{background:none;color:#ffcf4d;text-shadow:0 0 3px #14111f,0 0 3px #14111f,0 0 3px #14111f}#stage #say{background:#fff;color:#14111f;font-size:clamp(18px,2.4vw,26px);padding:3px 9px 4px;border:2px solid #14111f}
+#stage span{pointer-events:none}#hit button{position:absolute;padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}@media(hover:hover){#hit button:hover{box-shadow:inset 0 0 0 2px #ffcf4d88}}#hit button[aria-pressed=true]{box-shadow:inset 0 0 0 3px #ffcf4d,0 0 0 2000px #14111f99}
+[hidden]{display:none!important}header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}header a{color:#c9b8ff;font:21px/1 VT323,monospace;padding:12px 0;white-space:nowrap}
+#ctl a{display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;min-height:60px;flex:1 1 0;font:23px/1.05 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;padding:4px 8px}#ctl a.hot{flex:2 1 0;background:#00e0a4;border-color:#00e0a4;color:#14111f}a:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+#words{background:#1b1730;border:2px solid #2f2848;border-top:0;padding:10px 14px;min-height:150px}#date{font:26px/1 VT323,monospace;color:#ffcf4d}#why{color:#c9b8ff}#why.off{visibility:hidden}
+#dots{display:flex;gap:4px}#dots button{flex:1;min-height:40px;padding:0;border:0;background:none;cursor:pointer}#dots i{display:block;height:7px;background:#2f2848;overflow:hidden}#dots i i{background:#00e0a4;width:0;height:100%}#dots .stop i i{background:#ff5cc8}
+#ctl{display:flex;gap:8px;position:sticky;bottom:0;background:#14111f;padding:6px 0 10px}#ctl button{min-height:60px;flex:1 1 0;font:23px/1.05 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;cursor:pointer}#ctl button:disabled{opacity:.4}#ctl #go{flex-grow:2}#go b{font-size:28px;font-weight:400}#go small{display:block;font-size:19px}
+#ctl.ready #go,#ctl.turn #go{background:#00e0a4;border-color:#00e0a4;color:#14111f}#ctl.turn #go{background:#ffcf4d;border-color:#ffcf4d;animation:t 1.1s steps(4) infinite}.turn #next{display:none}#ctl.turn #back{flex:0 0 76px}
+@keyframes t{50%{box-shadow:0 0 0 5px #ff5cc8}}button:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+#twk{display:block;width:100%;min-height:48px;margin:0 0 10px;font:21px/1 VT323,monospace;color:#c9b8ff;background:none;border:2px dashed #5a4a8c;cursor:pointer}
+#pan{padding-bottom:40px}#pan h2{font:24px/1 VT323,monospace;color:#ffcf4d;margin:18px 0 6px}#pan label{display:block;margin:10px 0 0;color:#c9b8ff}#pan .l{color:#c9b8ff;margin:12px 0 4px}#pan input[type=text],#pan textarea{display:block;width:100%;margin-top:4px;font:16px/1.4 system-ui,sans-serif;color:#dfe3e6;background:#1b1730;border:2px solid #5a4a8c;padding:8px}#pan input[type=range]{display:block;width:100%;height:36px;margin:0;accent-color:#00e0a4}#pan .ck{display:flex;gap:10px;align-items:center;min-height:44px}#pan .ck input{width:22px;height:22px;accent-color:#00e0a4}
+#pan .p{display:flex;flex-wrap:wrap;gap:6px}#pan .p button,#pan .do button{min-height:44px;font:18px/1 VT323,monospace;color:#dfe3e6;background:#241d3c;border:2px solid #5a4a8c;padding:4px 10px;cursor:pointer}#pan .p button[aria-pressed=true]{border-color:#00e0a4;background:#0f4b40}#pan .p canvas{width:auto;height:52px;margin:0 auto 3px}#pan .do{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}#pan .do button{flex:1 1 150px}#pan .do .hot{background:#00e0a4;color:#14111f;border-color:#00e0a4}
+@media(max-width:899px){.tw #stage{width:64%;margin:0 auto;position:sticky;top:0;z-index:2;box-shadow:170px 0 0 #14111f,-170px 0 0 #14111f}.tw h1,.tw #words{display:none}.tw #ctl{z-index:3}}
+@media(min-width:900px){main.tw{max-width:1400px;display:grid;grid-template-columns:minmax(0,1fr) 400px;column-gap:20px;align-content:start}.tw>*{grid-column:1}.tw #pan{grid-column:2;grid-row:1/9;height:calc(100vh - 20px);overflow:auto;padding-right:8px}}
+@media(max-width:620px){main{padding:8px 0 0}h1{padding:0 12px;font-size:25px;margin-bottom:5px}header a{padding-right:12px}#stage,#words{border-left:0;border-right:0}#words{font-size:16px;padding:8px 12px;min-height:182px}#dots,#ctl{padding-left:10px;padding-right:10px}#pan{padding:0 12px 40px}#twk{width:calc(100% - 20px);margin-left:10px}}
+@media(prefers-reduced-motion:reduce){#ctl.turn #go{animation:none;box-shadow:0 0 0 4px #ff5cc8}}
+</style></head><body><main>
+<header><h1>One real bug at brinestead</h1><a class="home" href="/*HOME*/">How it works</a></header>
+<noscript><p>The farm needs JavaScript. <a href="/*HOME*/">The same story is here in plain words.</a></p></noscript>
+<div id="stage"><canvas id="cv"></canvas><div id="tags"></div><span id="say" hidden></span><div id="hit"></div></div>
+<div id="words"><b id="date"></b><p id="cap" aria-live="polite"></p><p id="why"></p></div>
+<div id="dots"></div>
+<div id="ctl"><button id="back">Back</button><button id="go">Start</button><button id="next">Next</button><a id="idea" class="hot" href="https://github.com/technicalpickles/brinestead/issues/new?title=Idea%20from%20the%20farm" hidden>Tell me your idea</a><a id="how" href="/*HOME*/" hidden>How it works</a><button id="again" hidden>Watch again</button></div>
+<!--TWEAK--><button id="twk" aria-expanded="false">Tweak this moment</button>
+<section id="pan" hidden></section><!--/TWEAK-->
+</main>
+<script>
+{
+
+const C = { bg:"#14111f", dark:"#1b1730", edge:"#2f2848", ink:"#dfe3e6", muted:"#8a7fb0", mint:"#00e0a4", amber:"#ffcf4d", mag:"#ff5cc8",
+  pickle:"#5fd35f", pickleD:"#1f8a4a", lid:"#ff7a30", clay:"#e8845a", clayD:"#b85a3a", plum:"#4a3a78", plumD:"#352a5c", plumL:"#6f5aa8", glass:"#9fe8e0" };
+const PAL = { K:"#1a1424", k:"#33283f", S:"#f6dccf", s:"#d9ae9f", G:"#3a3148", P:"#a06bff", W:"#ffffff", B:"#241a26", m:"#d9807a",
+  H:"#d568a4", h:"#a5467c", J:"#3d5a96", j:"#2b4070", N:"#e8e4f0", O:C.clay, o:C.clayD, X:"#14111f",
+  L:C.lid, l:"#b84a14", T:C.glass, t:"#4fa8b0", E:C.pickle, e:C.pickleD, A:C.amber, a:"#b8862a", M:C.mint, R:"#ff5a6a", r:"#a82a44", V:C.ink, v:C.muted };
+
+const R = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+function sprite(rows, pal = PAL) {
+  const cv = document.createElement("canvas"); cv.width = Math.max(...rows.map(r => r.length)); cv.height = rows.length;
+  const c = cv.getContext("2d");
+  rows.forEach((r, y) => [...r].forEach((ch, x) => { if (pal[ch]) R(c, x, y, 1, 1, pal[ch]); }));
+  return cv;
+}
+// Draw with the sprite's bottom center at x,y.
+function put(c, s, x, y, flip) {
+  c.save(); c.translate(Math.round(x), Math.round(y)); if (flip) c.scale(-1, 1);
+  c.drawImage(s, -Math.floor(s.width / 2), -s.height); c.restore();
+}
+
+const JOSH = [
+"....KKKKKKKK....",
+"...KKKKKKKKKK...",
+"..KKKSSSSSKKKK..",
+"..KKSSSSSSSSKK..",
+"..KSSSSSSSSSSK..",
+"..GGGGGSGGGGGG..",
+"..SGWKGSGWKGSS..",
+"..SGPWGSGPWGSS..",
+"..SSGGSsSGGSSS..",
+"..SSSBBBBBBSSS..",
+"..BBBBmmmmBBBB..",
+"...BBBBBBBBBB...",
+"....BBBBBBBB....",
+"..HHhhBBBBhhHH..",
+".HHHHhWhhWhHHHH.",
+".HHHHHWHHWHHHHH.",
+".HhHHHWHHWHHHhH.",
+".HhHHHHHHHHHHhH.",
+".SShHhhhhhhHhSS.",
+"...HHHHHHHHHH..."];
+const S = {
+  josh0: sprite([...JOSH, "...JJJJjJJJJ....", "...JJJJ.JJJJ....", "...JJJJ.JJJJ....", "...NNNN.NNNN...."]),
+  josh1: sprite([...JOSH, "...JJJJjJJJJ....", "...jjjj.JJJJJ...", "...NNNN..JJJJ...", ".........NNNN..."]),
+  josh2: sprite([...JOSH, "...JJJJjJJJJ....", "..JJJJJ.jjjj....", "..JJJJ..NNNN....", "..NNNN.........."]),
+  joshSit: sprite(JOSH),
+  claude0: sprite(["..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","..OOXOOOOOOXOO..","OOOOXOOOOOOXOOOO","OOOOOOOOOOOOOOOO","..OOOOOOOOOOOO..","..oooooooooooo..","...O.O....O.O...","...O.O....O.O..."]),
+  claude1: sprite(["..OOOOOOOOOOOO..","..OOOOOOOOOOOO..","..OOXOOOOOOXOO..","OOOOXOOOOOOXOOOO","OOOOOOOOOOOOOOOO","..OOOOOOOOOOOO..","..oooooooooooo..","..O.O......O.O..","..O...O..O...O.."]),
+  jar: sprite([
+"..LLLLLLLLLL..",
+"..llllllllll..",
+"...TTTTTTTT...",
+"..TWTTEEETTT..",
+"..TWTEEEEETt..",
+"..TTEEXEEXEt..",
+"..TTEEXEEXEt..",
+"..TTEEEEEEEt..",
+"..TTEeEEEeEt..",
+"..TTEEeeeEEt..",
+"..TTTEEEEETt..",
+"...tttttttt...",
+"..kkkkkkkkkk..",
+".kVk......kVk.",
+"..k........k.."]),
+  fail: sprite([".aaaaaaaa.","aAAAAAAAAa","aARAAAARAa","aAARAARAAa","aAAARRAAAa","aAAARRAAAa","aAARAARAAa","aARAAAARAa",".aaaaaaaa."]),
+  issue: sprite([".XXXXXXXX.","XWWWWWWWWX","XWrrrrrWWX","XWWWWWWWWX","XWvvvvvvWX","XWWWWWWWWX","XWvvvvWRWX","XWWWWWWWWX",".XXXXXXXX."]),
+  comment: sprite([".XXXXXXXXX.","XOOOOOOOOOX","XOWWWWWWWOX","XOOOOOOOOOX","XOWWWWWOOOX","XOOOOOOOOOX",".XXXOOXXXX.","...XOX.....","....X......"]),
+  pr: sprite([".XXXXXXXX.","XWeeWWeeWX","XWeeWWeeWX","XWeWWWWeWX","XWeWWWeWWX","XWeWWeWWWX","XWeeeWWWWX","XWeWWWWWWX","XeeeWWWWWX",".XXXXXXXX."]),
+  check: sprite([".XXXXXXXXX.","XMMMMMMMMMX","XMMMMMMMWMX","XMMMMMMWMMX","XMWMMMWMMMX","XMMWMWMMMMX","XMMMWMMMMMX","XMMMMMMMMMX",".XXXXXXXXX."]),
+  // me, bigger: same palette and flat shading as JOSH
+  portrait: sprite(["........KKKKKKKKKKKK........",
+"......KKKKKKKKKKKKKKKK......",
+".....KKKKKKKKKKKKKKKKKK.....",
+"....KKKKKSSSSSSSSSSKKKKK....",
+"....KKKSSSSSSSSSSSSSSKKK....",
+"....KKSSSSSSSSSSSSSSSSKK....",
+"....KSSSSSSSSSSSSSSSSSSK....",
+"....KSKKKKKSSSSSSKKKKKSK....",
+"....KGGGGGGGSSSSGGGGGGGK....",
+"...SSGSWKKSGGGGGGSKKWSGSS...",
+"...SSGSWKKSGSSSSGSKKWSGSS...",
+"...SsGSSSSSGSssSGSSSPSGsS...",
+"....SGGGGGGGSssSGGGGGGGS....",
+"....SSSSSSSSssssSSSSSSSS....",
+"....SSSSBBBBBBBBBBBBSSSS....",
+"....BSSBBBBBBBBBBBBBBSSB....",
+"....BBBBBmmmmmmmmmmBBBBB....",
+"....BBBBBBmmmmmmmmBBBBBB....",
+".....BBBBBBBBBBBBBBBBBB.....",
+"......BBBBBBBBBBBBBBBB......",
+".......BBBBBBBBBBBBBB.......",
+"....hHHhSBBBBBBBBBBShHHh....",
+"..HHHHHhhSSSSSSSSSShhHHHHH..",
+".HHHHHHHhhhSSSSSShhhHHHHHHH.",
+"HHHHHHHHHhWhhhhhhWhHHHHHHHHH",
+"HHHHHHHHHHWHHHHHHWHHHHHHHHHH",
+"HHhHHHHHHHWHHHHHHWHHHHHHHhHH",
+"HHhHHHHHHHWHHHHHHWHHHHHHHhHH",
+"HHhHHHHHHHHHHHHHHHHHHHHHHhHH",
+"HHhHHHHHHHHHHHHHHHHHHHHHHhHH"]),
+};
+
+function gable(c, cx, top, w, h, col, hi) {
+  for (let i = 0; i < h; i++) { const ww = Math.round(w * (i + 1) / h / 2) * 2; R(c, cx - ww / 2 - 1, top + i, ww + 2, 1, C.bg); R(c, cx - ww / 2, top + i, ww, 1, i % 4 === 3 ? hi : col); }
+  R(c, cx - w / 2 - 1, top + h, w + 2, 2, C.bg);
+}
+const windowLit = (c, x, y) => { R(c, x - 1, y - 1, 8, 8, C.bg); R(c, x, y, 6, 6, C.amber); R(c, x, y, 6, 2, "#ffe9a6"); R(c, x + 3, y, 1, 6, C.bg); R(c, x, y + 3, 6, 1, C.bg); };
+const door = (c, x, y, col = C.lid) => { R(c, x - 5, y - 13, 10, 13, C.bg); R(c, x - 4, y - 12, 8, 12, col); R(c, x + 1, y - 6, 1, 2, C.amber); };
+function wall(c, x, y, w, h, col, shade) { R(c, x - 1, y - 1, w + 2, h + 1, C.bg); R(c, x, y, w, h, col); R(c, x + w - 4, y, 4, h, shade); for (let i = 5; i < h; i += 5) R(c, x, y + i, w, 1, shade); }
+
+// The cat from GitHub's icon in NES.css 2.3.0 (MIT), the same one pickles.dev uses. Black by day, and a neon tube runs around it at night.
+const CAT = [
+"................",
+"....W........W..",
+"....WW......WW..",
+"....WWWWWWWWWW..",
+"...WWWWWWWWWWWW.",
+"...WWWWWWWWWWWW.",
+"...WWWWWWWWWWWW.",
+"...WWWWWWWWWWWW.",
+"....WWWWWWWWWW..",
+".....WWWWWWWW...",
+".WW....WWWW.....",
+"...W..WWWWWW....",
+"....WWWWWWWW....",
+"......WWWWWW....",
+"......WWWWWW....",
+"................"];
+const OCTO = sprite(CAT, { W: "#0a0812" }), isCat = (x, y) => (CAT[y] || "")[x] === "W";
+const NEON = sprite(CAT.map((r, y) => [...r].map((ch, x) => y < 15 && ch !== "W" && (isCat(x - 1, y) || isCat(x + 1, y) || isCat(x, y - 1) || isCat(x, y + 1)) ? "N" : ".").join("")), { N: "#5cf2ff" });
+// Each building stands with its bottom center at x,y. h is its height, for labels.
+const BUILDINGS = {
+  farmhand: { h: 44, draw(c, x, y, t, st) { // a bunkhouse, once it exists
+    if (!st.farmhand) { R(c, x - 18, y - 2, 36, 2, C.bg); for (const p of [-17, -6, 5, 16]) R(c, x + p, y - 22, 2, 22, PAL.a);
+      R(c, x - 18, y - 22, 36, 2, PAL.a); R(c, x - 14, y - 9, 28, 3, C.amber); for (let i = 0; i < 28; i += 6) R(c, x - 14 + i, y - 9, 3, 3, C.bg); return; }
+    R(c, x + 11, y - 45, 7, 20, C.bg); R(c, x + 12, y - 44, 5, 19, "#7d3553"); R(c, x + 12, y - 44, 5, 2, C.clay);
+    wall(c, x - 18, y - 22, 36, 22, "#a8506f", "#7d3553"); gable(c, x, y - 40, 42, 17, C.clay, C.clayD);
+    door(c, x + 7, y, C.plum); windowLit(c, x - 12, y - 15);
+    for (let i = 0; i < 3; i++) { const p = (t * 5 + i * 5) % 15; R(c, x + 13 + Math.sin(p) * 1.5, y - 46 - p, 3, 3, `rgba(223,227,230,${.5 - p / 32})`); } } },
+  mill: { h: 62, draw(c, x, y, t) { // a windmill
+    for (let i = 0; i < 40; i++) { const w = 9 + Math.round(i * 6 / 40); R(c, x - w - 1, y - 40 + i, w * 2 + 2, 1, C.bg); R(c, x - w, y - 40 + i, w * 2, 1, i % 6 === 5 ? "#8f86b8" : "#b8b0d8"); R(c, x + w - 4, y - 40 + i, 4, 1, "#8f86b8"); }
+    gable(c, x, y - 51, 24, 11, C.mag, "#b83a90"); door(c, x, y, C.pickleD); windowLit(c, x - 3, y - 25);
+    const a = t * .35; for (let q = 0; q < 4; q++) for (let r = 2; r < 23; r++) { const an = a + q * Math.PI / 2, px = x + Math.cos(an) * r, py = y - 39 + Math.sin(an) * r;
+      R(c, px, py, 2, 2, C.bg); if (r > 6) R(c, px - Math.sin(an) * 2.5, py + Math.cos(an) * 2.5, 3, 3, r % 5 ? C.ink : C.amber); } R(c, x - 2, y - 41, 4, 4, C.amber); } },
+  skift: { h: 44, draw(c, x, y) { // the cellar: a backlog put up in jars
+    wall(c, x - 23, y - 26, 46, 26, "#3a4f8f", "#2a3a6e"); gable(c, x, y - 41, 52, 14, C.plumL, C.plum);
+    R(c, x - 19, y - 23, 25, 21, C.bg); for (let r = 0; r < 2; r++) { for (let i = 0; i < 3; i++) { R(c, x - 17 + i * 8, y - 20 + r * 10, 6, 6, C.pickle); R(c, x - 17 + i * 8, y - 20 + r * 10, 2, 6, C.glass); R(c, x - 17 + i * 8, y - 22 + r * 10, 6, 2, C.lid); } R(c, x - 19, y - 14 + r * 10, 25, 2, PAL.a); }
+    door(c, x + 14, y, C.mint); } },
+  brent: { h: 46, draw(c, x, y, t) { // a claw shack, since Brent runs on OpenClaw
+    wall(c, x - 19, y - 24, 38, 24, "#b03a55", "#832a45"); R(c, x - 22, y - 29, 44, 5, C.bg); for (let i = 0; i < 7; i++) R(c, x - 21 + i * 6, y - 28, 6, 5, i % 2 ? C.ink : "#ff5a6a");
+    const o = Math.sin(t * 3) > 0 ? 1 : 0; for (const s of [-1, 1]) { const q = (dx, dy, w, h, k) => R(c, s < 0 ? x - 10 - dx - w : x + 10 + dx, y + dy, w, h, k); q(-2, -33, 4, 4, '#d8384e'); q(-5, -38, 10, 5, '#ff5a6a'); q(2 + o, -44, 4, 7, '#ff5a6a'); q(1 + o, -46, 3, 3, '#ff5a6a'); q(-5 - o, -42, 3, 5, '#ff8a92'); }
+    door(c, x + 9, y, C.plum); windowLit(c, x - 12, y - 16); } },
+  github: { h: 52, draw(c, x, y, t, st) { // the post office in town
+    gable(c, x, y - 45, 34, 12, "#6a58ac", "#5a4a94");
+    wall(c, x - 26, y - 28, 52, 28, "#5a4a94", "#42357a"); R(c, x - 29, y - 33, 58, 5, C.bg); R(c, x - 28, y - 32, 56, 3, C.ink);
+    put(c, OCTO, x + 21, y - 32);
+    for (const p of [-23, 20]) { R(c, x + p, y - 28, 4, 28, C.ink); R(c, x + p + 3, y - 28, 1, 28, C.muted); }
+    door(c, x + 13, y, C.mag);
+    R(c, x - 18, y - 24, 23, 21, C.bg); R(c, x - 17, y - 23, 21, 19, PAL.a); // the notice board
+    st.issues.forEach((it, i) => { const bx = x - 15 + i * 10; R(c, bx, y - 21, 7, 9, it.closed ? C.muted : "#ffffff"); R(c, bx + 1, y - 19, 5, 1, it.closed ? C.edge : "#ff5a6a"); R(c, bx + 1, y - 17, 4, 1, C.edge);
+      if (it.comments) R(c, bx + 1, y - 11, 5, 4, C.clay); if (it.closed) { R(c, bx + 2, y - 16, 5, 5, C.mint); R(c, bx + 4, y - 14, 1, 1, C.bg); } }); } },
+  desk: { h: 34, draw(c, x, y, t, st) { // me at my computer
+    const home = !(st.who === "me" && st.moving && st.walks);
+    if (home) put(c, S.joshSit, x - 6, y - 9);
+    R(c, x - 21, y - 11, 42, 4, C.bg); R(c, x - 20, y - 11, 40, 3, "#c98a5a"); R(c, x - 20, y - 8, 40, 1, "#8a5638"); R(c, x - 19, y - 7, 3, 7, "#8a5638"); R(c, x + 16, y - 7, 3, 7, "#8a5638");
+    R(c, x + 3, y - 25, 17, 13, C.bg); R(c, x + 4, y - 24, 15, 10, C.plumD); for (let i = 0; i < 3; i++) R(c, x + 6, y - 22 + i * 3, 4 + ((Math.floor(t * 2) + i * 3) % 8), 1, [C.mint, C.mag, C.amber][i]); R(c, x + 9, y - 12, 5, 1, C.muted);
+    if (home) { const k = Math.floor(t * 6) % 2; R(c, x - 11, y - 12 - k, 3, 2, PAL.S); R(c, x - 3, y - 13 + k, 3, 2, PAL.S); }
+    R(c, x - 18, y - 16, 4, 5, C.pickle); R(c, x - 18, y - 17, 4, 1, C.lid); } },
+};
+
+const seeded = (n) => { let s = n; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
+const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+function gradient(c, x, y, w, h, cols) { // dithered bands
+  for (let j = 0; j < h; j++) { const p = j / h * (cols.length - 1), i = Math.floor(p), f = p - i;
+    for (let k = 0; k < w; k++) R(c, x + k, y + j, 1, 1, f * 16 > BAYER[j % 4][k % 4] + .5 ? cols[Math.min(i + 1, cols.length - 1)] : cols[i]); }
+}
+function sun(c, cx, cy, r) {
+  for (let j = -r; j < r; j++) { const w = Math.round(Math.sqrt(r * r - j * j)); if (j > 0 && j % 6 < 1 + j / 9) continue;
+    R(c, cx - w, cy + j, w * 2, 1, j < -r * .4 ? "#ffe08a" : j < 0 ? "#ffb35c" : j < r * .4 ? "#ff7f8e" : C.mag); }
+}
+function stars(c, x, y, w, h, n) { const r = seeded(7); for (let i = 0; i < n; i++) R(c, x + r() * w, y + r() * h, 1, 1, r() > .7 ? C.ink : C.muted); }
+function grass(c, x, y, w, h, seed, base = "#2c6e60") {
+  R(c, x, y, w, h, base); const r = seeded(seed);
+  for (let i = 0; i < w * h / 70; i++) { const px = x + 1 + r() * (w - 4), py = y + 1 + r() * (h - 4), k = r();
+    if (k < .55) { R(c, px, py, 1, 2, "#3c8b72"); R(c, px + 2, py + 1, 1, 1, "#3c8b72"); } else if (k < .93) R(c, px, py, 2, 1, "#235a52"); else { R(c, px, py, 2, 2, [C.mag, C.amber, "#c9a6ff"][i % 3]); R(c, px, py + 2, 1, 1, "#235a52"); } }
+}
+const road = (c, x, y, w, h) => { R(c, x, y, w, h, "#c98fae"); R(c, x, y, w, 1, "#e3b3ca"); R(c, x, y + h - 1, w, 1, "#96638a"); const r = seeded(w + h * 7 + x); for (let i = 0; i < w * h / 22; i++) R(c, x + r() * (w - 2), y + 1 + r() * (h - 2), 2, 1, "#b27a9b"); };
+const vroad = (c, x, y, w, h) => { R(c, x, y, w, h, "#c98fae"); R(c, x, y, 1, h, "#e3b3ca"); R(c, x + w - 1, y, 1, h, "#96638a"); };
+function bridge(c, x, y, w, h, vert) { R(c, x, y, w, h, "#8a5638"); if (vert) { for (let i = 0; i < h; i += 3) R(c, x, y + i, w, 2, "#c98a5a"); R(c, x - 1, y, 2, h, "#5e3826"); R(c, x + w - 1, y, 2, h, "#5e3826"); } else { for (let i = 0; i < w; i += 3) R(c, x + i, y, 2, h, "#c98a5a"); R(c, x, y - 1, w, 2, "#5e3826"); R(c, x, y + h - 1, w, 2, "#5e3826"); } }
+function tree(c, x, y, s = 1) { R(c, x - 1, y - 5, 3, 5, "#5e3826"); const w = 7 + s * 2; for (let i = 0; i < 4; i++) { R(c, x - w / 2 + (i === 0 || i === 3 ? 2 : 0), y - 17 + i * 3, w - (i === 0 || i === 3 ? 4 : 0) + 1, 3, i < 2 ? "#5fd38f" : "#2f9a6a"); } R(c, x - 2, y - 14, 1, 1, C.mag); R(c, x + 2, y - 10, 1, 1, C.mag); }
+const vine = (c, x, y, n) => { for (let i = 0; i < n; i++) { R(c, x + i * 9, y - 6, 1, 6, "#8a5638"); R(c, x - 2 + i * 9, y - 5, 5, 4, "#3aa55a"); R(c, x + 1 + i * 9, y - 3, 2, 4, C.pickle); } };
+
+
+const W=224,H=136;
+const SUNSET={sky:['#3a2878','#8a3c9e','#f060b8','#ffb870'],sun:1,hill:'#6a3a86',gr:['#2f7f6a','#55b08a','#235f58'],fl:['#ff5cc8','#ffcf4d','#c9a6ff'],path:['#cf93b4','#ecbcd4','#96638a'],water:['#5a4cc0','#ff9ad6'],mul:'#e8c4e0',off:'#75609a',lamp:[255,200,90],pw:.5};
+const _AFTER={sky:['#1e1650','#51298f','#c044ac','#ff9a9a'],sun:1,stars:18,hill:'#4c2a74',gr:['#2f7c7c','#58b89c','#22606a'],fl:['#ff5cc8','#ffcf4d','#c9a6ff'],path:['#b07cc4','#ff9ad6','#7a5498'],water:['#148a88','#5cffd0'],mul:'#d6bcec',off:'#5e5290',lamp:[255,190,110],pw:.6,neon:1};
+const NIGHT={sky:['#171040','#33207a','#6a309c','#b84cae'],sun:2,stars:34,hill:'#33205c',gr:['#2c6f7c','#4caa98','#20566a'],fl:['#ff5cc8','#00e0a4','#ffcf4d'],path:['#7a62b4','#ff5cc8','#523e88'],water:['#0e8480','#3cffc4'],mul:'#bcaee8',off:'#544a88',lamp:[255,170,150],pw:.62,neon:1};
+const B4=(x,y)=>(BAYER[y&3][x&3]+.5)/16;
+function glow(c,cx,cy,rx,ry,[r,g,b],a){c.save();c.globalCompositeOperation='screen';for(let y=Math.max(0,cy-ry|0);y<Math.min(c.canvas.height,cy+ry);y++)for(let x=Math.max(0,cx-rx|0);x<Math.min(c.canvas.width,cx+rx);x++){const d=Math.hypot((x-cx)/rx,(y-cy)/ry);if(d<1){const l=Math.floor((1-d)*4+B4(x,y))/4;if(l>0)R(c,x,y,1,1,`rgba(${r},${g},${b},${l*a})`)}}c.restore()}
+function house(c,x,y,on,n,sit){
+ wall(c,x-31,y-28,62,28,'#b5714e','#8a5038');gable(c,x,y-45,70,16,'#7a5cc0','#5d4498');R(c,x+17,y-50,7,16,C.bg);R(c,x+18,y-49,5,15,'#8a5038');
+ R(c,x-27,y-25,39,20,C.bg);R(c,x-26,y-24,37,18,on?'#ffdf98':'#2a2440');
+ if(on&&sit){c.save();c.beginPath();c.rect(x-26,y-24,37,18);c.clip();put(c,S.joshSit,x-13,y-3);c.restore()}R(c,x-25,y-9,34,3,on?'#c98a5a':'#4a3850');R(c,x-5,y-20,13,10,C.bg);if(on){R(c,x-4,y-19,11,7,C.plumD);R(c,x-3,y-17,6,1,C.mint);R(c,x-3,y-15,4,1,C.mag);R(c,x-3,y-13,7,1,C.amber)}
+ [[5,-22],[9,-19],[9,-14],[-6,-23],[0,-23],[-10,-21],[-10,-16],[9,-9]].slice(0,n).forEach(([a,b],i)=>R(c,x+a,y+b,3,3,on?['#ffe96a','#ff9ad6','#9ff0d0'][i%3]:'#6a6280'));
+ R(c,x-8,y-24,1,18,'#8a5038');R(c,x-27,y-5,40,2,'#7a4630');door(c,x+21,y,C.pickleD);
+ // a half-built thing, and the pickle patch
+ const h=x-46;R(c,h-6,y-14,2,14,'#c98a5a');R(c,h+5,y-9,2,9,'#c98a5a');R(c,h-7,y-9,15,2,'#c98a5a');R(c,h-9,y-3,8,3,'#a8703f');R(c,h-1,y-5,5,2,'#a8703f');vine(c,x+41,y+1,3);}
+
+/*PEOPLE*/
+/*SCENE*/
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),seg=(s,a,b)=>cl((s-a)/(b-a)),ease=x=>x*x*(3-2*x);
+const trip=(s,a,b,c,d)=>s<a||s>=d?null:s<b?ease(seg(s,a,b)):s<c?1:1-ease(seg(s,c,d));
+// The story lives in story.json. This turns one moment of it into what's on the farm s seconds in.
+const B=/*STORY*/;
+const span=b=>Math.max(b.length||0,b.trip.who?b.trip.leave+b.trip.walk+b.trip.stay+b.trip.home+.1:0,2);
+function state(b,s){const T=b.trip,on=!!T.who,at=T.leave+T.walk,turn=at+T.stay,end=turn+T.home,done=on?s>=at+T.act:s>1,m=b.moreNotes,f=b.fails,run=[...b.here],bd=b.build,pr=b.pullRequest;
+ for(const[n,t]of Object.entries(b.arrives||{}))if(s>=t)run.push(n);
+ const mine=b.meAt!=null&&s<b.meAt?b.meBefore:b.me,leaves=b.meBefore=='home'&&b.me=='away',p=on?trip(s,T.leave,at,turn,end):null,lot=bd?(s<bd.leave||s>=bd.home?null:s<bd.there?ease(seg(s,bd.leave,bd.there)):s<bd.back?1:1-ease(seg(s,bd.back,bd.home))):null,
+  building=bd&&s>=bd.there&&s<bd.back,see=b.spots&&s>b.spots[0]&&s<b.spots[1],gone=leaves&&s>.25,w=b.spots&&s-b.spots[1];
+ return{mine,n:m?b.notes+Math.floor(seg(s,m.start,m.end)*(m.to-b.notes)):b.notes,run,b:b.forge[done?1:0],land:done&&b.forge[0]!=b.forge[1]?s-(on?at+T.act:1):null,x:f?Math.floor(seg(s,f.start,f.end)*f.count):0,see,
+  pack:b.packs&&s>b.packs,date:b.flip&&s>=b.flip.start?b.flip.dates[Math.floor(seg(s,b.flip.start,b.flip.end)*(b.flip.dates.length-.01))]:b.date,things:b.finished!=null&&s>=b.finished?[1,0]:[0,0],
+  // almanac pulls its book in while it looks, then puts it back out
+  book:see?2.6+seg(s,...b.spots)*3:w>=0&&w<.6?5.6+w*1.4:w>=0?2:2,fresh:w>.6&&w<2.2,
+  // the house: who is in it, and how dark it is
+  who:mine=='out'?(p!=null&&(T.who=='claude'||T.who=='phone')?'':'claude'):mine=='home'&&!gone&&!(p!=null&&(T.who=='me'||T.who=='ride'))&&lot==null?'me':'',
+  dark:leaves?seg(s,b.meAt,b.meAt+1.1):mine=='away'?1:0,exit:leaves&&s>.3&&s<3.6?seg(s,.3,3.6):null,ask:b.needsOk&&s>1.3?1+Math.floor((s+idle-1.3)%8/1.7):0,
+  lot:building?null:lot,build:building?cl((s-bd.there)/(bd.back-bd.there)*7+.2,0,8.4):null,turn:pr?1+cl(s-pr.start,0,2.4)*7:.6,pr:pr?(s>=pr.start+2.5&&s<pr.start+3.6?seg(s,pr.start+2.5,pr.start+3.6):null):null,up:pr&&s>=pr.start+3.6,
+  hi:p==1&&(T.who=='claude'||T.who=='phone'||T.who=='timer'),trip:p,item:!done?T.carry:s<turn?T.hold:T.back,say:on&&done&&s<turn?T.says:'',alone:mine=='away'&&!(leaves&&s<3.6)}}
+const read=b=>cl(Math.max((b.what+' '+b.why).split(' ').length/3.6-span(b)*.45,b.why.split(' ').length/3.6),2.5,13),waits=k=>tw||k==B.length-1||B[k].stop;
+const $=i=>document.getElementById(i),q=new URLSearchParams(location.search),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// Before the story starts, and after it ends, this is the farm as it is today.
+const END=B.length-1;let idle=0,tw=false,started=q.has('s'),i=started?+(q.get('b')||0):END,s=started?+q.get('s'):span(B[END]),run=false,ended=false,last=0,P=null;
+// What each place says when you tap it. hold remembers whether the story was playing.
+const ABOUT={almanac:'Watches things I care about, like errors and security alerts, and writes down what needs attention. Plain code. It never calls a model.',
+ github:"GitHub. Issues and pull requests sit here, and it's where almanac and farmhand meet. One leaves an issue, the other finds it.",
+ farmhand:"Claude on a timer. It looks into issues while I'm away, and it only leaves comments.",
+ mill:'The new one. It takes a task through set steps and opens a pull request. Merging is still up to me.',
+ skift:'My backlog. Tasks wait here until I pick one up, or an agent does.',brent:"My bot. It's the one that broke.",
+ home:"Where my own Claude sessions run. Lit means I'm working in them, at my desk or from my phone. Dark means I'm away."};
+const BOX={almanac:[-25,-61,66,63],mill:[-22,-64,44,66],farmhand:[-21,-42,44,44],github:[-28,-46,58,48],brent:[-24,-47,48,49],skift:[-22,-43,46,45],home:[-47,-68,94,71]};
+let place='',hold=false;
+const tap=n=>{if(n&&!place){hold=run;run=false}place=n;[...$('hit').children].forEach(e=>e.setAttribute('aria-pressed',e.dataset.n==n))},close=()=>{if(!place)return;tap('');run=hold;hold=false};
+const hits=()=>{$('hit').innerHTML=Object.entries(BOX).map(([n,[x,y,w,h]])=>`<button data-n="${n}" aria-pressed="${n==place}" aria-label="What is ${n=='home'?'my house':PLACES[n][0]}?" style="left:${(P[n][0]+x)/P.W*100}%;top:${(P[n][1]+y)/P.H*100}%;width:${w/P.W*100}%;height:${h/P.H*100}%"></button>`).join('');[...$('hit').children].forEach(e=>e.onclick=v=>{v.stopPropagation();place==e.dataset.n?close():tap(e.dataset.n)})};
+$('stage').onclick=()=>close();addEventListener('keydown',e=>{if(e.key=='Escape')close()});
+// Everything that stands still is painted once per look and kept.
+const cache={};
+const CODE={'!':'o','?':'O','✓':'c','✔':'C'},look=st=>({live:1,day:st.mine!='away'?1:0,run:['almanac','brent','github',...st.run],iss:[...st.b].filter(k=>CODE[k]).map(k=>CODE[k]),pr:st.b.includes('F')?'merged':st.b.includes('f')||st.up?'open':''});
+const keyOf=m=>P.W+JSON.stringify(m),paint=m=>cache[keyOf(m)]||(cache[keyOf(m)]=scene(P,m));
+let base,key='',day=null,t0=0,dur=0;
+let was=null,cur=null;
+function backdrop(st,m,now,t){const k=keyOf(m);if(k!=key){if(key&&!calm&&!q.has('s')){was=document.createElement('canvas');was.width=P.W;was.height=P.H;was.getContext('2d').drawImage(cur,0,0);dur=day!=m.day?1500:300;t0=now}else was=null;key=k;day=m.day}
+ const f=cur.getContext('2d');f.drawImage(paint(m),0,0);moving(f,st,m,t);const c=base.getContext('2d');c.drawImage(cur,0,0);if(!was)return;const p=(now-t0)/dur;if(p>=1){was=null;return}
+ const a=was.getContext('2d').getImageData(0,0,P.W,P.H),b=f.getImageData(0,0,P.W,P.H),A=new Uint32Array(a.data.buffer),Z=new Uint32Array(b.data.buffer),drop=dur>1000?.5:0;
+ for(let y=0;y<P.H;y++){const v=p*(1+drop)-y/P.H*drop;for(let x=0;x<P.W;x++)if(v>B4(x,y))A[y*P.W+x]=Z[y*P.W+x]}c.putImageData(a,0,0)}
+// Routes. Everyone uses the one lane and meets at the forge's front door.
+const line=pts=>{const d=[0];for(let k=1;k<pts.length;k++)d.push(d[k-1]+Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]));return p=>{const w=cl(p)*d[d.length-1];let k=1;while(k<d.length-1&&d[k]<w)k++;const t=(w-d[k-1])/((d[k]-d[k-1])||1);return[pts[k-1][0]+(pts[k][0]-pts[k-1][0])*t,pts[k-1][1]+(pts[k][1]-pts[k-1][1])*t]}};
+function routes(){const L=P.lane+5,gx=P.github[0]+13,door=[gx,P.github[1]+8],[hx,hy]=P.home,own=[[hx+32,hy+1],[P.path,hy+1],[P.path,L]],[fx,fy]=P.farmhand;
+ const out={home:own,farmhand:[[fx+7,fy+2],[fx+7,L]],almanac:[P.pad,[P.pad[0],L]],mill:[[P.mill[0],P.mill[1]+2],[P.mill[0],L]],skift:[[P.skift[0]+14,P.skift[1]+2],[P.skift[0]+14,L]]};
+ const wide=k=>k=='ride'||k=='timer';
+ P.route=T=>line([...(wide(T.who)&&T.from=='home'?[[P.path+16,hy+1],[P.path+16,hy-44],[P.path+3,L+10]]:T.who=='timer'&&T.from=='farmhand'?[[fx+9,fy+7],[fx+21,L]]:out[T.from]),...(T.to=='door'?[[gx,L],T.who=='ride'?[gx+(P==PHONE?3:8),door[1]+2]:door]:[[T.from=='home'?gx-7:P.helper[0],L]])]);
+ P.toLot=line([...own,[fx+30,L],[fx+28,fy]]);P.away=line([[hx+32,hy+1],[P.W+14,hy+1]])}
+// A small canvas of its own for anything that moves, redrawn ten times a second.
+const parts={};
+function region(k,w,h,t,draw){const e=parts[k]||(parts[k]={cv:document.createElement('canvas')}),tick=Math.floor(t*10)+'/'+w;if(e.tick!=tick||q.has('s')){e.tick=tick;e.cv.width=w;e.cv.height=h;draw(e.cv.getContext('2d'),e)}return e.cv}
+function moving(c,st,m,t){for(const n of['almanac','mill','farmhand','brent']){const on=m.run.includes(n);if(!on&&n!='farmhand')continue;const[x,y]=P[n],w=150,h=112,px=64,py=80;
+  const cv=region(n+m.day+on,w,h,t,g=>{const l=document.createElement('canvas');l.width=w;l.height=h;const Q={[n]:[px,py]},v={...m,book:st.book,turn:st.turn,pack:st.pack},raw=l.getContext('2d');
+   if(n=='farmhand'&&st.build!=null)buildFarm(raw,px+8,py,st.build);else building(raw,n,Q,v,t);g.drawImage(tinted(l,(m.day?SUNSET:NIGHT).mul),0,0);if(on)lights(g,n,px,py,m.day)});c.drawImage(cv,x-px,y-py)}}
+// My house: lit while I'm working. dark goes from 0 to 1 as it fades.
+function myHouse(c,st,t){const w=120,h=76,px=56,py=72,look=(k,on)=>region(k,w,h,t,g=>{const l=document.createElement('canvas');l.width=w;l.height=h;homestead(l.getContext('2d'),px,py,{on,who:on?st.who:'',n:st.n,things:st.things,t});g.drawImage(on?l:tinted(l,NIGHT.off),0,0)});
+ const at=[P.home[0]-px,P.home[1]-py];if(st.dark<1)c.drawImage(look('lit'+st.who+st.n+st.things,true),...at);if(st.dark<=0)return;
+ const off=look('dark'+st.n+st.things,false);if(st.dark>=1){c.drawImage(off,...at);return}
+ const l=document.createElement('canvas');l.width=w;l.height=h;const g=l.getContext('2d');g.drawImage(off,0,0);for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(st.dark<=B4(x,y))g.clearRect(x,y,1,1);c.drawImage(l,...at)}
+// Someone on the move. Everyone is drawn facing right, then turned around for the way back.
+const walkMe=(c,x,y,t)=>{shade(c,x,y,16);put(c,t<0?S.josh0:fr(t,2,.29)?S.josh1:S.josh2,x,y)},look1=(c,x,y,t)=>{const e=[0,1,2,2,1,0][fr(Math.max(0,t),6,1.4)];shade(c,x,y,14);claude(c,x,y,{eye:e})};
+const KIND={code:(c,x,y,t,o)=>flyJar(c,x,y,o.now,!o.item||o.lift<.6,o.lift),timer:(c,x,y,t,o)=>jarRide(c,x,y,t<0?o.now:t,t<0),phone:(c,x,y,t,o)=>phoneRide(c,x,y,t<0?o.now:t,t<0),ride:(c,x,y,t)=>chairRide(c,x,y,t<0?.2:t),me:walkMe,claude:(c,x,y,t,o)=>t<0?(o.got!=null?claude(c,x,y,{hop:o.got<.3?3:0}):look1(c,x,y,o.now)):scurry(c,x,y,t)};
+function stamp(c,who,x,y,t,dir,o){const cv=document.createElement('canvas');cv.width=130;cv.height=70;const g=cv.getContext('2d');KIND[who](g,60,62,t,o);if(o.seen<1)for(let j=0;j<70;j++)for(let k=0;k<130;k++)if(o.seen<=B4(k,j))g.clearRect(k,j,1,1);c.save();c.translate(Math.round(x),Math.round(y));if(dir<0)c.scale(-1,1);c.drawImage(cv,-60,-62);c.restore();if(o.item&&who!='code')put(c,S[o.item],x,y-(who=='claude'?12:26))}
+function actors(c,st,t){const b=B[i],T=b.trip,day=st.day,[bx,by]=P.brent;
+ for(let k=0;k<4;k++){const y=P.hz+8+((t*9+k*31)%(P.front-P.hz-18));if(y<P.lane-3||y>P.lane+8)R(c,P.river+3+(k*5)%5+Math.round(Math.sin(y/14)*1.6),y,3,1,day?'#ffd0ec':'#d8fff2')}
+ for(let k=0;k<3;k++){const w=P.W-P.river-24;R(c,P.river+16+((t*9+k*47)%w),P.front-Math.round(P.rw/2)+3+k*2%(P.rw-3),4,1,day?'#ffd0ec':'#d8fff2')}
+ // one X for every failed call
+ if(b.fails)for(let k=0;k<b.fails.count;k++){const F=b.fails,a=(s-F.start-(F.end-F.start)*(k+1)/F.count)/1.8+.1;if(a>0&&a<1){c.globalAlpha=Math.min(1,2-a*2);put(c,S.fail,bx-14+(k*13)%29+Math.sin(a*5+k*2)*3,by-28-a*24);c.globalAlpha=1}}
+ // almanac reads Brent's logs: lines of paper fly over to it, and the bad ones are red
+ if(st.see){const[ax,ay]=P.almanac,u=seg(s,...b.spots);for(let k=7;k>=0;k--){const p=1-(u*1.55-k*.075);if(p<=0||p>=1)continue;const x=ax-11+(bx-ax+11)*p,y=(1-p)*(1-p)*(ay-58)+2*p*(1-p)*(P.hz-34)+p*p*(by-48),bad=k%2;R(c,x-8,y-5,16,10,C.bg);R(c,x-7,y-4,14,8,bad?PAL.R:'#ffffff');R(c,x-5,y-2,9,1,bad?'#ffffff':C.plum);R(c,x-5,y+1,6,1,bad?'#ffffff':C.plum)}}
+ if(st.fresh)mark(c,P.almanac[0]+51,P.almanac[1]-24);
+ // whatever changed on the forge's board lands big, then settles
+ if(st.land!=null&&st.land<.34){const j=st.b.length-1,n=st.land<.12?3:st.land<.22?2:1,old=b.forge[0].replace(/[fF]/g,''),now=st.b.replace(/[fF]/g,'');let z=[...now].findIndex((ch,k)=>ch!=old[k]);if(z>=0){const x=P.github[0]-11+z*10,y=P.github[1]-16;big(c,now[z]=='!'?PINNED:/[?]/.test(now[z])?S.comment:S.check,x,y,n)}if(n==1)for(const[a,e]of[[-8,-8],[8,-8],[-8,8],[8,8]])R(c,P.github[0]-11+Math.max(0,z)*10+a,P.github[1]-16+e,2,2,PAL.W)}
+ if(st.hi){const x=P.github[0]-16+(b.forge[0].replace(/[fF]/g,'').length-1)*10,y=P.github[1]-22;for(const r of[[0,0,9,1],[0,10,9,1],[0,0,1,11],[8,0,1,11]])R(c,x+r[0],y+r[1],r[2],r[3],C.amber);if(!day)glow(c,x+4,y+5,14,14,[255,225,120],.8)}
+ // Claude asks, looks around, and gives up for a bit
+ if(st.ask){const[x,y]=P.farmhand,k=st.ask,X=x+27;shade(c,X,y,14);claude(c,X,y,{hop:k<4&&(s+idle-1.3)%8%1.7<.2?2:0,eye:[0,0,-1,1,0,0][k],ey:k>3?1:0,blink:k>3&&t%2>1.7});if(k>3){const d=(t*5)%9;R(c,X-5,y-5+d*.5,1,2,'#9fe8ff')}}
+ if(st.alone)elsewhere(c,...P.bubble,t);
+ if(st.pr!=null){const e=1-(1-st.pr)**2,[mx,my]=P.mill,[gx,gy]=P.github;put(c,S.pr,mx+(gx-10-mx)*e,my+(gy-1-my)*e-Math.sin(st.pr*3.14)*16)}
+ if(st.mine=='out'&&s>.2){const g=stopgo(t,4.2,2.8),w=P==PHONE?12:26,d=(g.d*8)%(w*2),x=P.out[0]-6+(d<w?d:w*2-d);phoneWalk(c,x,P.out[1],t)}
+}
+// Anyone on the move. Above my doorstep they pass behind my house, so they get drawn in two goes.
+function movers(c,st,t,front){const T=B[i].trip,b=B[i],[hx,hy]=P.home,here=y=>(y>=hy)==front,open=p=>{if(front&&p<.09){R(c,hx+28,hy-12,8,12,'#ffdf98');R(c,hx+28,hy-12,2,12,C.pickleD)}};
+ if(st.exit!=null){const[x,y]=P.away(st.exit);open(st.exit);if(here(y))walkMe(c,x,y,t)}
+ if(st.lot!=null){const[x,y]=P.toLot(st.lot),back=s>b.build.there;open(st.lot);if(here(y))stamp(c,'me',x,y,t,back?1:x>P.path-2?1:-1,{})}
+ if(st.trip!=null){const r=P.route(T),p=st.trip,[x,y]=r(p),go=p>0&&p<1,home=s>T.leave+T.walk+T.stay,dx=r(Math.min(1,p+.03))[0]-r(Math.max(0,p-.03))[0],dir=!go?1:['ride','phone','timer'].includes(T.who)?(home?-1:1):(dx||1)*(home?-1:1)<0?-1:1;
+  if(T.from=='home'&&(T.who=='me'||T.who=='claude'))open(p);if(!here(y))return;
+  if(!st.day)glow(c,x,y-9,34,24,[255,190,95],.45);const got=st.say?s-(T.leave+T.walk+T.act):null;stamp(c,T.who,x,y,go?t:-1,dir,{item:st.item,now:t,got,seen:T.who=='code'||T.who=='timer'?Math.min(1,(s-T.leave)/.3,(T.leave+T.walk+T.stay+T.home-s)/.3):1,lift:cl(p*7)});if(st.say&&T.who!='me')mark(c,x+(T.who=='timer'||T.who=='phone'?15:-2),y-24)}}
+let tagKey='';
+function tags(m){const k=P.W+m.run.join();if(k==tagKey)return;tagKey=k;$('tags').innerHTML=Object.entries(PLACES).map(([n,[t,h]])=>{const on=m.run.includes(n),u=(P.under||{})[n],[x,y]=u||[P[n][0],P[n][1]-(on?h:11)];return`<span class="${on?'':'off'}" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`}).join('')+P.names.map(([t,x,y])=>`<span class="y" style="left:${x/P.W*100}%;top:${y/P.H*100}%">${t}</span>`).join('')}
+function draw(now){const b=B[i],st=state(b,s),m=look(st),len=span(b),t=q.has('s')?s:now/1000;
+ st.day=m.day;backdrop(st,m,now,t);const c=$('cv').getContext('2d');c.drawImage(base,0,0);actors(c,st,t);movers(c,st,t,false);myHouse(c,st,t);movers(c,st,t,true);tags(m);
+ if(st.ask)st.say=['','confirm?','someone?','anyone?','',''][st.ask];const sy=$('say');if(sy.hidden!=!st.say)sy.hidden=!st.say;if(st.say&&sy.textContent!=st.say)sy.textContent=st.say;const road=b.trip.to!='door',cx=(b.trip.who=='timer'?P.helper[0]+(P==PHONE?34:50):b.trip.who=='phone'?P.github[0]+(P==PHONE?50:56):P.github[0]+(P==PHONE?28:34));sy.style.left=(st.ask?P.farmhand[0]+27+(P==PHONE?4:0):cx)/P.W*100+'%';sy.style.top=(st.ask?P.farmhand[1]-13:road?P.lane-(P==PHONE?10:9):P.github[1]-22)/P.H*100+'%';
+ const put=(k,v)=>{if($(k).textContent!=v)$(k).textContent=v};
+ const here=place=='home'||place=='github'||m.run.includes(place),[title,first,second]=place?[place=='home'?'my house':PLACES[place][0],here?ABOUT[place]+(place=='farmhand'&&st.pack?" It's packing to move in with mill, but it's still open.":''):(place=='farmhand'?"Half built at this point. Here's what it turns into:":"An empty lot at this point. Here's what moves in later:"),here?'':ABOUT[place]]
+  :!started?['Welcome to brinestead',"I work in bursts, and this keeps things moving in between. It's my real setup, as it is today. If it's lit, it's running.",'Tap anything to see what it is.']
+  :ended?["That's one bug, start to finish","What breaks at your place that you only find out about later? That's where I'd start.","And one I'm stuck on: how can Claude prove a fix works, so I don't have to check every one?"]:[st.date,b.what,b.why?'Why: '+b.why:''];
+ put('date',title);put('cap',first);put('why',second);$('why').className=place||!started||ended||s>=len?'':'off';
+ [...$('dots').children].forEach((e,k)=>e.firstChild.firstChild.style.width=(k<i?100:k>i||!started?0:100*cl(s/(len+(waits(i)?0:read(b)))))+'%');
+ const done=s>=len,turn=!tw&&started&&done&&waits(i),lab=!started?'<b>See one real bug go through it</b>':place?(ended?'Close':'<b>Keep going</b>'):tw&&done?'<b>Play again</b>':turn?`<b>Next turn ▶</b><small>Next: ${esc(b.next||B[i+1].date)}</small>`:run?'Pause':'Play';
+ if($('go').dataset.l!=lab){$('go').dataset.l=lab;$('go').innerHTML=lab}const cn=!started||place&&!ended?'ready':turn&&!place?'turn':'';if($('ctl').className!=cn)$('ctl').className=cn;
+ const over=ended&&!place;put('back',place?'Close':'Back');const show={back:place?!started:started&&!ended,go:!over,next:started&&!ended&&!place,idea:over,how:over,again:over,dots:started};for(const k in show)if($(k).hidden==show[k])$(k).hidden=!show[k];$('next').disabled=i==END;$('back').disabled=!place&&i==0&&s<=1.5}
+function loop(now){const dt=Math.min(.1,(now-last)/1000);last=now;
+ if(run)idle=0;else idle+=dt;if(run){s+=dt;const b=B[i];if(waits(i)){if(s>=span(b)){s=span(b);run=false}}else if(s>=span(b)+read(b)){i++;s=0;}}
+ draw(now);requestAnimationFrame(loop)}
+const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const jump=k=>{if(place){tap('');hold=false}ended=false;const was=i;i=cl(k,0,B.length-1);if(tw&&was!=i)panel();s=0;started=true;run=true};
+$('go').onclick=()=>{const done=s>=span(B[i]);if(!started)jump(0);else if(place)close();else if(run)run=false;else if(tw&&done)jump(i);else if(i==END&&done)ended=true;else if(waits(i)&&done)jump(i+1);else run=true};$('again').onclick=()=>jump(0);
+$('next').onclick=()=>jump(i+1);$('back').onclick=()=>place?close():jump(s>1.5?i:i-1);
+const dots=()=>{$('dots').innerHTML=B.map(b=>`<button aria-label="${esc(b.date)}" class="${b.stop?'stop':''}"><i><i></i></i></button>`).join('');[...$('dots').children].forEach((e,k)=>e.onclick=()=>jump(k))};dots();
+// Paint the other looks ahead of time, a little at a time, so nothing hitches mid-story.
+function ahead(){const p=P,todo=[],seen={};const was=i;for(i=0;i<B.length;i++)for(let b=B[i],x=0;x<=span(b);x+=.1){const m=look(state(b,x)),k=keyOf(m);if(!seen[k]){seen[k]=1;todo.push(m)}}
+ i=was;const step=()=>{if(P!=p||!todo.length){if(!todo.length)document.body.dataset.ready=Object.keys(cache).length;return}paint(todo.shift());setTimeout(step,20)};setTimeout(step,60)}
+function size(){const n=$('stage').clientWidth<600?PHONE:WIDE;if(n==P)return;P=n;$('cv').width=P.W;$('cv').height=P.H;base=document.createElement('canvas');base.width=P.W;base.height=P.H;cur=document.createElement('canvas');cur.width=P.W;cur.height=P.H;key='';was=null;tagKey='';routes();hits();draw(performance.now());ahead()}
+/*TWEAK*/
+// The tweak panel. It edits the story in place, keeps your edits in this browser, and writes them out as text.
+const ORIG=JSON.parse(JSON.stringify(B)),EMPTY='farm-tweaks-2',at=(o,p)=>p.split('.').reduce((a,k)=>a?.[k],o),put2=(o,p,v)=>{const k=p.split('.'),z=k.pop();k.reduce((a,n)=>a[n],o)[z]=v};
+const FIELDS=['date','what','why','me','stop','next',...['who','from','to','carry','hold','back','says','leave','walk','stay','home'].map(k=>'trip.'+k)];
+const changes=()=>{const o={};B.forEach((b,k)=>FIELDS.forEach(f=>{const v=at(b,f),w=at(ORIG[k],f);if((v??'')!==(w??'')&&!(!v&&!w))(o[b.id]=o[b.id]||{})[f]=v}));return o};
+const apply=o=>{for(const[id,e]of Object.entries(o||{})){const b=B.find(b=>b.id==id);if(b)for(const[f,v]of Object.entries(e))if(FIELDS.includes(f))put2(b,f,v)}};
+const keep=()=>{const o=changes(),n=Object.values(o).reduce((a,e)=>a+Object.keys(e).length,0);try{localStorage.setItem(EMPTY,JSON.stringify(o))}catch{}const e=$('out');if(e){e.value=n?'Farm changes: '+JSON.stringify(o):'';$('cnt').textContent=n?`${n} change${n>1?'s':''} so far, in every moment.`:'No changes yet.'}};
+try{apply(JSON.parse(localStorage.getItem(EMPTY)||'{}'))}catch{}
+const mini=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'));return c},item=k=>k?mini(14,14,c=>put(c,S[k],7,13)):null;
+const mug=k=>c=>stamp(c,k,k=='claude'||k=='me'||k=='code'?36:28,42,.1,1,{item:'',now:.1}),WHO=[['','Nobody'],['code','Plain code',mug('code')],['timer','A timer, pulled by Claude',mug('timer')],['claude','Claude',mug('claude')],['me','Me, walking',mug('me')],['ride','Me, pulled by Claude',mug('ride')],['phone','My phone, pulled by Claude',mug('phone')]],THING=[['','Nothing'],['issue','Issue'],['comment','Comment'],['pr','Fix'],['check','Check'],['fail','Error']];
+function panel(){const b=B[i],T=b.trip,el=$('pan'),y1=el.scrollTop,y2=scrollY;setTimeout(()=>{el.scrollTop=y1;scrollTo(0,y2)});el.innerHTML='';const add=(h,p=el)=>{const d=document.createElement('div');d.innerHTML=h;const n=d.firstElementChild;p.append(n);return n};
+ const head=t=>add(`<h2>${t}</h2>`),set=(f,v,re)=>{put2(b,f,v);keep();if(re)jump(i)};
+ const text=(l,f,area)=>{const n=add(`<label>${l}${area?`<textarea rows="${area}"></textarea>`:'<input type="text">'}</label>`).lastElementChild;n.value=at(b,f)||'';n.oninput=()=>set(f,n.value)};
+ const pick=(l,f,opts,then)=>{add(`<div class="l">${l}</div>`);const g=add(`<div class="p" role="group" aria-label="${l}"></div>`);opts.forEach(([v,t,d])=>{const n=add(`<button aria-pressed="${(at(b,f)||'')===v}">${t}</button>`,g);if(d)n.prepend(d);n.onclick=()=>{set(f,v,1);panel()}})};
+ const slide=(l,f,max)=>{const n=add(`<label>${l}: <b></b><input type="range" min="0.2" max="${max}" step="0.1"></label>`),r=n.lastElementChild,o=n.querySelector('b'),w=()=>o.textContent=(+r.value).toFixed(1)+' seconds';r.value=at(b,f);w();r.oninput=w;r.onchange=()=>set(f,+r.value,1)};
+ const tick=(l,f,re)=>{const n=add(`<label class="ck"><input type="checkbox">${l}</label>`).firstElementChild;n.checked=!!at(b,f);n.onchange=()=>{set(f,n.checked);if(f=='stop')dots();if(re)jump(i);panel()}};
+ head(esc(b.date)+': the words');text('Date','date');text("What's happening",'what',4);text('Why','why',3);
+ head('Where I am');pick('While this plays','me',[['home','Home'],['out','Out, on my phone'],['away','Away']]);
+ head('The trip to the forge');pick('Who goes','trip.who',WHO.map(([v,t,f])=>[v,t,f?mini(72,46,f):null]));
+ if(T.who){pick('Starts from','trip.from',[['home','My house'],...['almanac','farmhand','mill','skift'].filter(n=>b.here.includes(n)||n=='almanac'||(b.arrives||{})[n]!=null).map(n=>[n,n])]);pick('Goes to','trip.to',[['door','The front door'],['road','The road outside']]);
+  for(const[l,f]of[['Carries there','carry'],['Holds while there','hold'],['Carries back','back']])pick(l,'trip.'+f,THING.map(([v,t])=>[v,t,item(v)]));
+  text('Says','trip.says');
+  head('Timing');slide('Sets off after','trip.leave',6);slide('Walk there','trip.walk',6);slide('Stays','trip.stay',6);slide('Walk back','trip.home',6)}
+ head('After this moment');if(i<B.length-1){tick('Stop and wait for Next turn','stop');if(b.stop)text('Button says "Next: ..."','next')}
+ head('Your changes');add('<p id="cnt"></p>');add('<p>They stay in this browser. To make them real, copy this and paste it to Claude.</p>');const o=add('<textarea id="out" rows="4" readonly aria-label="Your changes as text"></textarea>');o.onfocus=()=>o.select();
+ const d=add('<div class="do"><button class="hot">Copy my changes</button><button>Undo this moment</button></div>');
+ d.children[0].onclick=async()=>{const e=d.children[0];o.select();let ok=false;if(o.value){try{await navigator.clipboard.writeText(o.value);ok=true}catch{ok=document.execCommand('copy')}}e.textContent=!o.value?'Nothing to copy yet':ok?'Copied':'Select the text above to copy';setTimeout(()=>e.textContent='Copy my changes',2500)};
+ d.children[1].onclick=()=>{B[i]=JSON.parse(JSON.stringify(ORIG[i]));keep();dots();jump(i);panel()};keep()}
+$('twk').onclick=()=>{tw=!tw;document.querySelector('main').classList.toggle('tw',tw);$('pan').hidden=!tw;$('twk').textContent=tw?'Done tweaking':'Tweak this moment';$('twk').setAttribute('aria-expanded',tw);if(tw){panel();jump(i)}};
+/*END TWEAK*/
+const ro=new ResizeObserver(size);ro.observe($('stage'));size();requestAnimationFrame(n=>{last=n;loop(n)});
+}
+</script></body></html>
