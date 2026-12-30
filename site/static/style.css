@@ -45,6 +45,10 @@ h3 { margin: 2.25rem 0 0.5rem; font-size: 1.2rem; }
 .aside { border-block: 1px solid var(--rule); padding-block: 0.75rem; color: var(--soft); font-style: italic; }
 footer { margin-top: 4rem; border-top: 1px solid var(--rule); }
 
+.farm { margin: 2rem 0 0; }
+.farm a { display: block; font-weight: bold; }
+.farm img { display: block; width: 100%; height: auto; margin-bottom: 0.6rem; border: 2px solid var(--ink); image-rendering: pixelated; }
+
 a { color: var(--accent); text-underline-offset: 0.18em; }
 a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 

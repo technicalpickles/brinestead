@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Layouts: where does everything sit?</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;color:#222;background:#fff;margin:0 auto;padding:24px;max-width:1240px}
+h1{font-size:24px;margin:0 0 4px} p{margin:0 0 10px;max-width:80ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:26px}
+figure{margin:0} svg{display:block;width:100%;height:auto} figcaption{padding-top:6px} figcaption b{font-size:16px}
+figcaption span{display:block}
+text{font:11px system-ui,sans-serif;fill:#222}
+</style></head><body>
+<h1>Layouts: where does everything sit?</h1>
+<p>Same moment in all eight: <b>Dec 7. Josh is away, and farmhand walks to the issue board by itself.</b> Wide screen on the left, phone on the right. Boxes only, no style.</p>
+<p>Black dot: farmhand's helper, on the move. Dark grey: the words (what's happening, and why).</p>
+<div class="grid" id="out"></div>
+<script>
+const f={place:'#e4e4e4',words:'#8a8a8a',zone:'#f6f6f6',desk:'#cfcfcf'};
+const R=(x,y,w,h,c='#fff',o='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" stroke="#222" stroke-width="1.5" ${o}/>`;
+const T=(x,y,s,o='')=>`<text x="${x}" y="${y}" text-anchor="middle" ${o}>${s}</text>`;
+const B=(x,y,w,h,s,c=f.place)=>R(x,y,w,h,c)+T(x+w/2,y+h/2+4,s);
+const L=(d,o='')=>`<path d="${d}" fill="none" stroke="#222" stroke-width="1.5" ${o}/>`;
+const D=(x,y)=>`<circle cx="${x}" cy="${y}" r="5" fill="#111"/>`;
+const path=d=>L(d,'stroke-dasharray="4 3"');
+const words=(x,y,w,h)=>R(x,y,w,h,f.words)+T(x+w/2,y+h/2+4,'words','style="fill:#fff"');
+const zone=(x,y,w,h,s,left)=>R(x,y,w,h,f.zone,'stroke-dasharray="3 3"')+`<text x="${x+5}" y="${y+12}" style="font-size:9.5px;fill:#666">${s}</text>`;
+const wide=R(1,1,338,208), phone=R(362,1,116,208,'#fff','rx="8"');
+const X=[
+["1. Farm map","Looking down on the whole farm. Paths join the places.",
+ wide+zone(8,8,204,142,'my laptop')+zone(220,8,112,66,'homelab')+zone(220,84,112,66,'outside')+B(18,26,62,44,'desk',f.desk)+B(120,26,72,34,'almanac')+B(60,98,72,34,'farmhand')+B(236,28,72,34,'Brent')+B(236,102,80,36,'issue board')+path('M132 116L234 120')+D(190,118)+words(8,158,324,44)
+ +phone+zone(368,8,104,74,'my laptop')+B(373,24,42,22,'desk',f.desk)+B(420,24,48,22,'alman.')+B(385,54,62,20,'farmhand')+B(373,90,44,24,'Brent')+B(423,90,46,24,'board')+path('M430 74L445 88')+D(437,81)+words(368,124,104,78),
+ "You see everything at once, and laptop, homelab and outside are plain to see.","The desk is just one box among many, so your bursts and quiet are easy to miss. Tiny on a phone."],
+["2. Side street","One street, seen from the side. The view slides along to follow the story.",
+ wide+L('M1 150H339')+B(-0+8,96,40,54,'')+B(56,84,72,66,'almanac')+B(140,92,88,40,'issue board')+L('M152 132V150M216 132V150')+B(256,84,74,66,'farmhand')+T(28,126,'Br')+path('M256 142H190')+D(204,142)+words(8,158,324,44)+T(170,24,'◀ desk is this way','style="fill:#666"')
+ +phone+L('M362 130H478')+B(366,78,54,34,'board')+L('M372 112V130M414 112V130')+B(430,74,46,56,'farmh.')+path('M430 122H404')+D(410,122)+words(368,138,104,64)+T(420,24,'◀   ▶','style="fill:#666"'),
+ "Room for real pictures, and it works on a phone.","Only part of it is in view. The desk is off screen just when its being empty matters."],
+["3. Inside the laptop","The laptop fills the view. Its places are windows on the screen.",
+ wide+R(30,10,230,140,'#fff')+B(42,24,92,46,'almanac')+B(42,84,92,46,'farmhand')+zone(144,24,106,106,'free space')+L('M10 150H280L292 164H-0+2Z'.replace('-0+2','2'))+B(272,20,60,36,'Brent')+B(272,84,60,46,'board')+path('M134 108H270')+D(210,108)+words(8,170,324,33)
+ +phone+R(370,10,100,104)+B(376,18,88,24,'almanac')+B(376,48,88,24,'farmhand')+B(376,82,40,24,'Brent')+B(424,82,40,24,'board')+path('M430 72L444 81')+D(437,77)+words(368,122,104,80),
+ "Best at saying \"this all runs on my laptop\".","Outside things hang off the edge. Notes and half-built stuff have nowhere natural to sit."],
+["4. Desk and window","Your desk is up front, always. The farm is out the window.",
+ wide+R(40,8,260,96,'#fff')+L('M170 8V104')+B(50,46,50,36,'Brent')+B(108,40,56,42,'almanac')+B(176,48,50,30,'board')+B(236,40,56,42,'farmh.')+path('M236 92H204')+D(212,92)+R(1,122,338,34,f.desk)+T(60,143,'half-built')+T(170,143,'empty desk')+T(280,143,'notes')+words(8,162,324,41)
+ +phone+R(370,8,100,74)+B(375,14,42,28,'Brent')+B(423,14,42,28,'alman.')+B(375,48,42,28,'board')+B(423,48,42,28,'farmh.')+path('M423 68H417')+D(420,68)+R(362,90,116,38,f.desk)+T(420,113,'empty desk')+words(368,136,104,66),
+ "The empty desk and the busy farm share one picture. Notes and half-built things live right there.","The farm gets less room. Laptop versus homelab isn't obvious."],
+["5. Dollhouse","A house cut open. Each floor is a real place.",
+ wide+L('M60 30L170 6L280 30')+R(60,30,220,120)+L('M60 74H280M60 112H280')+B(70,38,74,30,'desk',f.desk)+T(214,56,'empty')+B(70,80,86,26,'almanac')+B(176,80,86,26,'farmhand')+B(70,118,86,26,'Brent')+T(222,135,'homelab')+B(288,98,46,50,'board')+path('M262 94L290 104')+D(276,99)+T(30,95,'laptop')+T(30,56,'desk')+words(8,158,324,44)
+ +phone+L('M368 20L420 6L472 20')+R(368,20,104,108)+L('M368 48H472M368 88H472')+B(374,24,92,20,'desk',f.desk)+B(374,54,44,28,'alman.')+B(422,54,44,28,'farmh.')+B(374,94,44,28,'Brent')+B(436,132,38,18,'board')+path('M448 82L455 131')+D(451,106)+words(368,154,104,48),
+ "Where things live is built into the picture. Tall, so it suits a phone.","It's a house now, not a farm. The board has to sit out in the yard."],
+["6. Board in the middle","Everything faces the issue board, like a town square.",
+ wide+B(122,58,96,44,'issue board')+B(14,10,74,36,'almanac')+B(250,10,74,36,'farmhand')+B(14,112,74,36,'Brent')+B(250,112,74,36,'desk',f.desk)+path('M250 40L220 60')+D(235,50)+L('M88 40L120 60','stroke="#999"')+L('M250 118L220 100')+words(8,158,324,44)
+ +phone+B(385,58,70,26,'board')+B(368,10,48,28,'alman.')+B(424,10,48,28,'farmh.')+B(368,102,48,26,'Brent')+B(424,102,48,26,'desk',f.desk)+path('M446 38L438 56')+D(442,48)+words(368,138,104,64),
+ "Makes one why obvious: nobody talks to each other, they only meet at the board.","Everyone's the same size, so it's closer to a diagram than a place."],
+["7. Road through time","You walk from Nov 10 to Dec 9. The quiet is a long empty stretch.",
+ wide+L('M1 140H339')+T(38,154,'Nov 12')+T(140,154,'quiet')+T(236,154,'Dec 7')+T(310,154,'Dec 9')+B(10,96,56,44,'fixed')+R(74,128,118,12,'#fff','stroke-dasharray="3 3"')+B(196,86,56,54,'farmh.')+B(270,104,50,24,'board')+L('M276 128V140M314 128V140')+path('M252 133H274')+D(262,133)+words(8,162,324,41)
+ +phone+L('M362 126H478')+B(368,76,52,50,'farmh.')+B(430,90,42,22,'board')+L('M435 112V126M467 112V126')+path('M420 119H440')+D(428,119)+T(420,24,'Dec 7')+R(370,34,100,8)+R(370,34,82,8,f.words)+words(368,138,104,64),
+ "You feel the bursts and the quiet by walking them.","Places repeat along the road, so it stops being one farm you can click around."],
+["8. Comic page","Panels stay put as the story goes. You scroll down through it.",
+ wide+B(8,8,102,62,'Nov 10-12')+B(118,8,102,62,'back')+B(228,8,104,62,'quiet','#fff')+R(8,78,212,72,'#fff')+B(18,96,64,40,'farmhand')+B(142,98,66,30,'board')+path('M82 120H140')+D(112,120)+R(228,78,104,72,'#fff','stroke-dasharray="3 3"')+T(280,118,'next')+words(8,158,324,44)
+ +phone+B(368,8,104,24,'Nov 10-12')+B(368,36,104,24,'quiet','#fff')+R(368,64,104,64)+B(372,80,46,34,'farmh.')+B(430,82,38,26,'board')+path('M418 98H430')+D(424,98)+words(368,134,104,68),
+ "Go at your own pace, look back any time, and it's great on a phone.","Mostly still pictures. Loses the living farm, and there's nothing to wander at the end."]
+];
+document.getElementById('out').innerHTML=X.map(([t,w,a,g,c])=>`<figure><svg viewBox="0 0 480 210">${a}</svg><figcaption><b>${t}</b><span>${w}</span><span><b style="font-size:inherit">Good:</b> ${g}</span><span><b style="font-size:inherit">Cost:</b> ${c}</span></figcaption></figure>`).join('');
+</script></body></html>

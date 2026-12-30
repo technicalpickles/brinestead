@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Farm map, with the board and home in the middle</title>
+<style>
+body{font:15px/1.45 system-ui,sans-serif;color:#222;background:#fff;margin:0 auto;padding:24px;max-width:1240px}
+h1{font-size:24px;margin:0 0 4px} h2{font-size:18px;margin:26px 0 0} p{margin:0 0 8px;max-width:85ch}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start} .w{flex:300 1 280px} .p{flex:112 0 112px;max-width:130px}
+svg{display:block;width:100%;height:auto} text{font:10px system-ui,sans-serif;fill:#222}
+</style></head><body>
+<h1>Farm map, with the board and home in the middle</h1>
+<p>Three ways to arrange it. Each shows a burst, the quiet, farmhand working alone, and that last one again on a phone. Boxes only.</p>
+<p>Circle: Josh. Home goes dark when nobody's there. Black dot: farmhand's helper. At home: the desk (dark), sticky notes, and the half-built thing. Dashed: not there yet.</p>
+<div id="out"></div>
+<script>
+const R=(x,y,w,h,c='#fff',d)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" stroke="#222" stroke-width="1.4" ${d?'stroke-dasharray="4 3"':''}/>`;
+const T=(x,y,s,o='')=>`<text x="${x}" y="${y}" text-anchor="middle" ${o}>${s}</text>`;
+const F=(w,t)=>Math.min(10,(w-5)/(t.length*.54));
+const M=(a)=>[a[0]+a[2]/2,a[1]+a[3]/2];
+const road=(a,b,c='#d8d8d8',w=6)=>{const[p,q]=M(a),[r,s]=M(b);return`<path d="M${p} ${q}Q${p} ${s} ${(p+r)/2} ${(q+s)/2+(s-q)*.25}T${r} ${s}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`};
+const place=(a,s,c='#e2e2e2',d)=>R(...a,c,d)+T(a[0]+a[2]/2,a[1]+a[3]/2+4,s,`style="font-size:${F(a[2],s)}px;${d?'fill:#777':''}"`);
+const josh=(x,y)=>`<circle cx="${x}" cy="${y}" r="7" fill="#fff" stroke="#222" stroke-width="2"/>`;
+const sheet=(x,y,m)=>R(x,y,11,14)+T(x+5.5,y+11,m,'style="font-weight:700"');
+function home([x,y,w,h],st){
+  const dw=w*.42,dh=h*.3,dx=x+w*.1,dy=y+h*.52,n=st.notes;const lt=st.in?"home, lights on":"home, dark";let s=R(x,y,w,h,st.in?'#fff':'#a9a9a9')+T(x+w/2,y+11,lt,`style="font-size:${F(w,lt)}px;font-weight:${st.in?700:400}"`);
+  s+=R(dx,dy,dw,dh,'#6f6f6f');for(let i=0;i<n;i++)s+=R(dx+2+(i%4)*7.5,dy-7+Math.floor(i/4)*7,5.5,5.5,'#fff');
+  const hx=x+w*.76,hy=y+h*.5;s+=R(hx,hy,w*.16,h*.36,'#fff',1)+R(hx,hy+h*.2,w*.16,h*.16,'#bbb');
+  if(st.in&&!st.out)s+=josh(x+w*.63,dy+dh/2);return s}
+const board=(a,st)=>{const[x,y,w,h]=a;return R(x,y,w,h,'#fff')+T(x+w/2,y+10,w>48?'issue board':'board')+st.sheets.map((m,i)=>sheet(x+w/2-(st.sheets.length*14)/2+i*14+1,y+h-19,m)).join('')};
+const ST={burst:{t:'Nov 12: burst',in:1,out:0,notes:3,sheets:['✓'],fh:0},quiet:{t:'Nov 27: quiet',in:0,notes:5,sheets:['✓','!'],fh:0},solo:{t:'Dec 7: farmhand on its own',in:0,notes:8,sheets:['✓','!'],fh:1}};
+function map(P,k,W,phone){const s=ST[k];let o='';
+  for(const n of['almanac','brent','fh','home','mill'])o+=road(P[n],P.board,n=='mill'?'#eee':'#d8d8d8');
+  o+=place(P.almanac,'almanac')+place(P.brent,'Brent')+place(P.fh,'farmhand',s.fh?'#e2e2e2':'#fff',!s.fh)+place(P.mill,'mill','#fff',1)+home(P.home,s)+board(P.board,s);
+  
+  if(s.fh){const[a,b]=M(P.fh),[c,d]=M(P.board),z=P.z||.5;o+=`<circle cx="${(a+c)/2}" cy="${(b+d)/2+(d-b)*.25}" r="5" fill="#111"/>`}
+  const H=phone?142:168;
+  return `<svg viewBox="0 0 ${W} 210">`+R(1,1,W-2,208)+o+R(5,H,W-10,205-H,'#777')+T(W/2,H+(205-H)/2+4,phone?'words':'what is happening, and why','style="fill:#fff"')+`</svg><div>${phone?'phone':s.t}</div>`}
+const V=[
+["A. Neighbors in the middle","Josh's place and the board sit side by side in the center. Everything else is around the edge.","The two things that matter share the middle, and you can see an empty desk right next to a waiting issue.","The middle gets crowded, and almanac's path to the board runs behind home, as if work goes through Josh.",
+ {home:[66,54,96,66],board:[172,60,66,48],almanac:[14,10,38,58],brent:[246,12,44,30],fh:[242,122,50,34],mill:[12,118,40,30],stand:[167,116],z:.42},
+ {home:[8,46,62,48],board:[73,50,34,40],almanac:[8,6,46,30],brent:[66,8,38,24],fh:[60,110,46,26],mill:[8,112,34,22],z:.5}],
+["B. Board in the square, home up front","The board is dead center. Josh's place is big and closest to you, like you're looking out over it.","Clear order: my place, then the board, then everyone else. Closer means bigger, so it feels like a place.","Josh's place takes the most room even when it's empty.",
+ {home:[62,100,176,62],board:[116,38,70,46],almanac:[20,12,40,60],brent:[238,10,42,28],fh:[242,60,50,36],mill:[204,8,28,22],stand:[196,82],z:.48},
+ {home:[6,92,98,46],board:[20,42,46,40],almanac:[6,6,34,28],brent:[74,6,30,22],fh:[62,0,0,0],mill:[44,6,24,18],z:.5}],
+["C. Home on the hill, board below","Josh's place is at the top, looking down at the board. The workers live around the board.","Shows that I'm above the day-to-day and come down to decide. Work happens without passing my door.","The empty desk is farther from the action, so the quiet is easier to miss.",
+ {home:[92,6,116,58],board:[116,92,70,46],almanac:[18,64,40,62],brent:[24,12,40,28],fh:[236,86,50,36],mill:[238,22,38,26],stand:[196,112],z:.45},
+ {home:[14,5,82,44],board:[34,78,40,40],almanac:[4,54,26,34],brent:[4,112,26,22],fh:[80,60,28,26],mill:[82,114,24,20],z:.42}]
+];
+V[1][5].fh=[78,56,30,24];V[1][5].brent=[74,5,30,20];V[1][5].z=.5;
+document.getElementById('out').innerHTML=V.map(([t,w,g,c,P,Q])=>`<h2>${t}</h2><p>${w}</p><div class="row">${['burst','quiet','solo'].map(k=>`<div class="w">${map(P,k,300)}</div>`).join('')}<div class="p">${map(Q,'solo',112,1)}</div></div><p style="margin-top:6px"><b>Good:</b> ${g}<br><b>Cost:</b> ${c}</p>`).join('');
+</script></body></html>
