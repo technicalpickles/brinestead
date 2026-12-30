@@ -1,14 +1,14 @@
 """Read GitHub with mill's App login, from the Mac, without the token leaving the mill-runner VM.
 
-For scripts/mill-finish. launchd starts it, and there Josh's own GitHub login asks him to approve each read. Not a
-command.
+Shared by scripts/mill-finish and scripts/mill-validate. launchd starts both, and there Josh's own GitHub login asks
+him to approve each read. Not a command.
 
 Each read is one short systemd unit in the VM. It's bound to mill-token@<repo>.service (mill/vm), so systemd mints the
 token first, or shares the one a tick of the same repository holds, and revokes it once nothing needs it.
 
 **Who reads.** Not user mill: another process of that user could change what the read says. Each unit gets a user of its
-own that exists only while it runs (DynamicUser=), in group mill only to read the token's file. It uses root's
-curl and no settings of mill's, and its output goes straight to orb. So only GitHub and root can
+own that exists only while it runs (DynamicUser=), in group mill only to read the token's file. It uses root's git and
+curl, no settings of mill's, and a private directory, and its output goes straight to orb. So only GitHub and root can
 decide the answer. It's still data: check it before it's used.
 """
 
@@ -35,19 +35,20 @@ Stop = start.Stop
 
 # How long one read may take in the VM. The token's mint is most of it, and may take two minutes when 1Password is slow.
 SECONDS = 90
+BUNDLE_SECONDS = 180
 # On top of that: waiting for an earlier token to go before the read, and for this one after it.
 WAITS = 45
-# All that may reach the VM's shell or a URL there.
+# All that may reach the VM's shell, git or a URL there.
 REPO = re.compile(r"[A-Za-z0-9-]+/(?=.{1,195}\Z)[a-z0-9_-]+(\.[a-z0-9_-]+)*")
 WORD = re.compile(r"[A-Za-z0-9_./][A-Za-z0-9_./?=&:-]*")
 # The last thing a read prints, once all of it worked. systemd-run can exit 0 when nothing ran.
 DONE = b"\nmill-read: done\n"
 END = b"\x1e"  # after each answer of `api`. JSON has no such byte
 
-# Run by root in the VM, as `bash -s -- <owner> <repo> <seconds> <api> <argument>...`.
+# Run by root in the VM, as `bash -s -- <owner> <repo> <seconds> <api|refs|bundle> <argument>...`.
 READ = """\
 set -euo pipefail
-repo=$2 seconds=$3 what=$4
+owner=$1 repo=$2 seconds=$3 what=$4
 shift 4
 unit=mill-read-$$ token=mill-token@$repo.service tick=mill-tick@$repo.service
 
@@ -61,6 +62,16 @@ api() {
     printf '\\036'
   done
 }
+# The token reaches git from a file, by a helper that git asks. It's on no command line.
+github() {
+  git -c credential.helper='!f() { [ "$1" != get ] || printf "username=x-access-token\\npassword=%s\\n" "$(cat "$TOKEN")"; }; f' "$@"
+}
+refs() { github ls-remote "$URL" "$@"; }
+bundle() {
+  github clone --quiet --bare --single-branch "$URL" "$RUNTIME_DIRECTORY/repo"
+  git -C "$RUNTIME_DIRECTORY/repo" bundle create --quiet - HEAD --branches --tags
+}
+
 up() {
   systemctl list-units --plain --no-legend --state=activating,active,deactivating,reloading \\
     'mill-tick@*' 'mill-token@*' | awk '{print $1}'
@@ -80,9 +91,11 @@ rc=0
 timeout "$seconds" systemd-run --quiet --wait --pipe --collect --expand-environment=no --unit="$unit" \\
   --description="Read $repo on GitHub for the Mac" -p BindsTo="$token" -p After="$token" \\
   -p DynamicUser=yes -p SupplementaryGroups=mill -p CapabilityBoundingSet= -p NoNewPrivileges=yes \\
-  -p RuntimeMaxSec="$seconds" \\
-  -E PATH=/usr/bin:/bin -E HOME=/ -E TOKEN="/run/mill-token/$repo/forge-token" \\
-  /bin/bash --noprofile --norc -c "$(declare -f api)
+  -p RuntimeDirectory="$unit" -p RuntimeDirectoryMode=0700 -p RuntimeMaxSec="$seconds" \\
+  -E PATH=/usr/bin:/bin -E HOME="/run/$unit" -E TOKEN="/run/mill-token/$repo/forge-token" \\
+  -E URL="https://github.com/$owner/$repo.git" \\
+  -E GIT_CONFIG_GLOBAL=/dev/null -E GIT_CONFIG_NOSYSTEM=1 -E GIT_TERMINAL_PROMPT=0 \\
+  /bin/bash --noprofile --norc -c "$(declare -f api github refs bundle)
     set -euo pipefail
     $what \\"\\$@\\"
     printf '\\nmill-read: done\\n'" _ "$@" </dev/null || rc=$?
@@ -137,3 +150,14 @@ def ask(repo, paths):
             raise Stop(f"GitHub answered {path} with HTTP {status.decode(errors='replace')}")
         return json.loads(body)
     return answer
+
+
+def refs(repo, *names):
+    """{name: commit} of those refs that the repository has. HEAD is its default branch."""
+    lines = read(repo, SECONDS, "refs", *names).decode().splitlines()
+    return {name: commit for commit, name in (line.split("\t") for line in lines)}
+
+
+def bundle(repo, into):
+    """Write a git bundle of the repository's default branch and its tags to a file."""
+    into.write_bytes(read(repo, BUNDLE_SECONDS, "bundle"))

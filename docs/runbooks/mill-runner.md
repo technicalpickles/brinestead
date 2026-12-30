@@ -378,9 +378,11 @@ To see what it did: `orb -m mill-runner -u root journalctl -t mill-token -n 50`.
 
 ### Reading GitHub for the Mac
 
-`scripts/mill-finish` runs on the Mac and has to know who merged a pull request. My own GitHub login asks me to approve each read when launchd starts the script, so it reads with mill's token instead, through `scripts/mill_github.py`. The token never leaves the VM. Each read is one short systemd unit, `mill-read-<number>`, that names `mill-token@<repo>` in `BindsTo=` and `After=`. A read takes about 4 seconds, and the token goes right after it.
+`scripts/mill-finish` and `scripts/mill-validate` run on the Mac. The first has to know who merged a pull request. The second needs a clone, and has to know where the default branch is and whether mill's branch is gone. My own GitHub login asks me to approve each read when launchd starts them, so they read with mill's token instead, through `scripts/mill_github.py`. The token never leaves the VM. Each read is one short systemd unit, `mill-read-<number>`, that names `mill-token@<repo>` in `BindsTo=` and `After=`. A read takes about 4 seconds, and the token goes right after it.
 
-**Who reads.** The unit gets a user that systemd makes for it and removes with it (`DynamicUser=yes`), in group `mill` only so it can open the token's file. As `mill`, a session that got out of the box could change what the read says, and the Mac would close a gate on it. Another user's process is out of its reach, and the answer goes straight to the Mac.
+**Who reads.** The unit gets a user that systemd makes for it and removes with it (`DynamicUser=yes`), in group `mill` only so it can open the token's file. As `mill`, a session that got out of the box could change what the read says, and the Mac would close a gate on it, or check code that isn't what was merged. Another user's process is out of its reach, and the answer goes straight to the Mac.
+
+**The clone** is made in the unit's own folder in `/run`, and comes out as a git bundle: one file, with no settings or hooks in it. The Mac clones from that file with git's object checks on. What's in it only runs in the sandbox of the check.
 
 **When it can't read,** the Mac says why and tries again at the next run:
 
@@ -389,7 +391,7 @@ To see what it did: `orb -m mill-runner -u root journalctl -t mill-token -n 50`.
 
 A read holds the token for a few seconds. A tick of another repository that starts by hand in that moment is refused, as [above](#the-tick).
 
-If a read fails, its line in the Mac's log has the error. When it got no token, `orb -m mill-runner -u root journalctl -t mill-token -n 20` says why.
+Waiting for one of those uses up none of `mill-validate`'s three tries. A clone that fails for another reason does. Its line in the Mac's log has the error. When it got no token, `orb -m mill-runner -u root journalctl -t mill-token -n 20` says why.
 
 ### The Claude token
 
@@ -458,7 +460,7 @@ It runs the main checkout's `scripts/mill-start`, first 30 minutes after the ins
 
 Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-land`, which [lands what I approved](#landing-what-i-approved), and then `scripts/mill-finish`, which [closes the gate](../mill-tick.md#time-limits) of each pull request I've merged and files the node that validates it. Its lines go to the same log. If it fails, or takes more than 5 minutes (2 for `mill-land`), `mill-start` says so and carries on. `mill-finish` [reads GitHub through the VM](#reading-github-for-the-mac), so while the VM is down or works on another repository, it leaves the gates for the next run.
 
-Last, and also whether or not a tick starts, it starts [`scripts/mill-validate`](../mill-tick.md#time-limits) and doesn't wait for it. That checks at most one merged piece of work, only when the budget rule says run, and ends within 20 minutes, so its own transcript doesn't hold up the next tick. Its log is `~/.local/share/brined-almanac/mill-validate.log`. It needs the Mac's `claude` to be signed in. When that has run out, checks end without a verdict until I run `claude auth login`.
+Last, and also whether or not a tick starts, it starts [`scripts/mill-validate`](../mill-tick.md#time-limits) and doesn't wait for it. That checks at most one merged piece of work, only when the budget rule says run, and ends within 20 minutes, so its own transcript doesn't hold up the next tick. Its log is `~/.local/share/brined-almanac/mill-validate.log`. It also [reads GitHub through the VM](#reading-github-for-the-mac), and holds a token only for each read, not while the check runs. It needs the Mac's `claude` to be signed in. When that has run out, checks end without a verdict until I run `claude auth login`.
 
 **Merging doesn't update the VM.** Its checkout, which has `budget.toml`, `tiers.toml`, the tick and the workflows, moves only when you run `scripts/mill-vm-bootstrap`. When it's behind the `origin/main` the Mac last fetched, `mill-start` logs a `WARNING` line before the line that says what happened, and carries on. It doesn't fetch, so a Mac checkout that hasn't fetched since the merge says nothing.
 

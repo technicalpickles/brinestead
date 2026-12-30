@@ -36,6 +36,10 @@ the VM confirms it: with the work's run still at its last step, mill would mark 
 the comment. Without that it tries again later, and after MAX_TRIES files a task for Josh. --restart does the same by
 hand, for a later broken result.
 
+GitHub is read with mill's App login, in the mill-runner VM, by scripts/mill_github.py: the clone comes out as a git
+bundle. The token goes after each read, so none is held while a session runs, and it never gets to this Mac. While the
+VM is down, or another repository's tick or token is up, that work is left for the next run, and uses up no try.
+
 How that's counted: a `validate` node that came out broken closes when mill has the work back. So a "Validation failed"
 comment from another `validate` node means that the one restart is spent, and Josh is asked. One from this same node
 means that no restart was confirmed, so a new broken result still gets it. Tries at a restart add up over the checks of
@@ -43,14 +47,12 @@ a round, so a default branch that keeps moving can't put off asking Josh.
 
 Exit status: 0 done, nothing to check and a skip included; 1 skift, a check or a restart failed; 2 usage error.
 
-Needs claude, gh, git, skift, tmux, Python 3.11 and ~/.pickles/bin/claude-headless.
+Needs claude, git, orb, skift, tmux, Python 3.11 and ~/.pickles/bin/claude-headless.
 """
 
 import argparse
 import fcntl
 import hashlib
-import importlib.machinery
-import importlib.util
 import json
 import os
 import re
@@ -64,19 +66,10 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True
+import mill_github as github
 
-
-def load(name):
-    """Another script here as a module, so the rules they share can't disagree."""
-    sys.dont_write_bytecode = True
-    loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), str(ROOT / "scripts" / name))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-    loader.exec_module(module)
-    return module
-
-
-finish, start = load("mill-finish"), load("mill-start")
+finish, start = github.load("mill-finish"), github.start
 tick, Leave = finish.tick, finish.Leave
 
 # skift's id for Josh. mill comments on work nodes too, and its notes must not reach the check.
@@ -282,7 +275,7 @@ def oldest(nodes):
 
 
 def due(now):
-    """The Check to go on with, or None. What Josh has to look at after MAX_TRIES is filed on the way."""
+    """Each Check to go on with, oldest first. What Josh has to look at after MAX_TRIES is filed on the way."""
     for node in oldest(tick.skift_list("nodes", "node", "list", "--status", "open", "--label", finish.VALIDATE_LABEL,
                                        "--view", "summary")):
         if node.get("ready") is not True:
@@ -291,7 +284,7 @@ def due(now):
         try:
             check = read(ref)
             kept = check.ready and remembered(check)
-        except Leave as e:
+        except (Leave, github.Later) as e:
             say(f"left {ref}: {e}")
             continue
         if not check.ready:
@@ -299,15 +292,14 @@ def due(now):
         elif check.broken and 0 < len(check.restarts) < MAX_TRIES and now - check.restarts[-1] < RETRY_HOURS * 3600:
             say(f"left {ref}: mill didn't start {check.work} over, and the next try is {RETRY_HOURS} hours after the last")
         elif check.broken or kept:
-            return check
+            yield check
         elif len(check.tries) >= MAX_TRIES:
             apply(check, gave_up(check))
             say(f"{ref}: no verdict in {MAX_TRIES} tries, so Josh has a task to look at it")
         elif check.tries and now - check.tries[-1] < RETRY_HOURS * 3600:
             say(f"left {ref}: its last try gave no verdict, and the next is {RETRY_HOURS} hours after it")
         else:
-            return check
-    return None
+            yield check
 
 
 def of_work(work, *status):
@@ -327,10 +319,8 @@ def of_work(work, *status):
 
 
 def git(*args, cwd=None, stdin=""):
-    # gh's own token, for a private repository. It's on no command line and stays out of the clone.
-    helper = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"]
     try:
-        p = subprocess.run(["git", *helper, *args], input=stdin, capture_output=True, text=True, timeout=120, cwd=cwd)
+        p = subprocess.run(["git", *args], input=stdin, capture_output=True, text=True, timeout=120, cwd=cwd)
     except (OSError, subprocess.SubprocessError) as e:
         raise NoVerdict(f"git {args[0]} failed: {e}") from None
     if p.returncode != 0:
@@ -341,15 +331,17 @@ def git(*args, cwd=None, stdin=""):
 def moved(check, head):
     """Whether the default branch has left the commit that a result was reached on."""
     try:
-        return git("ls-remote", f"https://github.com/{check.repo}.git", "HEAD").split()[:1] != [head]
-    except NoVerdict as e:
+        return github.refs(check.repo, "HEAD").get("HEAD") != head
+    except github.Stop as e:
         raise Leave(f"can't tell whether `{check.base}` moved since it was checked: {e}") from None
 
 
-def clone(check, into):
+def clone(check, bundle, into):
     """A fresh clone of the default branch, with the messages of the merged commits replaced. A squash merge's
-    message is the pull request's text."""
-    git("clone", "--quiet", "--single-branch", f"https://github.com/{check.repo}.git", str(into))
+    message is the pull request's text, so the bundle goes too."""
+    git("-c", "fetch.fsckObjects=true", "clone", "--quiet", "--single-branch", str(bundle), str(into))
+    git("remote", "set-url", "origin", f"https://github.com/{check.repo}.git", cwd=into)
+    bundle.unlink()
     merged = git("rev-parse", "--verify", f"{check.commit}^{{commit}}", cwd=into).strip()
     git("merge-base", "--is-ancestor", merged, "HEAD", cwd=into)
     for commit in git("rev-list", f"{merged}^1..{merged}", cwd=into).split():
@@ -425,14 +417,21 @@ def usable(verdict):
     return verdict
 
 
-def judge(check):
-    """A usable verdict from a fresh session, with the commit of the default branch it was reached on."""
+def judge(check, trying=lambda: None):
+    """A usable verdict from a fresh session, with the commit of the default branch it was reached on. `trying` is
+    called as soon as this counts as a try, which is once GitHub was read or the read failed. github.Later is neither."""
     # A short path, because with a long one Claude Code points $TMPDIR at SHARED instead, where nothing can be written.
     folder = Path(tempfile.mkdtemp(prefix="mv-", dir="/tmp")).resolve()
     began = time.monotonic()
     try:
         (folder / "work").mkdir()
-        head = clone(check, folder / "work" / "repo")
+        try:
+            github.bundle(check.repo, folder / "bundle")
+        except github.Stop as e:
+            trying()
+            raise NoVerdict(str(e)) from None
+        trying()
+        head = clone(check, folder / "bundle", folder / "work" / "repo")
         prompt = PROMPT.format(base=check.base, repo=check.repo, commit=check.commit,
                                task=json.dumps(check.task, indent=2, ensure_ascii=False))
         verdict, result = session(prompt, SCHEMA, folder)
@@ -546,7 +545,8 @@ def remembered(check):
 
 
 def validate(check):
-    """Check one ready node, record the outcome, and have mill start over what broke. Raises NoVerdict."""
+    """Check one ready node, record the outcome, and have mill start over what broke. Raises NoVerdict, or
+    github.Later when nothing was done and it's for the next run."""
     if check.broken:
         if not moved(check, check.broken) or (check.restarts and has_it_back(check.work)):
             return restart_once(check)
@@ -555,11 +555,13 @@ def validate(check):
                    "--request-id", check.request_id("-outdated"))
         check = read(check.ref)
     if not (verdict := remembered(check)):
-        number = len(check.tries) + 1
-        finish.run("skift", "comment", check.ref, f"mill-validate: try {number} of {MAX_TRIES}, round {check.round}",
-                   "--request-id", check.request_id(f"-try-{number}"))
-        say(f"{check.ref}: checking {check.work} at {check.commit[:7]}, try {number} of {MAX_TRIES}")
-        verdict = judge(check)
+        def trying():
+            number = len(check.tries) + 1
+            finish.run("skift", "comment", check.ref,
+                       f"mill-validate: try {number} of {MAX_TRIES}, round {check.round}",
+                       "--request-id", check.request_id(f"-try-{number}"))
+            say(f"{check.ref}: checking {check.work} at {check.commit[:7]}, try {number} of {MAX_TRIES}")
+        verdict = judge(check, trying)
         kept = state("mill-validate.verdict")
         kept.write_text(json.dumps({"question": check.question(), "verdict": verdict}))
     now = read(check.ref)
@@ -573,10 +575,13 @@ def validate(check):
         raise NoVerdict(f"skift refused the result: {e}") from None
     say(f"{check.ref}: {verdict['outcome']}, recorded for {check.work}")
     if (now := read(check.ref)).ready and now.broken:
-        if moved(now, now.broken):
-            say(f"{check.ref}: `{check.base}` moved while it was checked, so the next run checks {check.work} again")
-            return
-        restart_once(now)
+        try:
+            if moved(now, now.broken):
+                say(f"{check.ref}: `{check.base}` moved while it was checked, so the next run checks {check.work} again")
+                return
+            restart_once(now)
+        except github.Later as e:
+            say(f"{check.ref}: the next run has mill start {check.work} over: {e}")
 
 
 # --- starting over --------------------------------------------------------------------------------
@@ -613,11 +618,25 @@ def restart_once(check):
         patch(check.slug, check.request_id("-ask"), not_restarted(check))
         say(f"{check.ref}: mill didn't start {check.work} over in {MAX_TRIES} tries, so Josh has a task to do it")
         return
+    why_not = in_the_way(check)
     number = len(check.restarts) + 1
     finish.run("skift", "comment", check.ref,
                f"mill-validate: restart try {number} of {MAX_TRIES}, round {check.round}",
                "--request-id", check.request_id(f"-restart-try-{number}"))
-    restart(check, [])
+    restart(check, [], why_not)
+
+
+def in_the_way(check):
+    """Why mill's next push would be refused, or empty."""
+    branch = "mill/" + check.work.replace("#", "-")
+    try:
+        if not github.refs(check.repo, f"refs/heads/{branch}"):
+            return ""
+    except github.Stop as e:
+        return f"can't tell whether {branch} is still there: {e}"
+    return (f"{check.repo} still has the branch {branch}, and mill's next push to it would be refused. "
+            f"Delete it with `gh api -X DELETE repos/{check.repo}/git/refs/heads/{branch}`, then run "
+            f"`scripts/mill-validate --restart {check.work}`")
 
 
 def restart_by_hand(work, dry_run):
@@ -629,23 +648,16 @@ def restart_by_hand(work, dry_run):
                                                      "--label", BROKEN_LABEL, "--view", "summary") if n["id"] in blockers]
     if not tasks and not check.broken:
         raise tick.Stop(f"{check.ref} doesn't say that {work} is broken")
-    restart(check, tasks, dry_run)
+    restart(check, tasks, in_the_way(check), dry_run)
 
 
-def restart(check, tasks, dry_run=False):
-    """Have mill start broken work over, then complete Josh's tasks about it and the `validate` node. In that order:
-    the open node is what keeps mill from marking the work done. Every step looks before it acts, so running it
-    again is safe."""
+def restart(check, tasks, why_not, dry_run=False):
+    """Unless something is in the way, have mill start broken work over, then complete Josh's tasks about it and the
+    `validate` node. In that order: the open node is what keeps mill from marking the work done. Every step looks
+    before it acts, so running it again is safe."""
     work, closes = check.work, [*tasks, check.ref]
-    branch = "mill/" + work.replace("#", "-")
-    try:
-        there = git("ls-remote", "--heads", f"https://github.com/{check.repo}.git", f"refs/heads/{branch}").strip()
-    except NoVerdict as e:
-        raise tick.Stop(f"can't tell whether {branch} is still there: {e}") from None
-    if there:
-        raise tick.Stop(f"{check.repo} still has the branch {branch}, and mill's next push to it would be refused. "
-                        f"Delete it with `gh api -X DELETE repos/{check.repo}/git/refs/heads/{branch}`, then run "
-                        f"`scripts/mill-validate --restart {work}`")
+    if why_not:
+        raise tick.Stop(why_not)
     if dry_run:
         say(f"dry run: would restart {work} in {start.VM}, then complete {' and '.join(closes)}")
         return
@@ -694,14 +706,15 @@ def run(args):
         if verdict["outcome"] == "broken" and not check.restarted:
             say(f"dry run: then mill would start {check.work} over")
         return
-    check = due(time.time())
-    if not check:
-        say("nothing to check")
-        return
-    try:
-        validate(check)
-    except NoVerdict as e:
-        raise tick.Stop(f"{check.ref}: no verdict, so nothing is recorded: {e}") from None
+    for check in due(time.time()):
+        try:
+            validate(check)
+            return
+        except github.Later as e:  # the VM may well be able to read the next one's repository
+            say(f"left {check.ref}: {e}")
+        except NoVerdict as e:
+            raise tick.Stop(f"{check.ref}: no verdict, so nothing is recorded: {e}") from None
+    say("nothing to check")
 
 
 def main(argv):
@@ -725,6 +738,9 @@ def main(argv):
                 say("skip: another check is running")
                 return 1 if args.restart else 0
             run(args)
+    except github.Later as e:
+        say(f"not now: {e}")
+        return 1
     except (tick.Stop, start.Stop, Leave, NoVerdict, OSError, AttributeError, KeyError, TypeError, ValueError) as e:
         say(f"FAILED: {e if str(e) else repr(e)}", sys.stderr)
         return 1

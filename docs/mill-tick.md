@@ -107,6 +107,7 @@ After each tick `scripts/mill-start` also starts `scripts/mill-validate`, which 
 | Broken | The work node gets a comment with what's wrong. mill starts it over, and the `validate` node completes once `mill explain` confirms that |
 | Broken again, after mill had the work back | The work node gets another comment, and I get a task. mill starts work over by itself only once |
 | A step only I can do | I get that step as a task. When I complete it, the work is checked again |
+| GitHub can't be read now, because the VM is down or [works on another repository](runbooks/mill-runner.md#reading-github-for-the-mac) | Nothing. The next run tries again, and it isn't one of the 3 tries |
 | No verdict | Nothing is recorded as a result. It tries again 3 hours later, and after 3 tries I get a task to look at it |
 
 A result holds for the commit it was reached on. If the default branch moves before mill has started broken work over, the work is checked again, so a fix I push by hand counts. To keep the script off some work, hold the work node or its `validate` node: nothing is recorded, started over or asked until I release it.

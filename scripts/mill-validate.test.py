@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """scripts/mill-validate against a stub skift that keeps a small graph, a stub claude-headless that answers with the
-case's verdict, a stub orb, and real git on a local origin. No case reaches the real ones."""
+case's verdict, a fake VM (scripts/mill_github_fake.py), and real git on a local origin that only the VM can reach. No
+case reaches the real ones."""
 
 import json
 import os
@@ -12,6 +13,9 @@ import time
 import tomllib
 import unittest
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+import mill_github_fake
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "mill-validate"
@@ -120,7 +124,7 @@ elif args[:2] == ["node", "list"]:
            and (not flag("--label") or flag("--label") in n.get("labels", []))]
     out = {"nodes": got} if got else {}
 elif args[:2] == ["project", "show"]:
-    out = {"project": {"vcs_url": w["vcs_url"]}}
+    out = {"project": {"vcs_url": w["vcs_url"].replace("app", args[2])}}
 elif args[0] == "inputs":
     target = node(args[1])["id"]
     out = {"inputs": [{"node": n, "result": {"body": n["result"]}} for e in w["edges"] if e["to"] == target
@@ -142,6 +146,8 @@ repo = Path("repo")
 def git(*a):
     return subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True).stdout
 log([{"args": args, "cwd": os.getcwd(), "messages": git("log", "--format=%B"), "head": git("rev-parse", "HEAD").strip(),
+      "origin": git("config", "remote.origin.url").strip(), "tags": git("tag").split(),
+      "beside": sorted(p.name for p in Path("..").iterdir()), "tokens": (case / "up").read_text(),
       "env": {k: v for k, v in os.environ.items() if k.startswith("CLAUDE")},
       "settings": json.loads(Path(args[args.index("--settings") + 1]).read_text())}])
 if (case / "meanwhile").exists():
@@ -167,13 +173,8 @@ else:
 '''
 
 ORB = STUB + '''
-log(args)
 vm = json.loads((case / "vm.json").read_text())
-if args[0] == "status":
-    sys.exit(0 if vm["orbstack"] else 1)
-if args[0] == "list":
-    print("mill-runner  " + vm["state"] + "  ubuntu")
-elif args[:7] == ["-m", "mill-runner", "-u", "mill", "bash", "-s", "--"]:
+if args[:7] == ["-m", "mill-runner", "-u", "mill", "bash", "-s", "--"]:
     script, verb, work = sys.stdin.read(), args[7], args[8]
     log([verb, work, args[9], 'mill "$1" "$2" --project "$3"' in script])
     if verb == "restart":
@@ -183,8 +184,11 @@ elif args[:7] == ["-m", "mill-runner", "-u", "mill", "bash", "-s", "--"]:
         sys.exit("mill: closing the forge state: 404")
     print(f"{work} run 01RUN is {vm['run']}\\n  step merge-decision")
 else:
-    sys.exit("orb stub: unexpected")
+    fake = Path(sys.argv[0]).parent.parent / "fake/orb"
+    os.execv(fake, [str(fake), *args])
 '''
+GH = STUB + 'log(args)\nsys.exit(1)\n'
+
 
 
 def verdict(outcome, **detail):
@@ -204,20 +208,24 @@ class Case(unittest.TestCase):
     def setUpClass(cls):
         cls.shared = tempfile.TemporaryDirectory()
         root = cls.root = Path(cls.shared.name).resolve()
-        for name, text in {"bin/skift": SKIFT, "bin/orb": ORB, "home/.pickles/bin/claude-headless": HEADLESS,
+        for name, text in {"bin/skift": SKIFT, "bin/orb": ORB, "bin/gh": GH, "home/.pickles/bin/claude-headless": HEADLESS,
                            "bin/claude": "#!/bin/sh\nexit 9\n"}.items():
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
             path.chmod(0o755)
-        (root / "gitconfig").write_text(f'[user]\nname=t\nemail=t@localhost\n[init]\ndefaultBranch=main\n'
-                                        f'[url "{root}/origin/"]\ninsteadOf=https://github.com/\n')
+        mill_github_fake.install(root / "fake")
+        for name, github in (("gitconfig", "nowhere"), ("gitconfig-vm", "origin")):
+            (root / name).write_text(f'[user]\nname=t\nemail=t@localhost\n[init]\ndefaultBranch=main\n'
+                                     f'[url "{root}/{github}/"]\ninsteadOf=https://github.com/\n')
         cls.origin = root / "origin/technicalpickles/app.git"
         cls.git("init", "-q", str(cls.origin))
         for message in ("first", "SECRET pull request text", "later"):
             (cls.origin / "file").write_text(message)
             cls.git("add", "file", cwd=cls.origin)
             cls.git("commit", "-q", "-m", message, cwd=cls.origin)
+        cls.git("tag", "v1", "HEAD~1", cwd=cls.origin)
+        (cls.origin.parent / "web.git").symlink_to(cls.origin)
         cls.commit = cls.git("rev-parse", "HEAD~1", cwd=cls.origin)
         cls.head = cls.git("rev-parse", "HEAD", cwd=cls.origin)
 
@@ -248,8 +256,8 @@ class Case(unittest.TestCase):
             "edges": [{"from": ulid(1, 4), "to": ulid(1, 1), "kind": "blocks"}]}
         self.put()
         self.answer(WORKS)
-        self.vm = {"orbstack": True, "state": "running", "run": "waiting", "restart_works": True}
-        (self.case / "vm.json").write_text(json.dumps(self.vm))
+        self.vm = {"state": "running", "run": "waiting", "restart_works": True}
+        self.set_vm()
         (self.case / "projects").mkdir()
         self.transcript(minutes=60)
 
@@ -279,7 +287,8 @@ class Case(unittest.TestCase):
     def command(self, *args):
         env = {"HOME": str(self.root / "home"), "PATH": f"{self.root}/bin:{os.environ['PATH']}", "CASE": str(self.case),
                "BRINED_ALMANAC_STATE": str(self.case / "state"), "ALMANAC_BUDGET_TRANSCRIPTS": str(self.case / "projects"),
-               "GIT_CONFIG_GLOBAL": str(self.root / "gitconfig"), "GIT_CONFIG_SYSTEM": os.devnull}
+               "GIT_CONFIG_GLOBAL": str(self.root / "gitconfig"), "GIT_CONFIG_SYSTEM": os.devnull,
+               "FAKE_GITCONFIG": str(self.root / "gitconfig-vm")}
         return subprocess.Popen([sys.executable, str(SCRIPT), *args], env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True)
 
@@ -287,6 +296,8 @@ class Case(unittest.TestCase):
         p = self.command(*args)
         self.out = p.communicate(timeout=60)[0]
         self.assertEqual(p.returncode, rc, self.out)
+        self.assertEqual(self.calls("gh"), [], "Josh's login is never used")
+        self.assertNotIn("FAKE-TOKEN", self.out)
         return self.out
 
     def calls(self, name):
@@ -348,47 +359,59 @@ class Case(unittest.TestCase):
         self.assertEqual((len(self.sessions()), self.verbs().count("restart")), (1, 1))
 
     def test_a_restart_that_is_not_proven(self):
-        for what, vm in {"is stopped": {"state": "stopped"}, "OrbStack isn't running": {"orbstack": False},
-                         "nothing was completed": {"restart_works": False}}.items():
-            with self.subTest(what):
-                self.setUp()
-                self.answer(BROKEN)
-                self.set_vm(**vm)
-                for number in (1, 2, 3):
-                    self.run_it(rc=1)
-                    self.assertIn(what, self.out)
-                    self.assertEqual((self.node("app#2")["status"], self.tasks()), ("open", []))
-                    if number < 3:
-                        self.run_it()
-                        self.assertIn("the next try is 3 hours after", self.out)
-                    self.later(hours=3.1)
+        self.answer(BROKEN)
+        self.set_vm(restart_works=False)
+        for number in (1, 2, 3):
+            self.run_it(rc=1)
+            self.assertIn("nothing was completed", self.out)
+            self.assertEqual((self.node("app#2")["status"], self.tasks()), ("open", []))
+            if number < 3:
                 self.run_it()
-                self.run_it()
-                task, = self.tasks()
-                self.assertEqual(task["assignee_kind"], "user")
-                self.assertIn("scripts/mill-validate --restart app#1", task["body"])
-                self.assertEqual((len(self.sessions()), self.failures()), (1, 1), "neither checks nor comments again")
-                self.set_vm()
-                self.run_it("--restart", "app#1")
-                self.assertEqual((self.tasks()[0]["status"], self.node("app#2")["status"]), ("done", "done"))
+                self.assertIn("the next try is 3 hours after", self.out)
+            self.later(hours=3.1)
+        self.run_it()
+        self.run_it()
+        task, = self.tasks()
+        self.assertEqual(task["assignee_kind"], "user")
+        self.assertIn("scripts/mill-validate --restart app#1", task["body"])
+        self.assertEqual((len(self.sessions()), self.failures()), (1, 1), "neither checks nor comments again")
+        self.set_vm()
+        self.run_it("--restart", "app#1")
+        self.assertEqual((self.tasks()[0]["status"], self.node("app#2")["status"]), ("done", "done"))
 
     def test_a_restart_that_works_later(self):
         self.answer(BROKEN)
-        self.set_vm(state="stopped")
+        self.set_vm(restart_works=False)
         self.run_it(rc=1)
         self.set_vm()
         self.later(hours=3.1)
         self.run_it()
         self.assertEqual((self.node("app#2")["status"], self.tasks(), len(self.sessions())), ("done", [], 1))
 
-    def test_stopped_before_its_first_restart(self):
+    def test_the_vm_goes_away_before_the_restart(self):
+        for up in ({"state": "stopped"}, {"state": "no orbstack"}, {"up": "mill-tick@web.service"}):
+            with self.subTest(up):
+                self.setUp()
+                self.broken_with_the_vm_away(**up)
+                for _ in range(4):
+                    self.run_it()
+                    self.assertIn("left app#2: GitHub can't be read now", self.out)
+                self.assertEqual((self.said("restart try"), self.tasks()), ([], []), "it uses up no try")
+                self.set_vm()
+                self.run_it()
+                self.assertEqual((self.node("app#2")["status"], len(self.sessions())), ("done", 1))
+
+    def test_the_vm_gets_busy_between_two_reads(self):
+        """The first says that main hasn't moved. The second would say whether mill's branch is gone."""
         self.answer(BROKEN)
-        self.set_vm(state="stopped")
-        self.run_it(rc=1)
-        node = self.node("app#2")
-        node["comments"] = [c for c in node["comments"] if "restart try" not in c["body"]]
-        self.world["requests"] = {k: v for k, v in self.world["requests"].items() if "restart-try" not in k}
-        self.put()
+        (self.case / "meanwhile").write_text('(case / "up-next").write_text("mill-tick@web.service")')
+        self.run_it()
+        (self.case / "meanwhile").unlink()
+        self.assertIn("the next run has mill start app#1 over: GitHub can't be read now", self.out)
+        self.assertEqual((self.said("restart try"), self.verbs()), ([], []), "it uses up no try")
+
+    def test_stopped_before_its_first_restart(self):
+        self.broken_with_the_vm_away()
         self.set_vm()
         self.run_it()
         self.assertEqual((self.node("app#2")["status"], len(self.sessions())), ("done", 1))
@@ -419,7 +442,7 @@ class Case(unittest.TestCase):
 
     def test_fixed_by_hand_and_still_broken(self):
         self.answer(BROKEN)
-        self.set_vm(state="stopped")
+        self.set_vm(restart_works=False)
         for _ in range(3):
             self.run_it(rc=1)
             self.later(hours=3.1)
@@ -427,19 +450,26 @@ class Case(unittest.TestCase):
         self.josh_completes(self.tasks()[0]["reference"])
         self.set_vm()
         self.run_it()
-        self.assertEqual((self.verbs().count("restart"), len(self.tasks())), (1, 1), "mill hadn't had it back yet")
+        self.assertEqual((self.verbs().count("restart"), len(self.tasks())), (4, 1), "mill hadn't had it back yet")
         self.assertEqual(self.node("app#2")["status"], "done")
 
     # --- the default branch moved on ---
 
-    def broken_with_the_vm_stopped(self):
+    def broken_with_the_vm_away(self, state="stopped", up=""):
+        """It comes out broken, and the VM can't read GitHub from some time during the check."""
         self.answer(BROKEN)
-        self.set_vm(state="stopped")
-        self.run_it(rc=1)
-        self.later(hours=3.1)
+        state = "running" if up else state
+        (self.case / "meanwhile").write_text(f'(case / "vm").write_text({state!r}); (case / "up").write_text({up!r})')
+        self.run_it()
+        (self.case / "meanwhile").unlink()
+        self.assertIn("the next run has mill start app#1 over: GitHub can't be read now", self.out)
+        self.assertEqual((self.failures(), self.verbs()), (1, []))
+
+    def said(self, what):
+        return [c["body"] for c in self.node("app#2").get("comments", []) if what in c["body"]]
 
     def test_fixed_on_main_before_mill_could_start_over(self):
-        self.broken_with_the_vm_stopped()
+        self.broken_with_the_vm_away()
         self.main_moves()
         self.set_vm()
         self.answer(WORKS)
@@ -461,7 +491,7 @@ class Case(unittest.TestCase):
         self.assertEqual((self.verbs().count("restart"), self.tasks()), (0, []))
 
     def test_main_moved_and_it_is_still_broken(self):
-        self.broken_with_the_vm_stopped()
+        self.broken_with_the_vm_away()
         self.main_moves()
         self.set_vm()
         self.run_it()
@@ -474,7 +504,10 @@ class Case(unittest.TestCase):
         self.assertEqual(self.node("app#3")["status"], "open")
 
     def test_a_main_that_keeps_moving_still_ends_with_josh(self):
-        self.broken_with_the_vm_stopped()
+        self.answer(BROKEN)
+        self.set_vm(restart_works=False)
+        self.run_it(rc=1)
+        self.later(hours=3.1)
         for _ in range(2):
             self.main_moves()
             self.run_it(rc=1)
@@ -483,7 +516,7 @@ class Case(unittest.TestCase):
         self.run_it()
         task, = self.tasks()
         self.assertIn("--restart app#1", task["body"])
-        self.assertEqual((len(self.sessions()), self.verbs()), (4, []), "never asks about an old commit")
+        self.assertEqual((len(self.sessions()), self.verbs().count("restart")), (4, 3), "never asks about an old commit")
 
     def test_main_moved_after_mill_started_over_unrecorded(self):
         """Checked again, a "works" would close the node, and mill would still do the work over."""
@@ -515,7 +548,7 @@ class Case(unittest.TestCase):
                 self.assertEqual(len(self.sessions()), 2)
 
     def test_nothing_is_done_when_main_cannot_be_read(self):
-        self.broken_with_the_vm_stopped()
+        self.broken_with_the_vm_away()
         self.set_vm()
         away = self.origin.with_name("away")
         self.origin.rename(away)
@@ -528,7 +561,7 @@ class Case(unittest.TestCase):
         self.assertEqual((len(self.sessions()), self.node("app#2")["status"]), (1, "done"))
 
     def test_work_held_after_it_broke(self):
-        self.broken_with_the_vm_stopped()
+        self.broken_with_the_vm_away()
         self.node("app#1")["held"] = True
         self.put()
         self.set_vm()
@@ -545,10 +578,7 @@ class Case(unittest.TestCase):
         self.assertTrue(self.node("app#2")["result"].startswith("Works:"))
 
     def test_held_right_after_it_broke(self):
-        self.answer(BROKEN)
-        self.set_vm(state="stopped")
-        self.run_it(rc=1)
-        self.later(hours=3.1)
+        self.broken_with_the_vm_away()
         self.node("app#2")["held"] = True
         self.put()
         self.set_vm()
@@ -747,7 +777,8 @@ class Case(unittest.TestCase):
         idle = max(w["idle_minutes"] for w in tomllib.loads((HERE.parent / "budget.toml").read_text())["window"])
         plist = subprocess.run([str(HERE / "install-mill-start"), "--print", "app"], capture_output=True, text=True).stdout
         interval = int(plist.split("<key>StartInterval</key>")[1].split("<integer>")[1].split("<")[0])
-        clone = 2 * 60
+        github = (HERE / "mill_github.py").read_text().splitlines()
+        clone = sum(int(x.split("=")[1]) for x in github if x.startswith(("BUNDLE_SECONDS =", "WAITS =")))
         self.assertLess(clone + seconds + idle * 60, interval)
         self.run_it()
         args = self.sessions()[0]["args"]
@@ -765,6 +796,61 @@ class Case(unittest.TestCase):
         self.assertNotIn("SECRET", seen["messages"])
         self.assertIn("later", seen["messages"], "only the merged commit's message is withheld")
         self.assertEqual(seen["head"], self.head)
+
+    def test_the_clone(self):
+        self.run_it()
+        seen, = self.sessions()
+        self.assertEqual((seen["origin"], seen["tags"]), ("https://github.com/technicalpickles/app.git", ["v1"]))
+        self.assertNotIn("bundle", seen["beside"], "it has the message that is withheld")
+        self.assertEqual(seen["tokens"], "", "no token is held while a session runs")
+
+    def test_a_bad_object_is_refused(self):
+        """Out of the VM comes data, and git checks each object."""
+        tree = self.git("rev-parse", "HEAD^{tree}", cwd=self.origin)
+        who = "t <t@localhost> 01234567890 +0000"  # no git writes a date with a leading zero
+        (self.case / "commit").write_text(f"tree {tree}\nparent {self.head}\nauthor {who}\ncommitter {who}\n\nx\n")
+        bad = self.git("hash-object", "-t", "commit", "-w", "--literally", str(self.case / "commit"), cwd=self.origin)
+        self.git("update-ref", "refs/heads/main", bad, cwd=self.origin)
+        self.addCleanup(self.git, "update-ref", "refs/heads/main", self.head, cwd=self.origin)
+        self.run_it(rc=1)
+        self.assertIn("zeroPaddedDate", self.out)
+        self.assertEqual(self.sessions(), [])
+
+    # --- when GitHub can't be read ---
+
+    def test_it_waits_while_the_vm_is_away_or_busy(self):
+        for state, up in (("stopped", ""), ("no orbstack", ""), ("running", "mill-tick@web.service\nmill-token@web.service\n")):
+            with self.subTest(state, up=up):
+                self.setUp()
+                self.set_vm(state=state, up=up)
+                for _ in range(4):
+                    self.run_it()
+                    self.assertIn("left app#2: GitHub can't be read now", self.out)
+                self.assertEqual((self.said("try"), self.tasks(), self.sessions()), ([], [], []), "it uses up no try")
+                self.set_vm()
+                self.run_it()
+                self.assertEqual(self.node("app#2")["status"], "done")
+
+    def test_one_that_waits_does_not_hold_up_the_next(self):
+        self.get()
+        self.world["nodes"] += [
+            {"id": ulid(2, 6), "reference": "web#1", "status": "open", "title": "x", "body": "x", "comments": []},
+            {"id": ulid(2, 7), "reference": "web#2", "status": "open", "title": "x", "labels": ["validate"],
+             "body": f"web#1 is merged into `main` of technicalpickles/web as {self.commit}."}]
+        self.world["edges"].append({"from": ulid(2, 7), "to": ulid(2, 6), "kind": "blocks"})
+        self.put()
+        up = "mill-tick@web.service\nmill-token@web.service\n"
+        self.set_vm(up=up)
+        self.run_it()
+        self.assertIn("left app#2: GitHub can't be read now: mill-tick@web.service, mill-token@web.service is up", self.out)
+        self.assertEqual((self.node("app#2")["status"], self.node("web#2")["status"]), ("open", "done"))
+        self.assertEqual((self.case / "up").read_text(), up, "the tick keeps its token")
+
+    def test_a_read_that_fails_is_a_try(self):
+        (self.case / "mint-fails").write_text("")
+        self.run_it(rc=1)
+        self.assertIn("journalctl -t mill-token", self.out)
+        self.assertEqual((len(self.said("try")), self.sessions()), (1, []))
 
     def test_what_confines_the_session(self):
         """That each of these blocks something was shown by a real run. Here: that the session gets them."""
@@ -818,15 +904,18 @@ class Case(unittest.TestCase):
         self.put()
         self.answer(BROKEN)
         self.run_it()
-        self.assertEqual(self.calls("orb"), [])
+        self.assertEqual(self.verbs(), [])
         (self.case / "log").unlink()
         self.set_vm(**vm)
 
     def verbs(self):
         return [x[0] for x in self.calls("orb") if x[0] in ("restart", "explain")]
 
-    def set_vm(self, **vm):
-        (self.case / "vm.json").write_text(json.dumps({**self.vm, **vm}))
+    def set_vm(self, up="", **vm):
+        vm = {**self.vm, **vm}
+        (self.case / "vm.json").write_text(json.dumps(vm))
+        (self.case / "vm").write_text(vm["state"])
+        (self.case / "up").write_text(up)
 
     def failures(self):
         return sum("Validation failed" in c["body"] for c in self.node("app#1")["comments"])
@@ -849,7 +938,8 @@ class Case(unittest.TestCase):
         self.assertEqual(self.calls("skift"), [])
 
     def test_restart_stops(self):
-        for what, vm in {"is stopped": {"state": "stopped"}, "OrbStack isn't running": {"orbstack": False},
+        for what, vm in {"is stopped": {"state": "stopped"}, "OrbStack isn't running": {"state": "no orbstack"},
+                         "mill-tick@web.service is up": {"up": "mill-tick@web.service"},
                          "nothing was completed": {"restart_works": False}}.items():
             with self.subTest(what):
                 self.setUp()
@@ -891,7 +981,7 @@ class Case(unittest.TestCase):
         self.run_it("--restart", "app#1", "--dry-run")
         self.assertIn("would restart app#1", self.out)
         self.nothing_completed()
-        self.assertEqual(self.calls("orb"), [])
+        self.assertEqual(self.verbs(), [])
 
 
 if __name__ == "__main__":

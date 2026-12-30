@@ -6,7 +6,8 @@ What scripts/mill_github.py sends to the VM runs here for real, with fake system
 steers it by files in $CASE:
 
   vm            what `orb list` says of the VM instead of "running", or "no orbstack"
-  up            the lines of units that are up. "token <repo>" in `up-later` comes up once a read has looked
+  up            the units that are up, one a line. Those in `up-later` take their place once a read has looked, and
+                those in `up-next` once a read is over
   mint-fails    the token unit fails, and as in systemd nothing runs and the exit status is 0
   slow          the read takes longer than it may
 
@@ -49,6 +50,8 @@ if args[0] == "list-units":
         else:
             going.unlink()
             up.write_text("".join(u + "\n" for u in lines if u != f"mill-token@{name}.service"))
+            if (case / "up-next").exists():
+                (case / "up-next").rename(up)
             with open(case / "vm-log", "a") as f:
                 f.write(f"gone {name}\n")
     later = case / "up-later"
@@ -64,13 +67,16 @@ else:
 '''
 
 SYSTEMD_RUN = r'''#!/usr/bin/env python3
-import os, subprocess, sys
+import os, shutil, subprocess, sys
 from pathlib import Path
 case, args = Path(os.environ["CASE"]), sys.argv[1:]
 at = args.index("/bin/bash")
 options, command = args[:at], args[at:]
 env = {**dict(options[i + 1].split("=", 1) for i, a in enumerate(options) if a == "-E"), "CASE": str(case)}
 props = dict(options[i + 1].split("=", 1) for i, a in enumerate(options) if a == "-p")
+# Stands in for the tests' own github.com, which git's settings point elsewhere.
+if os.environ.get("FAKE_GITCONFIG"):
+    env["GIT_CONFIG_GLOBAL"] = os.environ["FAKE_GITCONFIG"]
 name = props["BindsTo"].removeprefix("mill-token@").removesuffix(".service")
 def log(line):
     with open(case / "vm-log", "a") as f:
@@ -81,14 +87,17 @@ others = [u for u in units if u not in (f"mill-token@{name}.service", f"mill-tic
 if (case / "mint-fails").exists() or others:
     sys.exit(0)
 held = f"mill-token@{name}.service" in units
-token = Path(env["TOKEN"])
+token, runtime = Path(env["TOKEN"]), case / "run" / props["RuntimeDirectory"]
 if not held:
     log(f"mint {name}")
     up.write_text("".join(u + "\n" for u in [*units, f"mill-token@{name}.service"]))
 token.parent.mkdir(parents=True, exist_ok=True)
 token.write_text("FAKE-TOKEN\n")
+runtime.mkdir(parents=True)
 log("as " + " ".join(f"{k}={props.get(k, 'unset')}" for k in ("DynamicUser", "User", "SupplementaryGroups")))
+env["RUNTIME_DIRECTORY"] = str(runtime)
 rc = 124 if (case / "slow").exists() else subprocess.run(["bash", *command[1:]], env=env, stdin=subprocess.DEVNULL).returncode
+shutil.rmtree(runtime)
 if not held:
     token.unlink()
     (case / "going").write_text(f"{name} 2")
