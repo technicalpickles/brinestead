@@ -440,7 +440,7 @@ scripts/install-mill-start sb
 
 It runs the main checkout's `scripts/mill-start`, first 30 minutes after the install. To start a tick now, run `scripts/mill-start sb`.
 
-Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-finish`, which [closes the gate](../mill-tick.md#time-limits) of each pull request I've merged and files the node that validates it. Its lines go to the same log. If it fails, or takes more than 5 minutes, `mill-start` says so and carries on.
+Before anything else, and whether or not a tick starts, `mill-start` runs `scripts/mill-land`, which [lands what I approved](#landing-what-i-approved), and then `scripts/mill-finish`, which [closes the gate](../mill-tick.md#time-limits) of each pull request I've merged and files the node that validates it. Its lines go to the same log. If it fails, or takes more than 5 minutes (2 for `mill-land`), `mill-start` says so and carries on.
 
 **Merging doesn't update the VM.** Its checkout, which has `budget.toml`, `tiers.toml`, the tick and the workflows, moves only when you run `scripts/mill-vm-bootstrap`. When it's behind the `origin/main` the Mac last fetched, `mill-start` logs a `WARNING` line before the line that says what happened, and carries on. It doesn't fetch, so a Mac checkout that hasn't fetched since the merge says nothing.
 
@@ -465,6 +465,25 @@ To turn it off:
 launchctl bootout gui/$(id -u)/com.technicalpickles.brined-almanac.mill-start
 rm ~/Library/LaunchAgents/com.technicalpickles.brined-almanac.mill-start.plist
 ```
+
+### Landing what I approved
+
+Off until a repository has `merge_on_approval` in `tiers.toml`. With it, approving one of mill's pull requests is my last touch. Every half hour `scripts/mill-land` takes each repository one step further: it updates a branch that is behind, waits for checks, reruns a failed one once, and merges as me at the exact head it checked. One pull request at a time per repository, so one that is behind and green takes two runs.
+
+**My approval holds** while everything pushed after it is a clean merge of `main`, checked with git. Any other push, a rebase, a new base or a reopen cancels it. So does a comment of mine after it: approve again once that's settled.
+
+**When it can't land one,** I get a task in the work's skift project, once for each approval and reason: the checks failed twice, a conflict, a cancelled approval, a lock that wants a new approval, or a rule the script doesn't know. An approval that isn't merged after 2 hours gets one that says why. "Next review batch" lists them, and each closes itself once the pull request is merged, closed or approved again. mill can't fix a pull request that's already at its gate, so a real failure waits for me.
+
+**To turn it on,** add the value for the repository's lock and pull that on the Mac's main checkout. `scripts/mill-land --dry-run` then says what it would do. Taking the line out turns it off.
+
+| Lock | Value | What it may merge |
+|---|---|---|
+| `sb`'s `owner-approved` | `"within-rules"` | Only what GitHub calls clean. It never uses my bypass. |
+| `dotfiles`' admins-only | `"past-admins-only"` | Also a pull request GitHub calls blocked, with `--admin`, after checking that the branch's other rules are only ones a merge can't break, and that its required checks passed. |
+
+**`owner-approved` after an update.** It wants my approval on the exact head, and an update makes a new one. GitHub moves an approval to the new head when the change is the same, which should turn the status green again. That hasn't been seen on `sb` yet. If the status isn't green 10 minutes after the update, the next run asks me to approve again.
+
+A pull request for a security finding lands too, but its gate stays mine to complete.
 
 ## Leading mill from a Claude session on the Mac
 

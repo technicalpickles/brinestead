@@ -95,6 +95,8 @@ At the workflow's gate mill exits, and the node is blocked until a person answer
 
 For an ordinary node, merging the pull request is enough. Before each tick, `scripts/mill-start` runs `scripts/mill-finish` on the Mac. When I merged the run's pull request, it files a `validate` node for the merged commit, makes that node block the work node, and only then completes the gate as me. So a closed gate means merged, and the work node stays open until the `validate` node closes. If I drop that node, mill closes the work unchecked. While it waits it counts toward none of the three. A run that stops part way goes on from there at the next one, because the script reads how far each gate got from skift.
 
+Where `tiers.toml` has `merge_on_approval`, approving is enough: `scripts/mill-land` runs just before that and [gets the pull request merged](runbooks/mill-runner.md#landing-what-i-approved).
+
 It leaves a gate that a person has reopened, held, edited or commented on in skift, and one whose `validate` node was dropped. It leaves every finding's gate, a parked run's and a `mill-blocked` one. `scripts/mill-finish --dry-run` says why for each. A gate I complete by hand gets no `validate` node from anyone.
 
 When a step runs out of retries, mill parks the run: it files a gate of its own that asks a person what to do, and exits 0. The node is blocked the same way, but the tick logs the run as `parked`, exits 1 and counts it as bad.

@@ -1,0 +1,623 @@
+#!/usr/bin/env python3
+"""scripts/mill-land against a stub gh and skift, and a real git repository in GitHub's place. A pull request
+is a real branch, so what an update from main does to it is git's answer. The stubs keep what they're told,
+so a second run reads what the first one did."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+NOW = int(time.time())
+MINUTE, HOUR = 60, 3600
+REPO = "technicalpickles/app"
+
+STUB = """#!/usr/bin/env python3
+import json, os, subprocess, sys, time
+from pathlib import Path
+case, args = Path(os.environ["CASE"]), sys.argv[1:]
+world = json.loads((case / "world.json").read_text())
+def save():
+    (case / "world.json").write_text(json.dumps(world))
+def flag(name):
+    return args[args.index(name) + 1]
+def write(apply):
+    # A write breaks once: "fail" refuses it, "lost" does it and then errors.
+    how = world["breaks"].pop(key, None)
+    with open(case / "writes", "a") as f:
+        f.write(json.dumps([tool, *args]) + "\\n")
+    if how != "fail":
+        apply()
+    save()
+    if how:
+        sys.exit(f"{tool} stub: refused")
+def git(*a):
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull}
+    return subprocess.run(["git", "-C", str(case / "origin"), *a], check=True, capture_output=True, text=True, env=env).stdout.strip()
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+def pull(n):
+    return next(p for p in world["prs"] if p["number"] == int(n))
+"""
+
+GH = STUB + """
+tool = "gh"
+if args[:2] == ["repo", "view"]:
+    print("main")
+elif args[:2] == ["pr", "list"]:
+    print(json.dumps([{**p, "url": p["live"]["url"], "state": p["live"]["state"], "isCrossRepository": False,
+                       "baseRefName": "main"} for p in world["prs"] if p["branch"] == flag("--head")]))
+elif args[:2] == ["api", "graphql"]:
+    p = pull(next(a for a in args if a.startswith("number="))[7:])
+    if p.get("down"):
+        sys.exit("gh stub: HTTP 502")
+    live = p["live"]
+    head = git("rev-parse", p["branch"]) if live["state"] == "OPEN" else p["head"]
+    nodes = [{"checkSuite": {"workflowRun": {"databaseId": 900 + p["number"], "runAttempt": 1, "workflow": {"name": "CI"}}},
+              **c} if c["__typename"] == "CheckRun" else c for c in p["checks"]]
+    live = {**live, "headRefOid": head, "commits": {"nodes": [{"commit": {
+        "oid": head, "committedDate": iso(int(git("show", "-s", "--format=%ct", head))),
+        "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}} if nodes else None}}]}}
+    for review in live["reviews"]["nodes"]:
+        review.setdefault("commit", {"oid": head})
+    print(json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH", "pullRequest": live}}}))
+    if "meanwhile" in p and p.pop("wait", 0) == 0:  # what happens to it right after this read
+        p["live"].update(p.pop("meanwhile"))
+    save()
+elif args[0] == "api" and "/compare/" in args[1]:
+    print(git("rev-list", "--count", args[1].split("...")[1] + "..main"))
+elif args[:3] == ["api", "--paginate", "--slurp"] and "/rules/branches/" in args[3]:
+    print(json.dumps([[{"type": t} for t in world["rules"]]]))
+elif args[0] == "api" and args[1].endswith("/protection"):
+    if world["protection"] is None:
+        sys.exit("gh: Branch not protected (HTTP 404)")
+    print(json.dumps(world["protection"]))
+elif args[:3] == ["api", "-X", "PUT"] and args[3].endswith("/update-branch"):
+    p, key = pull(args[3].split("/")[-2]), "update"
+    if flag("-f") != "expected_head_sha=" + git("rev-parse", p["branch"]):
+        sys.exit("gh stub: HTTP 422: head is not the expected one")
+    def update():
+        git("checkout", "-q", p["branch"])
+        git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "main")
+        p["checks"] = []
+    write(update)
+elif args[:2] == ["run", "rerun"]:
+    p, key = pull(int(args[2]) - 900), "rerun"
+    def rerun():
+        for c in p["checks"]:
+            if c["__typename"] == "CheckRun":
+                c.update(status="QUEUED", conclusion=None)
+                c["checkSuite"] = {"workflowRun": {"databaseId": int(args[2]), "runAttempt": 2, "workflow": {"name": "CI"}}}
+    write(rerun)
+elif args[:2] == ["pr", "merge"]:
+    p, key = pull(args[2]), "merge"
+    p["head"] = git("rev-parse", p["branch"])
+    if flag("--match-head-commit") != p["head"]:
+        sys.exit("gh stub: Head branch was modified")
+    def merge():
+        git("checkout", "-q", "main")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "--no-edit", p["branch"])
+        p["live"]["state"] = "MERGED"
+    write(merge)
+else:
+    sys.exit(f"gh stub: unexpected {args}")
+"""
+
+SKIFT = STUB + """
+tool = "skift"
+if args[:2] == ["node", "list"]:
+    if world["skift_down"]:
+        sys.exit("skift stub: unavailable")
+    nodes = world["notes"] if "mill-land" in args else world["gates"] if "mill-gate" in args else world["nodes"]
+    if "--status" in args:
+        nodes = [n for n in nodes if n["status"] == flag("--status")]
+    print(json.dumps({"nodes": nodes} if nodes else {}))
+elif args[:2] == ["node", "show"]:
+    print(json.dumps({"node": next(n for n in world["gates"] if n["reference"] == args[2])}))
+elif args[:2] == ["project", "show"]:
+    print(json.dumps({"project": {"slug": args[2], "vcs_url": "https://github.com/technicalpickles/" + args[2]}}))
+elif args[0] == "create":
+    key = "create"
+    def create():
+        if flag("--request-id") not in [n["request"] for n in world["notes"]]:
+            world["notes"].append({"reference": f"app#{200 + len(world['notes'])}", "status": "open", "title": args[1],
+                                   "body": flag("--body"), "request": flag("--request-id"),
+                                   "for": flag("--assignee-kind"), "labels": [flag("--label")]})
+    write(create)
+elif args[0] == "complete":
+    key = "complete"
+    write(lambda: next(n for n in world["notes"] if n["reference"] == args[1]).update(status="done"))
+else:
+    sys.exit(f"skift stub: unexpected {args}")
+"""
+
+
+def iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def check_run(name="test", conclusion="SUCCESS", attempt=1, workflow="CI", run=905, started="2026-01-01T00:00:00Z"):
+    return {"__typename": "CheckRun", "name": name, "status": "COMPLETED" if conclusion else "IN_PROGRESS",
+            "conclusion": conclusion, "startedAt": started,
+            "checkSuite": {"workflowRun": {"databaseId": run, "runAttempt": attempt, "workflow": {"name": workflow}}}}
+
+
+def owner_status(state):
+    return {"__typename": "StatusContext", "context": "owner-approved", "state": state}
+
+
+class Case(unittest.TestCase):
+    """app#1 is the work, app#2 its gate, and #5 its pull request: approved an hour ago, current and green."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        root = self.dir / "root"
+        (root / "scripts").mkdir(parents=True)
+        for name in ("mill-finish", "mill-tick"):
+            shutil.copy(HERE / name, root / "scripts")
+        script = (HERE / "mill-land").read_text()
+        remote = 'REMOTE = "https://github.com/{repo}.git"'
+        self.assertIn(remote, script)
+        self.script = root / "scripts" / "mill-land"
+        self.script.write_text(script.replace(remote, f'REMOTE = "{self.dir}/origin"')
+                               .replace("RETRY_SECONDS = 2", "RETRY_SECONDS = 0"))
+        self.tiers = root / "tiers.toml"
+        (self.dir / "bin").mkdir()
+        for name, text in (("gh", GH), ("skift", SKIFT)):
+            path = self.dir / "bin" / name
+            path.write_text(text)
+            path.chmod(0o755)
+        self.opt_in("within-rules")
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.dir / "origin")], check=True)
+        self.commit("main", 9 * HOUR, a="a\n" * 9, b="b\n")
+        self.world = {"prs": [], "gates": [], "nodes": [], "notes": [], "rules": ["update", "deletion"], "breaks": {},
+                      "skift_down": False,
+                      "protection": {"required_status_checks": {"strict": True, "contexts": ["test"]},
+                                     "enforce_admins": {"enabled": False}, "required_signatures": {"enabled": False}}}
+        self.pr = self.add(5)
+        self.review = self.pr["live"]["reviews"]["nodes"][0]
+
+    def opt_in(self, mode):
+        merge = f'merge_on_approval = "{mode}"\n' if mode else ""
+        self.tiers.write_text(f'[[repo]]\nname = "{REPO}"\ntiers = ["active"]\n{merge}')
+
+    def git(self, *args, ago=0):
+        when = f"{NOW - ago} +0000"
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when}
+        p = subprocess.run(["git", "-C", str(self.dir / "origin"), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                           capture_output=True, text=True, env=env, check=True)
+        return p.stdout.strip()
+
+    def commit(self, branch, ago, **files):
+        self.git("checkout", "-q", branch) if branch != "main" or (self.dir / "origin/a").exists() else None
+        for name, text in files.items():
+            (self.dir / "origin" / name).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x", ago=ago)
+        return self.git("rev-parse", "HEAD")
+
+    def update(self, ago, branch="mill/app-1", of="main"):
+        self.git("checkout", "-q", branch)
+        self.git("merge", "-q", "--no-ff", "--no-edit", of, ago=ago)
+        return self.git("rev-parse", "HEAD")
+
+    def add(self, number, approved=HOUR, work=None):
+        """A pull request with its gate and work node, approved that long ago."""
+        work = work or 1 + 10 * len(self.world["prs"])
+        branch = f"mill/app-{work}"
+        self.git("checkout", "-q", "-b", branch, "main")
+        head = self.commit(branch, 8 * HOUR, **{f"pr{number}": "new\n"})
+        url = f"https://github.com/{REPO}/pull/{number}"
+        pr = {"number": number, "branch": branch, "checks": [check_run(run=900 + number)],
+              "live": {"url": url, "state": "OPEN", "isDraft": False, "baseRefName": "main", "mergeable": "MERGEABLE",
+                       "mergeStateStatus": "CLEAN", "reviewDecision": None, "timelineItems": {"nodes": []},
+                       "comments": {"nodes": []},
+                       "reviews": {"nodes": [{"databaseId": 1000 + number, "state": "APPROVED",
+                                              "submittedAt": iso(NOW - approved), "commit": {"oid": head}}]}}}
+        self.world["prs"].append(pr)
+        self.world["nodes"].append({"id": f"W{work}", "reference": f"app#{work}", "status": "open", "title": "x"})
+        self.world["gates"].append({"id": f"G{work}", "reference": f"app#{work + 1}", "parent_id": f"W{work}",
+                                    "status": "open", "labels": ["mill-gate", "mill-step-merge-decision"],
+                                    "body": f"Pull request: {url}\n"})
+        return pr
+
+    def run_it(self, *args):
+        """Run it, and return the writes it made. self.world is what they left."""
+        (self.dir / "world.json").write_text(json.dumps(self.world))
+        (self.dir / "writes").write_text("")
+        env = {"PATH": f"{self.dir}/bin:{os.environ['PATH']}", "HOME": str(self.dir), "CASE": str(self.dir),
+               "BRINED_ALMANAC_STATE": str(self.dir / "state")}
+        p = subprocess.run([sys.executable, str(self.script), *args], capture_output=True, text=True, env=env)
+        self.out, self.rc = p.stdout + p.stderr, p.returncode
+        self.assertNotIn("Traceback", self.out)
+        self.world = json.loads((self.dir / "world.json").read_text())
+        self.pr = self.world["prs"][0]
+        return [json.loads(line) for line in (self.dir / "writes").read_text().splitlines()]
+
+    def verbs(self, *args):
+        """The writes by name: merge, update, rerun, create, complete, each with its pull request or node."""
+        out = []
+        for w in self.run_it(*args):
+            out.append(f"merge {w[3]}" if w[1:3] == ["pr", "merge"] else f"rerun {w[3]}" if w[1] == "run" else
+                       f"update {w[4].split('/')[-2]}" if w[1] == "api" else
+                       f"tell {w[w.index('--request-id') + 1]}" if w[1] == "create" else f"{w[1]} {w[2]}")
+        return out
+
+    def green(self, pr=None):
+        (pr or self.pr)["checks"] = [check_run(run=900 + (pr or self.pr)["number"])]
+
+
+class Landing(Case):
+    def test_approved_current_and_green_is_merged_at_that_head(self):
+        head = self.git("rev-parse", "mill/app-1")
+        self.assertEqual(self.run_it(), [["gh", "pr", "merge", "5", "-R", REPO, "--squash", "--match-head-commit", head]])
+        self.assertEqual(self.rc, 0)
+        self.assertEqual(self.verbs(), [])
+
+    def test_the_whole_way(self):
+        self.commit("main", HOUR // 2, b="more\n")
+        self.assertEqual(self.verbs(), ["update 5"])
+        self.assertEqual(self.verbs(), [], "waits for checks")
+        self.pr["checks"] = [check_run(conclusion="FAILURE")]
+        self.assertEqual(self.verbs(), ["rerun 905"])
+        self.assertEqual(self.verbs(), [], "waits for the rerun")
+        self.green()
+        self.assertEqual(self.verbs(), ["merge 5"])
+        self.assertEqual(self.world["notes"], [])
+
+    def test_dry_run_writes_nothing(self):
+        self.assertEqual(self.verbs("--dry-run"), [])
+        self.assertIn("would run gh pr merge 5", self.out)
+        self.pr["checks"] = [check_run(conclusion="FAILURE", attempt=2)]
+        self.assertEqual(self.verbs("--dry-run"), [])
+        self.assertIn("would file a task for Josh in app: Fix the checks of app#5", self.out)
+
+    def test_only_where_opted_in(self):
+        self.opt_in(None)
+        self.assertEqual(self.verbs(), [])
+        self.assertIn("no repository has merge_on_approval", self.out)
+        self.opt_in("within-rules")
+        self.world["gates"][0]["body"] = self.world["gates"][0]["body"].replace(REPO, "technicalpickles/other")
+        self.assertEqual((self.verbs(), self.rc, self.out), ([], 0, ""))
+        self.opt_in("always")
+        self.assertEqual(self.verbs(), [])
+        self.assertEqual(self.rc, 1)
+
+    def test_only_the_run_s_own_newest_pull_request(self):
+        self.world["prs"].append({**self.pr, "number": 6})
+        self.assertEqual(self.verbs(), [])
+        self.assertIn("the newest pull request", self.out)
+
+    def test_only_merge_gates_of_open_work(self):
+        self.world["nodes"][0]["status"] = "done"
+        self.assertEqual(self.verbs(), [])
+        self.world["nodes"][0]["status"] = "open"
+        self.world["gates"][0]["labels"] = ["mill-gate", "mill-step-test-park"]
+        self.assertEqual(self.verbs(), [])
+
+    def test_two_runs_at_once(self):
+        import fcntl
+        (self.dir / "state").mkdir()
+        with open(self.dir / "state/mill-land.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertEqual(self.verbs(), [])
+        self.assertIn("another run", self.out)
+
+
+class Approval(Case):
+    def not_landed(self, why):
+        self.assertEqual([v for v in self.verbs() if not v.startswith("tell")], [])
+        self.assertIn(why, self.out)
+
+    def test_needed(self):
+        self.pr["live"]["reviews"]["nodes"] = []
+        self.not_landed("waits for technicalpickles's approval")
+        self.assertEqual(self.world["notes"], [])
+
+    def test_changes_requested_or_dismissed_later(self):
+        for state in ("CHANGES_REQUESTED", "DISMISSED"):
+            self.pr["live"]["reviews"]["nodes"][1:] = [{"databaseId": 7, "state": state, "submittedAt": iso(NOW - 60)}]
+            self.not_landed("waits for technicalpickles's approval")
+            self.assertEqual(self.world["notes"], [])
+
+    def test_a_comment_after_it(self):
+        self.pr["live"]["comments"]["nodes"] = [{"author": {"login": "technicalpickles"}, "createdAt": iso(NOW - 60)}]
+        self.not_landed("you commented on it after")
+        self.assertEqual(self.world["notes"], [], "they know, so nothing is said until it's late")
+        self.pr["live"]["comments"]["nodes"] = []
+        self.pr["live"]["reviews"]["nodes"].append({"databaseId": 7, "state": "COMMENTED", "submittedAt": iso(NOW - 60)})
+        self.not_landed("you commented on it after")
+
+    def test_an_earlier_comment_or_a_bot_s_is_no_matter(self):
+        self.pr["live"]["comments"]["nodes"] = [
+            {"author": {"login": "technicalpickles"}, "createdAt": iso(NOW - 2 * HOUR)},
+            {"author": {"login": "renovate"}, "createdAt": iso(NOW - 60)}, {"author": None, "createdAt": iso(NOW - 60)}]
+        self.assertEqual(self.verbs(), ["merge 5"])
+
+    def test_a_push_cancels_it(self):
+        self.commit("mill/app-1", 60, b="slipped in\n")
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-changed"])
+        self.assertIn("isn't an update from main", self.world["notes"][0]["body"])
+
+    def test_a_push_of_an_older_commit_cancels_it(self):
+        self.commit("mill/app-1", 3 * HOUR, b="made before the approval\n")
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-changed"])
+
+    def test_an_update_from_main_keeps_it(self):
+        self.commit("main", 50 * MINUTE, b="more\n")
+        self.update(40 * MINUTE)
+        self.commit("main", 30 * MINUTE, b="more still\n")
+        self.update(20 * MINUTE)
+        self.assertEqual(self.verbs(), ["merge 5"])
+
+    def test_an_update_that_merges_a_file_both_changed_keeps_it(self):
+        self.review["commit"]["oid"] = self.commit("mill/app-1", 2 * HOUR, a="a\n" * 8 + "ours\n")
+        self.commit("main", 50 * MINUTE, a="theirs\n" + "a\n" * 8)
+        self.update(40 * MINUTE)
+        self.assertEqual(self.verbs(), ["merge 5"])
+
+    def test_an_update_with_something_added_cancels_it(self):
+        self.commit("main", 50 * MINUTE, b="more\n")
+        self.update(40 * MINUTE)
+        (self.dir / "origin/a").write_text("slipped in\n")
+        self.git("commit", "-q", "-a", "--amend", "--no-edit", ago=30 * MINUTE)
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-changed"])
+        self.assertIn("changes something else too", self.out)
+
+    def test_a_merge_of_another_branch_cancels_it(self):
+        self.git("checkout", "-q", "-b", "other", "main")
+        self.commit("other", HOUR, b="not on main\n")
+        self.update(40 * MINUTE, of="other")
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-changed"])
+
+    def test_github_moving_it_to_a_new_head_proves_nothing(self):
+        self.review["commit"]["oid"] = self.commit("mill/app-1", 60, b="slipped in\n")
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-changed"])
+        self.world["notes"] = []
+        self.git("reset", "-q", "--hard", "HEAD^")
+        self.commit("main", 50 * MINUTE, b="more\n")
+        self.pr["live"]["reviews"]["nodes"][0]["commit"]["oid"] = self.update(40 * MINUTE)
+        self.assertEqual(self.verbs(), ["merge 5"])
+
+    def test_a_new_base_or_a_reopen_cancels_it(self):
+        self.pr["live"]["timelineItems"]["nodes"] = [{"createdAt": iso(NOW - 60)}]
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-changed"])
+
+    def test_someone_s_request_for_changes_a_draft_and_a_touched_gate(self):
+        self.pr["live"]["reviewDecision"] = "CHANGES_REQUESTED"
+        self.not_landed("request for changes stands")
+        self.pr["live"].update(reviewDecision=None, isDraft=True)
+        self.not_landed("a draft")
+        self.pr["live"]["isDraft"] = False
+        self.world["gates"][0]["held"] = True
+        self.not_landed("is held")
+
+    def test_a_comment_or_a_push_as_it_merges(self):
+        self.pr["meanwhile"] = {"comments": {"nodes": [{"author": {"login": "technicalpickles"}, "createdAt": iso(NOW)}]}}
+        self.assertEqual(self.verbs(), [])
+        self.assertEqual(self.rc, 1)
+        self.assertIn("changed as it was about to be merged", self.out)
+
+    def test_closed(self):
+        self.pr["head"] = self.git("rev-parse", "mill/app-1")
+        self.pr["live"]["state"] = "CLOSED"
+        self.assertEqual(self.verbs(), [])
+        self.assertEqual(self.world["notes"], [])
+
+
+class Checks(Case):
+    def test_a_failure_is_rerun_once_and_then_told_once(self):
+        self.pr["checks"] = [check_run(conclusion="FAILURE"), check_run("lint", "FAILURE")]
+        self.assertEqual(self.verbs(), ["rerun 905"], "both are one workflow run")
+        self.pr["checks"] = [check_run(conclusion="FAILURE", attempt=2)]
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-checks"])
+        self.assertEqual(self.world["notes"][0]["for"], "user")
+        self.assertEqual(self.verbs(), [])
+        self.world["notes"][0]["status"] = "done"
+        self.assertEqual(self.verbs(), [], "Josh closed the task")
+        self.commit("main", 60, b="more\n")
+        self.assertEqual(self.verbs(), [], "main moving on doesn't start it over")
+
+    def test_nothing_is_rerun_or_merged_while_another_check_runs(self):
+        self.pr["checks"] = [check_run(conclusion="FAILURE"), check_run("lint", None)]
+        self.assertEqual(self.verbs(), [])
+        self.pr["checks"] = [check_run(), check_run("lint", None)]
+        self.assertEqual(self.verbs(), [])
+
+    def test_a_failure_nobody_can_rerun_is_told(self):
+        self.pr["checks"].append({"__typename": "StatusContext", "context": "ci/other", "state": "FAILURE"})
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-checks"])
+
+    def test_only_the_newest_run_of_a_check_counts(self):
+        self.pr["checks"] += [check_run("lint", "FAILURE", run=1), check_run("lint", run=2, started="2026-01-01T00:01:00Z")]
+        self.assertEqual(self.verbs(), ["merge 5"])
+
+    def test_none_yet_or_none_that_passed(self):
+        self.pr["checks"] = []
+        self.assertEqual(self.verbs(), [])
+        self.pr["checks"] = [owner_status("SUCCESS")]
+        self.assertEqual(self.verbs(), [])
+
+    def test_a_conflict_is_told_once(self):
+        self.pr["live"]["mergeable"] = "CONFLICTING"
+        self.commit("main", 60, b="more\n")
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-conflict"])
+        self.assertEqual(self.verbs(), [])
+
+    def test_mergeable_unknown_waits(self):
+        self.pr["live"]["mergeable"] = "UNKNOWN"
+        self.assertEqual(self.verbs(), [])
+
+
+class Rules(Case):
+    def locked(self):
+        self.opt_in("past-admins-only")
+        self.pr["live"]["mergeStateStatus"] = "BLOCKED"
+
+    def test_the_admins_only_lock(self):
+        self.locked()
+        self.assertIn("--admin", self.run_it()[0])
+
+    def test_the_lock_with_no_branch_protection(self):
+        self.locked()
+        self.world["protection"] = None
+        self.assertEqual(self.verbs(), ["merge 5"])
+
+    def test_an_unknown_rule_beside_the_lock_asks(self):
+        for change in ({"rules": ["update", "merge_queue"]},
+                       {"protection": {"required_pull_request_reviews": {"required_approving_review_count": 1}}},
+                       {"protection": {"lock_branch": {"enabled": True}}},
+                       {"protection": {"some_new_rule": {"enabled": True}}}):
+            with self.subTest(change):
+                self.world.update({"rules": ["update"], "protection": None, "notes": []}, **change)
+                self.locked()
+                self.assertEqual(self.verbs(), ["tell mill-land-1005-rule"])
+
+    def test_a_required_check_that_has_not_run_waits(self):
+        self.locked()
+        self.world["protection"]["required_status_checks"]["contexts"].append("build")
+        self.assertEqual(self.verbs(), [])
+        self.assertIn("the required check build hasn't run", self.out)
+
+    def test_within_the_rules_a_block_is_never_bypassed(self):
+        self.pr["live"]["mergeStateStatus"] = "BLOCKED"
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-rule"])
+
+    def test_owner_approved_wants_the_new_head_after_an_update(self):
+        self.commit("main", 50 * MINUTE, b="more\n")
+        self.update(40 * MINUTE)
+        self.pr["live"]["mergeStateStatus"] = "BLOCKED"
+        self.pr["checks"].append(owner_status("PENDING"))
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-again"])
+        self.assertEqual(self.verbs(), [])
+        self.pr["live"]["mergeStateStatus"] = "CLEAN"
+        self.pr["checks"][1] = owner_status("SUCCESS")
+        self.assertEqual(self.verbs(), ["merge 5", "complete app#200"])
+
+    def test_owner_approved_gets_time_to_turn_green(self):
+        self.pr["live"]["mergeStateStatus"] = "BLOCKED"
+        self.pr["checks"].append(owner_status("PENDING"))
+        self.assertEqual(self.verbs(), [], "the approval names this head")
+        self.commit("main", 9 * MINUTE, b="more\n")
+        self.update(5 * MINUTE)
+        self.assertEqual(self.verbs(), [], "the head is minutes old")
+
+
+class Lane(Case):
+    def setUp(self):
+        super().setUp()
+        self.add(6, approved=HOUR // 2)
+
+    def test_one_at_a_time(self):
+        self.commit("main", 60, b="more\n")
+        self.assertEqual(self.verbs(), ["update 5"])
+        self.assertEqual(self.verbs(), [], "#6 waits while #5's checks run")
+        self.assertIn("pull/5 goes first", self.out)
+        self.green()
+        self.assertEqual(self.verbs(), ["merge 5", "update 6"])
+        self.green(self.world["prs"][1])
+        self.assertEqual(self.verbs(), ["merge 6"])
+
+    def test_a_current_one_goes_before_an_update(self):
+        self.commit("main", 40 * MINUTE, b="more\n")
+        self.update(20 * MINUTE, "mill/app-11")
+        self.assertEqual(self.verbs(), ["merge 6", "update 5"])
+
+    def test_one_that_needs_josh_holds_nobody_up(self):
+        self.pr["checks"] = [check_run(conclusion="FAILURE", attempt=2)]
+        self.assertEqual(self.verbs(), ["merge 6", "tell mill-land-1005-checks"])
+
+    def test_one_that_waits_for_hours_holds_nobody_up(self):
+        self.pr["checks"] = [check_run(conclusion=None)]
+        self.assertEqual(self.verbs(), [])
+        self.review["submittedAt"] = iso(NOW - 3 * HOUR)
+        self.world["prs"][0]["live"]["reviews"]["nodes"] = [self.review]
+        # That merge puts #5 behind, and an update gives it fresh checks.
+        self.assertEqual(self.verbs(), ["merge 6", "update 5", "tell mill-land-1005-late"])
+
+    def test_a_step_that_fails_holds_nobody_up(self):
+        self.world["breaks"] = {"merge": "fail"}
+        self.assertEqual(self.verbs(), ["merge 5", "merge 6", "update 5"])
+        self.assertEqual(self.rc, 1)
+
+    def test_an_unreadable_one_doesn_t_stop_the_rest(self):
+        self.pr["down"] = True
+        self.assertEqual(self.verbs(), ["merge 6"])
+        self.assertEqual(self.rc, 1)
+
+
+class Telling(Case):
+    def late(self):
+        self.review["submittedAt"] = iso(NOW - 3 * HOUR)
+
+    def test_late_once_with_the_reason(self):
+        self.late()
+        self.pr["checks"] = [check_run("slow", None)]
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-late"])
+        self.assertIn("checks aren't done: slow", self.world["notes"][0]["body"])
+        self.assertEqual(self.verbs(), [])
+
+    def test_not_late_when_something_else_was_said(self):
+        self.late()
+        self.pr["live"]["mergeable"] = "CONFLICTING"
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-conflict"])
+        self.pr["live"].update(mergeable="MERGEABLE", isDraft=True)
+        self.assertEqual(self.verbs(), [])
+
+    def test_late_then_a_new_kind_of_trouble(self):
+        self.late()
+        self.pr["checks"] = [check_run(conclusion=None)]
+        self.verbs()
+        self.pr["checks"] = [check_run(conclusion="FAILURE", attempt=2)]
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-checks"])
+
+    def test_a_step_that_keeps_failing_is_told_when_late(self):
+        self.late()
+        self.world["breaks"] = {"merge": "fail"}
+        self.assertEqual(self.verbs(), ["merge 5", "tell mill-land-1005-late"])
+        self.assertIn("The next step, merge, failed", self.world["notes"][0]["body"])
+        self.assertEqual(self.rc, 1)
+
+    def test_a_task_closes_itself_once_it_is_moot(self):
+        self.pr["live"]["mergeable"] = "CONFLICTING"
+        self.verbs()
+        self.pr["live"]["reviews"]["nodes"].append({"databaseId": 8, "state": "APPROVED", "submittedAt": iso(NOW),
+                                                    "commit": self.review["commit"]})
+        self.assertEqual(self.verbs(), ["tell mill-land-8-conflict", "complete app#200"])
+
+    def test_skift_away_is_an_error_and_nothing_is_merged(self):
+        self.world["skift_down"] = True
+        self.assertEqual(self.verbs(), [])
+        self.assertEqual(self.rc, 1)
+
+
+class StoppedPartWay(Case):
+    """Each write lands and the script never hears of it, as when it's killed right after."""
+
+    def test_each_write(self):
+        self.commit("main", HOUR // 2, b="more\n")
+        self.world["breaks"] = {"update": "lost", "rerun": "lost", "merge": "lost", "create": "lost"}
+        self.assertEqual(self.verbs(), ["update 5"])
+        self.assertEqual(self.verbs(), [])
+        self.pr["checks"] = [check_run(conclusion="FAILURE")]
+        self.assertEqual(self.verbs(), ["rerun 905"])
+        self.assertEqual(self.verbs(), [])
+        self.pr["checks"][0].update(status="COMPLETED", conclusion="FAILURE")
+        self.assertEqual(self.verbs(), ["tell mill-land-1005-checks"])
+        self.assertEqual(self.verbs(), [])
+        self.green()
+        self.assertEqual(self.verbs(), ["merge 5", "complete app#200"])
+        self.assertEqual(self.verbs(), [])
+        self.assertEqual(len(self.world["notes"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
