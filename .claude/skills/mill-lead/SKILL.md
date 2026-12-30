@@ -26,6 +26,34 @@ Use `skift:skift` and `skift:epic` for skift, and the `mill` skill for mill's to
 3. Show Josh the titles, what blocks what, and which ones mill will take. File after he agrees, because a ready node that mill takes is a started one.
 4. Put every decision in the node's body. The prompt carries the body, the results of the nodes that blocked it, answered gates included, and unresolved comments. Comments came in 0.2.0, and past 32 KiB the oldest are dropped, so a decision that exists only in a comment can be missed.
 
+## Suggest what mill could take
+
+When Josh asks what mill could take, give him a short list he can answer in one reply. Only read until he picks.
+
+1. **Find the projects.** `scripts/install-mill-start --list` prints the repositories that get ticks. Keep those with `fair_game = ["mill"]` in `tiers.toml`. In `skift project list -o json`, take every project whose `vcs_url` is one of them, because a repository can have more than one.
+2. **Read their ready nodes.** `ready` already leaves out what is held, blocked or claimed. If the answer has a `next_page_token`, read on with `--page-token`.
+
+   ```bash
+   skift ready -p <project> --assignee-kind agent --view full -o json |
+     jq '.next_page_token, (.nodes[]? | select(.title | startswith("security-alerts:") | not)
+       | select(any(.labels[]?; IN("mill-ready", "mine", "untrusted-input")) | not))'
+   ```
+
+3. **Sort them.** Suggest a node only when all of these hold:
+   - The outcome is clear. "Decide", "look into" and "A or B" aren't outcomes.
+   - mill can check it. The repository's own tests, or one the change adds, can prove it in mill's box. A check that needs a Mac, a login, a live service or another repository can't run there.
+   - Nothing in it is for Josh: no decision, credential, deploy, wider permission, or post under his name.
+   - Its text may be public if the repository is, because the pull request can quote it.
+   - It's still true. Check this last, only on the few that are left. Fetch, then look at the files it names on the repository's `origin/main`, its merged pull requests, and the node's comments (`skift node show <ref> -o json`). Older nodes often describe something already fixed or removed.
+4. **Show at most five,** highest priority first, then oldest. For each, give the title and reference, what mill would change, and the check that proves it. If the body doesn't say those two, include the lines you'd add to it. Suggesting none is a good answer.
+5. **Then the near misses,** five at most: what stopped each, and the smallest change that would fix it. Count the rest by reason. List nodes that are already done apart, for Josh to close, and say how many `mill-ready` nodes already wait.
+
+Label only what he picks, because the next tick may start it. First add the lines he agreed to with `skift update <ref> --body - < <file>`, which replaces the body, so include what was there. Then read the node's labels again and set all of them, because `-l` replaces them too:
+
+```bash
+skift update <ref> -l mill-ready -l <each label it already has>
+```
+
 ## Watch
 
 Read the end of `~/.local/share/brined-almanac/mill-start.log` first. A `mill-start: WARNING` line there means the VM's checkout is behind `main`, so tell Josh that merged changes aren't in effect until `scripts/mill-vm-bootstrap` runs.
