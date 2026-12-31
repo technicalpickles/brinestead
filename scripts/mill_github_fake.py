@@ -129,6 +129,9 @@ def log(line):
 if "DELETE" in args:
     if sys.stdin.read() != "Authorization: Bearer FAKE-ADMIN-TOKEN\n" or args[-1] != "https://api.github.com/installation/token":
         sys.exit("curl fake: called wrong")
+    if (Path(os.environ["CASE"]) / "revoke-fails").exists():
+        assert "--fail" in args  # without it curl calls an error answer a revoked token
+        sys.exit("curl: (22) The requested URL returned error: 500")
     log("admin gone")
     sys.exit()
 headers = [Path(args[i + 1][1:]).read_text() for i, a in enumerate(args) if a == "-H" and args[i + 1][0] == "@"]

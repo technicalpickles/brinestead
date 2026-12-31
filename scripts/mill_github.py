@@ -166,7 +166,7 @@ umask 077
 token='' work=$(mktemp -d /run/mill-read.XXXXXX)
 finish() {
   [ -z "$token" ] || printf 'Authorization: Bearer %s\\n' "$token" \\
-    | curl -q -sS -o /dev/null --max-time 5 -X DELETE -H @- https://api.github.com/installation/token \\
+    | curl -q -sS --fail -o /dev/null --max-time 5 -X DELETE -H @- https://api.github.com/installation/token \\
     || echo "could not revoke a token; it lapses by itself within the hour" >&2
   rm -rf "$work"
 }
@@ -215,6 +215,8 @@ def read(repo, seconds, what, *args, as_admin=False):
     rc, out, err = start.in_vm(READ_AS_ADMIN if as_admin else READ, *repo.split("/"), str(seconds), what, *args,
                                timeout=seconds + WAITS, binary=True)
     if out.endswith(DONE):
+        if "could not revoke a token" in err:  # it was read, and the token is still good for up to an hour
+            print(f"mill_github: {err.strip()}", file=sys.stderr)
         return out.removesuffix(DONE)
     if rc == start.BUSY:
         raise Later(f"GitHub can't be read now: {', '.join(err.split())} is up, and the VM holds one repository's "

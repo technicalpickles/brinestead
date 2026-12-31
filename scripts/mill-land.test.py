@@ -615,6 +615,11 @@ class AdminRead(Case):
             self.assertNotIn("write", permissions)
         self.assertEqual(self.vm_log().count("admin gone"), 2)
 
+    def test_a_token_that_could_not_be_revoked_is_said(self):
+        (self.dir / "revoke-fails").touch()
+        self.assertEqual(self.verbs(), ["merge 5"], self.out)
+        self.assertIn("could not revoke a token", self.out)
+
     def test_not_minted_before_an_approval(self):
         self.pr["live"]["reviews"]["nodes"] = []
         self.verbs()
