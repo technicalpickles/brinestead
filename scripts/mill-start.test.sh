@@ -34,16 +34,26 @@ with open(case + "/landed", "a") as f:
     f.write(f"mill-land {' '.join(sys.argv[1:])}, calls before it: {open(case + '/calls').read().splitlines()}\n")
 sys.exit(1 if os.path.exists(case + "/land-fails") else 0)
 STUB
-# And a stub mill-validate, which takes longer than any case.
+# And a stub mill-validate, which nothing waits for. So it writes only in a case that made watch-validate, or
+# it could still be writing while the clean-up deletes. Whoever sees validate-calls sees all it had to say. It
+# goes on while hold-validate is there, and says so when nobody lets it go.
 cat >"$host/mill-validate" <<'STUB'
 #!/usr/bin/env python3
 import os, sys, time
-with open(os.environ["CASE"] + "/validate-calls", "a") as f:
-    f.write(" ".join([*sys.argv[1:], "leader" if os.getsid(0) == os.getpid() else "",
-                      "after" if os.path.getsize(os.environ["CASE"] + "/started") else ""]).rstrip() + "\n")
+case = os.environ["CASE"]
 print("stub mill-validate ran", flush=True)
-time.sleep(1)
-open(os.environ["CASE"] + "/validated", "w")
+if not os.path.exists(case + "/watch-validate"):
+    sys.exit()
+with open(case + "/validate-calls.new", "w") as f:
+    f.write(" ".join([*sys.argv[1:], "leader" if os.getsid(0) == os.getpid() else "",
+                      "after" if os.path.getsize(case + "/started") else ""]).rstrip() + "\n")
+os.rename(case + "/validate-calls.new", case + "/validate-calls")
+give_up = time.monotonic() + 60
+while os.path.exists(case + "/hold-validate"):
+    if time.monotonic() > give_up:
+        open(case + "/never-let-go", "w").close()
+        break
+    time.sleep(0.05)
 STUB
 
 # The VM's checkout: the real tick, with a budget rule that says what the case says.
@@ -308,27 +318,31 @@ run --dry-run sb
 check "a dry run doesn't run it" no "$([ -e "$CASE/landed" ] && echo yes || echo no)"
 
 # --- checking merged work ----------------------------------------------------------------------------
-# validating: waits for the stub to start, and prints how it was called.
+# validating: waits for the stub to start, and prints how it was called. The limit is only for one that never does.
 validating() {
-  for _ in $(seq 100); do
+  for _ in $(seq 600); do
     cat "$CASE/validate-calls" 2>/dev/null && return
     sleep 0.1
   done
 }
 new
+touch "$CASE/watch-validate" "$CASE/hold-validate"
 run sb
-check "starts mill-validate, and doesn't wait for it" "0 not yet" "$rc $([ -e "$CASE/validated" ] || echo not yet)"
+check "starts mill-validate, and doesn't wait for it" "0 still going" \
+  "$rc $([ -e "$CASE/never-let-go" ] || echo still going)"
 check "  after the tick, when idle, in a session launchd leaves alone" "--when-idle leader after" "$(validating)"
 check "  with a log of its own" "no yes" \
   "$(says "stub mill-validate" out) $(grep -q 'stub mill-validate ran' "$CASE"/state*/mill-validate.log && echo yes)"
+rm "$CASE/hold-validate"
 new
+touch "$CASE/watch-validate"
 echo 1 >"$CASE/status"
 run sb
 check "  even when no tick can start" "1 --when-idle leader" "$rc $(validating)"
 new
 run --dry-run sb
-sleep 0.5
-check "  not on a dry run" "0 no" "$rc $([ -e "$CASE/validate-calls" ] && echo yes || echo no)"
+# mill-start opens this log before it starts mill-validate, so there is nothing to wait for.
+check "  not on a dry run" "0 no" "$rc $([ -e "$CASE/state/mill-validate.log" ] && echo yes || echo no)"
 
 # --- several repositories ---------------------------------------------------------------------------
 # marked <repo>...: each repository named has one node a person marked for mill.
