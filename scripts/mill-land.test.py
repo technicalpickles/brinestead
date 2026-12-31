@@ -527,6 +527,21 @@ class JoshsLogin(Case):
         self.assertEqual(self.gh_calls(), [])
 
 
+    def test_a_vm_busy_for_a_day_is_told(self):
+        (self.dir / "up").write_text("mill-tick@other.service\n")
+        self.verbs()
+        self.unread_since(3 * HOUR)
+        self.assertEqual(self.verbs(), [], self.out)
+        self.unread_since(25 * HOUR)
+        self.assertEqual((self.verbs(), self.gh_calls()), (["tell 0-unreadable"], []), self.out)
+
+    def test_a_repository_spelled_two_ways(self):
+        self.add(6)
+        self.world["gates"][1]["body"] = self.world["gates"][1]["body"].replace("/app/", "/App/")
+        self.verbs()
+        self.assertIn("merge", self.out)
+
+
 class Checks(Case):
     def test_a_failure_is_rerun_once_and_then_told_once(self):
         self.pr["checks"] = [check_run(conclusion="FAILURE"), check_run("lint", "FAILURE")]

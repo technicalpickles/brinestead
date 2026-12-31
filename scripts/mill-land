@@ -84,6 +84,10 @@ finish = load_mill_finish()
 tick, Leave, run, github = finish.tick, finish.Leave, finish.run, finish.github
 
 LATE_SECONDS = 2 * 60 * 60
+# A VM that's down or busy is usually back within hours, and until then nobody knows whether Josh approved.
+UNASKED_SECONDS = 24 * 60 * 60
+# mill-start kills this script after 120 seconds. A read with the App that hangs has to fail, and be kept, before that.
+github.SECONDS, github.WAITS = 30, 15
 # How long a repository's own workflow gets to turn owner-approved green on a new head.
 STATUS_SECONDS = 10 * 60
 RETRY_SECONDS = 2
@@ -212,10 +216,15 @@ def waiting_on(repo, numbers):
         except (github.Stop, *ERRORS) as e:
             why[n] = e
     if more := sorted({m for found in others.values() for m in found}):
-        answer_more = github.ask(repo, [reviews(m) for m in more])
+        try:
+            answer_more = github.ask(repo, [reviews(m) for m in more])
+        except (github.Later, github.Stop) as e:
+            answer_more, failed = None, e
         for n, found in others.items():
             try:
-                if any(approved(m, answer_more) for m in found):
+                if found and answer_more is None:
+                    why[n] = failed
+                elif any(approved(m, answer_more) for m in found):
                     why[n] = None
             except (github.Stop, *ERRORS) as e:
                 why[n] = e
@@ -530,20 +539,20 @@ class Tasks:
         self.keep(repo, number, {"open": pr["state"] == "OPEN", "approval": approval["databaseId"] if approval else 0})
         return pr
 
-    def cannot_read(self, repo, number, gate, why, now):
-        """Tell Josh about a pull request once it hasn't been readable for LATE_SECONDS."""
+    def cannot_read(self, repo, number, gate, why, now, after=LATE_SECONDS):
+        """Tell Josh about a pull request once it hasn't been readable for that long."""
         self.looked.add((repo.lower(), number))
         last = {"open": True, "approval": 0, "since": now, **self.reads.get(f"{repo}#{number}", {})}
         self.keep(repo, number, last)
-        if last["open"] and now - last["since"] >= LATE_SECONDS:
+        if last["open"] and now - last["since"] >= after:
             pr = {"url": f"https://github.com/{repo}/pull/{number}", "number": number, "baseRefName": "main"}
             self.tell(repo, Step("stop", f"it can't be read: {why}", "unreadable", pr=pr, ref=gate["reference"],
                                  approval={"databaseId": last["approval"]}), late=True)
 
-    def unreadable(self, repo, number, gate, why, now):
+    def unreadable(self, repo, number, gate, why, now, after=LATE_SECONDS):
         """cannot_read(), where telling Josh can fail too."""
         try:
-            self.cannot_read(repo, number, gate, why, now)
+            self.cannot_read(repo, number, gate, why, now, after)
         except tick.Stop as e:
             say(f"could not tell Josh about {repo}#{number}: {e}", sys.stderr)
 
@@ -580,6 +589,8 @@ class Tasks:
                     continue
                 run("skift", "complete", ref, "--result", f"Moot: {why}. Completed by scripts/mill-land.")
                 say(f"completed {ref}: {why}")
+            except github.Later as e:
+                say(f"left {ref}: {e}")
             except (github.Stop, *ERRORS) as e:
                 ok = False
                 say(f"left {ref}: could not see whether it's moot: {e!r}", sys.stderr)
@@ -759,29 +770,40 @@ def main(argv):
                     by_repo.setdefault(named.group(1), []).append((int(named.group(2)), gate))
             tasks, ok, waiting = Tasks(state / "mill-land.reads.json", args.dry_run), True, {}
             # Every pull request a gate or an open task is about, one App token per repository.
-            numbers = {repo.lower(): (repo, {n for n, _ in gates}) for repo, gates in by_repo.items()}
+            numbers = {}
+            for repo, gates in by_repo.items():
+                numbers.setdefault(repo.lower(), (repo, set()))[1].update(n for n, _ in gates)
             for repo, number, _, _, node in tasks.filed:
                 if node["status"] == "open" and repo.split("/")[0] == tick.OWNER:
                     numbers.setdefault(repo.lower(), (repo, set()))[1].add(int(number))
+
+            def gates_of(key):
+                return [g for repo, gates in by_repo.items() if repo.lower() == key for g in gates]
+
             for key, (repo, found) in numbers.items():
                 try:
                     waiting[key] = waiting_on(repo, sorted(found))
                 except github.Later as e:
                     say(f"left {repo}: {e}")
+                    for number, gate in gates_of(key):
+                        tasks.unreadable(repo, number, gate, e, time.time(), UNASKED_SECONDS)
                 except (github.Stop, *ERRORS) as e:
                     ok = False
                     say(f"left {repo}: could not ask whether you approved: {e!r}", sys.stderr)
-                    for number, gate in by_repo.get(repo, []):
+                    for number, gate in gates_of(key):
                         tasks.unreadable(repo, number, gate, e, time.time())
             for repo, gates in by_repo.items():
                 if (asked := waiting.get(repo.lower())) is None:
                     continue
                 for number, gate in gates:
-                    if isinstance(why := asked[number], Exception):
+                    if isinstance(why := asked[number], github.Later):
+                        say(f"left {gate['reference']}: {why}")
+                        tasks.unreadable(repo, number, gate, why, time.time(), UNASKED_SECONDS)
+                    elif isinstance(why, Exception):
                         ok = False
                         say(f"left {gate['reference']}: could not ask whether you approved: {why!r}", sys.stderr)
                         tasks.unreadable(repo, number, gate, why, time.time())
-                    elif why:
+                    elif isinstance(why, str):
                         say(f"left {gate['reference']}: {why}")
                         tasks.keep(repo, number, {"open": why.endswith("approval"), "approval": 0})
                 gates = [(n, gate) for n, gate in gates if not asked[n]]
