@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Runs scripts/install-farmhand --systemd --print and checks the rendered units. Portable: it
-# never installs anything, so it needs neither systemd nor launchd.
+# Runs scripts/install-farmhand --print, for launchd and for systemd, and checks the rendered units
+# and that it wrote nothing. Portable: it never installs anything, so it needs neither systemd nor
+# launchd.
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TMP=$(mktemp -d)
@@ -27,6 +28,10 @@ check() {
 }
 
 "$here/install-farmhand" --systemd --print >"$TMP/out"
+
+"$here/install-farmhand" --print >"$TMP/plists"
+check "renders two LaunchAgents" test "$(grep -c '^<plist ' "$TMP/plists")" -eq 2
+check "--print writes nothing in HOME" test -z "$(ls -A "$HOME")"
 
 # Split on "# --- <filename>" header lines into one file per unit.
 mkdir -p "$TMP/units"

@@ -167,7 +167,7 @@ if ((systemd)); then
 fi
 
 domain=gui/$(id -u)
-mkdir -p "$log_dir"
+((print_only)) || mkdir -p "$log_dir"
 
 for i in "${!repos[@]}"; do
   repo=${repos[$i]}
