@@ -2,6 +2,8 @@
 
 Start with [README.md](README.md) for what this is and the guardrails, and [docs/vision.md](docs/vision.md) for why.
 
+Before you call a change done, use the `verify` skill (`.claude/skills/verify/SKILL.md`). It has the safe way to check each kind of change, and the scripts that start real runs.
+
 ## Upstream is shared, not someone else's
 
 brinestead (formerly brined-almanac) builds on [steading-ai/almanac](https://github.com/steading-ai/almanac), part of Steading (with skift, mill and thicket). Ivy and I collaborate on it: I have push and triage there and land PRs myself (the tracker `Resolve` effect, hyphenated workflow names, skift tracking).
