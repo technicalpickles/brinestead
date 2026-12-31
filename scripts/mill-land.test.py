@@ -511,6 +511,7 @@ class JoshsLogin(Case):
         self.world["prs"].append({**self.pr, "number": 6, "live": {**self.pr["live"],
                                   "url": f"https://github.com/{REPO}/pull/6"}})
         self.pr["live"] = {**self.pr["live"], "state": "CLOSED", "reviews": {"nodes": []}}
+        self.pr["head"] = self.git("rev-parse", "mill/app-1")
         self.assertEqual(self.verbs(), ["tell 1005-stray"], self.out)
 
     def test_a_busy_vm_waits_without_using_it(self):
