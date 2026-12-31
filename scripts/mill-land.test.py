@@ -57,7 +57,7 @@ def rest(p):
             "base": {"ref": p["live"]["baseRefName"], "repo": {"default_branch": "main"}}}
 if args[0] == "api" and "/pulls?state=all&" in args[1]:
     print(json.dumps([rest(p) for p in world["prs"] if args[1].endswith("&head=technicalpickles:" + p["branch"])]))
-elif args[0] == "api" and args[1].startswith("repos/technicalpickles/app/pulls/"):
+elif args[0] == "api" and args[1].lower().startswith("repos/technicalpickles/app/pulls/"):
     print(json.dumps(rest(pull(args[1].split("/")[-1]))))
 elif args[:2] == ["pr", "list"]:
     print(json.dumps([{"number": p["number"], "isCrossRepository": False} for p in world["prs"]
@@ -303,11 +303,11 @@ class Case(unittest.TestCase):
     def open_tasks(self):
         return [n["title"] for n in self.world["notes"] if n["status"] == "open"]
 
-    def unread_since(self, ago):
+    def unread_since(self, ago, clock="since"):
         """Make what's kept say that the pull request couldn't be read since then."""
         path = self.dir / "state/mill-land.reads.json"
         reads = json.loads(path.read_text())
-        reads[f"{REPO}#5"]["since"] = NOW - ago
+        reads[f"{REPO}#5"][clock] = NOW - ago
         path.write_text(json.dumps(reads))
 
     def green(self, pr=None):
@@ -530,16 +530,36 @@ class JoshsLogin(Case):
     def test_a_vm_busy_for_a_day_is_told(self):
         (self.dir / "up").write_text("mill-tick@other.service\n")
         self.verbs()
-        self.unread_since(3 * HOUR)
+        self.unread_since(3 * HOUR, "unasked")
         self.assertEqual(self.verbs(), [], self.out)
-        self.unread_since(25 * HOUR)
+        self.unread_since(25 * HOUR, "unasked")
         self.assertEqual((self.verbs(), self.gh_calls()), (["tell 0-unreadable"], []), self.out)
 
     def test_a_repository_spelled_two_ways(self):
         self.add(6)
         self.world["gates"][1]["body"] = self.world["gates"][1]["body"].replace("/app/", "/App/")
+        self.assertEqual(self.verbs(), ["merge 5", "update 6"], self.out)
+
+
+    def test_one_failed_read_after_a_busy_spell_is_not_late(self):
+        self.unapproved()
+        (self.dir / "up").write_text("mill-tick@other.service\n")
         self.verbs()
-        self.assertIn("merge", self.out)
+        self.unread_since(3 * HOUR, "unasked")
+        (self.dir / "up").unlink()
+        self.world["app_down"] = True
+        self.assertEqual(self.verbs(), [], self.out)
+
+    def test_a_busy_vm_at_the_second_question_keeps_the_stray_task(self):
+        self.approve(3 * HOUR)
+        self.world["prs"].append({**self.pr, "number": 6, "live": {**self.pr["live"],
+                                  "url": f"https://github.com/{REPO}/pull/6"}})
+        self.pr["live"] = {**self.pr["live"], "state": "CLOSED", "reviews": {"nodes": []}}
+        self.pr["head"] = self.git("rev-parse", "mill/app-1")
+        self.assertEqual(self.verbs(), ["tell 1005-stray"], self.out)
+        (self.dir / "up-next").write_text("mill-tick@other.service\n")
+        self.assertEqual(self.verbs(), [], self.out)
+        self.assertEqual(len(self.open_tasks()), 1)
 
 
 class Checks(Case):

@@ -87,7 +87,7 @@ LATE_SECONDS = 2 * 60 * 60
 # A VM that's down or busy is usually back within hours, and until then nobody knows whether Josh approved.
 UNASKED_SECONDS = 24 * 60 * 60
 # mill-start kills this script after 120 seconds. A read with the App that hangs has to fail, and be kept, before that.
-github.SECONDS, github.WAITS = 30, 15
+github.SECONDS, github.WAITS = 40, 10
 # How long a repository's own workflow gets to turn owner-approved green on a new head.
 STATUS_SECONDS = 10 * 60
 RETRY_SECONDS = 2
@@ -539,20 +539,20 @@ class Tasks:
         self.keep(repo, number, {"open": pr["state"] == "OPEN", "approval": approval["databaseId"] if approval else 0})
         return pr
 
-    def cannot_read(self, repo, number, gate, why, now, after=LATE_SECONDS):
+    def cannot_read(self, repo, number, gate, why, now, after=LATE_SECONDS, clock="since"):
         """Tell Josh about a pull request once it hasn't been readable for that long."""
         self.looked.add((repo.lower(), number))
-        last = {"open": True, "approval": 0, "since": now, **self.reads.get(f"{repo}#{number}", {})}
+        last = {"open": True, "approval": 0, clock: now, **self.reads.get(f"{repo}#{number}", {})}
         self.keep(repo, number, last)
-        if last["open"] and now - last["since"] >= after:
+        if last["open"] and now - last[clock] >= after:
             pr = {"url": f"https://github.com/{repo}/pull/{number}", "number": number, "baseRefName": "main"}
             self.tell(repo, Step("stop", f"it can't be read: {why}", "unreadable", pr=pr, ref=gate["reference"],
                                  approval={"databaseId": last["approval"]}), late=True)
 
-    def unreadable(self, repo, number, gate, why, now, after=LATE_SECONDS):
+    def unreadable(self, repo, number, gate, why, now, after=LATE_SECONDS, clock="since"):
         """cannot_read(), where telling Josh can fail too."""
         try:
-            self.cannot_read(repo, number, gate, why, now, after)
+            self.cannot_read(repo, number, gate, why, now, after, clock)
         except tick.Stop as e:
             say(f"could not tell Josh about {repo}#{number}: {e}", sys.stderr)
 
@@ -766,39 +766,35 @@ def main(argv):
             for gate in tick.skift_list("nodes", "node", "list", "--status", "open", "--label", tick.GATE_LABEL,
                                         "--view", "full"):
                 named = finish.GATE_PULL_REQUEST.search(gate.get("body", ""))
-                if named and named.group(1).lower() in modes:
-                    by_repo.setdefault(named.group(1), []).append((int(named.group(2)), gate))
+                if named and (repo := named.group(1).lower()) in modes:
+                    by_repo.setdefault(repo, []).append((int(named.group(2)), gate))
             tasks, ok, waiting = Tasks(state / "mill-land.reads.json", args.dry_run), True, {}
             # Every pull request a gate or an open task is about, one App token per repository.
-            numbers = {}
-            for repo, gates in by_repo.items():
-                numbers.setdefault(repo.lower(), (repo, set()))[1].update(n for n, _ in gates)
+            numbers, unasked = {repo: {n for n, _ in gates} for repo, gates in by_repo.items()}, False
             for repo, number, _, _, node in tasks.filed:
                 if node["status"] == "open" and repo.split("/")[0] == tick.OWNER:
-                    numbers.setdefault(repo.lower(), (repo, set()))[1].add(int(number))
-
-            def gates_of(key):
-                return [g for repo, gates in by_repo.items() if repo.lower() == key for g in gates]
-
-            for key, (repo, found) in numbers.items():
+                    numbers.setdefault(repo.lower(), set()).add(int(number))
+            for repo, found in numbers.items():
                 try:
-                    waiting[key] = waiting_on(repo, sorted(found))
+                    waiting[repo] = waiting_on(repo, sorted(found))
                 except github.Later as e:
                     say(f"left {repo}: {e}")
-                    for number, gate in gates_of(key):
-                        tasks.unreadable(repo, number, gate, e, time.time(), UNASKED_SECONDS)
+                    unasked = True
+                    for number, gate in by_repo.get(repo, []):
+                        tasks.unreadable(repo, number, gate, e, time.time(), UNASKED_SECONDS, "unasked")
                 except (github.Stop, *ERRORS) as e:
                     ok = False
                     say(f"left {repo}: could not ask whether you approved: {e!r}", sys.stderr)
-                    for number, gate in gates_of(key):
+                    for number, gate in by_repo.get(repo, []):
                         tasks.unreadable(repo, number, gate, e, time.time())
             for repo, gates in by_repo.items():
-                if (asked := waiting.get(repo.lower())) is None:
+                if (asked := waiting.get(repo)) is None:
                     continue
                 for number, gate in gates:
                     if isinstance(why := asked[number], github.Later):
                         say(f"left {gate['reference']}: {why}")
-                        tasks.unreadable(repo, number, gate, why, time.time(), UNASKED_SECONDS)
+                        unasked = True
+                        tasks.unreadable(repo, number, gate, why, time.time(), UNASKED_SECONDS, "unasked")
                     elif isinstance(why, Exception):
                         ok = False
                         say(f"left {gate['reference']}: could not ask whether you approved: {why!r}", sys.stderr)
@@ -808,11 +804,11 @@ def main(argv):
                         tasks.keep(repo, number, {"open": why.endswith("approval"), "approval": 0})
                 gates = [(n, gate) for n, gate in gates if not asked[n]]
                 try:
-                    ok = land(repo, modes[repo.lower()], gates, tasks, time.time()) and ok
+                    ok = land(repo, modes[repo], gates, tasks, time.time()) and ok
                 except ERRORS as e:
                     ok = False
                     say(f"stopped part way through {repo}: {e!r}", sys.stderr)
-            ok = tasks.close_moot(all_read=ok, waiting=waiting) and ok
+            ok = tasks.close_moot(all_read=ok and not unasked, waiting=waiting) and ok
             return 0 if ok else 1
     except (tick.Stop, OSError) as e:
         say(f"FAILED: {e}", sys.stderr)
