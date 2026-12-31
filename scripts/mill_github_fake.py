@@ -11,8 +11,12 @@ steers it by files in $CASE:
   mint-fails    the token unit fails, and as in systemd nothing runs and the exit status is 0
   slow          the read takes longer than it may
 
-`github-api <path>` on PATH answers curl: the status on its first line, then the body. $CASE/vm-log gets a line for
-each token minted, each GET, each token gone, and what each unit ran as.
+  admin-mint-fails    a token of the read's own can't be minted
+  ungranted     mill's App lacks a permission that a token of the read's own asks for
+
+`github-api <path>` on PATH answers curl: the status on its first line, then the body. For GraphQL the path is
+`graphql`, and the request is on stdin. $CASE/vm-log gets a line for each token minted, each GET, each token gone, and
+what each unit ran as. A token of a read's own is `admin mint <permissions>` and `admin gone` there.
 """
 
 import sys
@@ -27,7 +31,9 @@ case $1 in
     [ "${*:2:6}" = "mill-runner -u root bash -s --" ] || { echo "orb fake: unexpected $*" >&2; exit 64; }
     [ "$vm" = running ] || { echo "orb fake: this would start a stopped VM" >&2; exit 64; }
     echo "args ${*:8}" >>"$CASE/vm-log"
+    mkdir -p "$CASE/run"
     sed -e "s|/run/|$CASE/run/|g" -e "s|PATH=/usr/bin:/bin|PATH=FAKE:$PATH|" -e "s|sleep 0.2|sleep 0.01|" \
+      -e "s|sleep 2|sleep 0.01|" -e "s|/usr/local/lib/mill-token/|FAKE/|" -e "s|</etc/mill-token/op-token|echo SERVICE-ACCOUNT|" \
       | PATH="FAKE:$PATH" bash "${@:6}" ;;
   *) exit 64 ;;
 esac
@@ -77,6 +83,15 @@ props = dict(options[i + 1].split("=", 1) for i, a in enumerate(options) if a ==
 # Stands in for the tests' own github.com, which git's settings point elsewhere.
 if os.environ.get("FAKE_GITCONFIG"):
     env["GIT_CONFIG_GLOBAL"] = os.environ["FAKE_GITCONFIG"]
+if "BindsTo" not in props:  # its token comes on stdin, and mill's units don't matter to it
+    if "SupplementaryGroups" in props or "FAKE-ADMIN" in " ".join(args):
+        sys.exit("systemd-run fake: that token is in mill's reach")
+    runtime = case / "run" / props["RuntimeDirectory"]
+    runtime.mkdir(parents=True)
+    env["RUNTIME_DIRECTORY"] = str(runtime)
+    rc = 124 if (case / "slow").exists() else subprocess.run(["bash", *command[1:]], env=env).returncode
+    shutil.rmtree(runtime)
+    sys.exit(rc)
 name = props["BindsTo"].removeprefix("mill-token@").removesuffix(".service")
 def log(line):
     with open(case / "vm-log", "a") as f:
@@ -105,15 +120,37 @@ sys.exit(rc)
 '''
 
 CURL = r'''#!/usr/bin/env python3
-import subprocess, sys
+import os, subprocess, sys
 from pathlib import Path
 args = sys.argv[1:]
+def log(line):
+    with open(Path(os.environ["CASE"]) / "vm-log", "a") as f:
+        f.write(line + "\n")
+if "DELETE" in args:
+    if sys.stdin.read() != "Authorization: Bearer FAKE-ADMIN-TOKEN\n" or args[-1] != "https://api.github.com/installation/token":
+        sys.exit("curl fake: called wrong")
+    log("admin gone")
+    sys.exit()
 headers = [Path(args[i + 1][1:]).read_text() for i, a in enumerate(args) if a == "-H" and args[i + 1][0] == "@"]
-if headers != ["Authorization: Bearer FAKE-TOKEN\n"] or "FAKE-TOKEN" in " ".join(args) or args[0] != "-q":
+tokens = ["Authorization: Bearer FAKE-TOKEN\n"], ["Authorization: Bearer FAKE-ADMIN-TOKEN\n"]
+if headers not in tokens or "-TOKEN" in " ".join(args) or args[0] != "-q":
     sys.exit("curl fake: called wrong")
-status, _, body = subprocess.run(["github-api", args[-1].removeprefix("https://api.github.com/")], check=True,
-                                 capture_output=True, text=True).stdout.partition("\n")
+path = args[-1].removeprefix("https://api.github.com/")
+env = {**os.environ, "AS_ADMIN": "yes" if headers == tokens[1] else ""}
+status, _, body = subprocess.run(["github-api", path], check=True, stdout=subprocess.PIPE, text=True, env=env,
+                                 stdin=None if path == "graphql" else subprocess.DEVNULL).stdout.partition("\n")
 sys.stdout.write(f"{body}\n{status}")
+'''
+
+MINTER = r'''#!/usr/bin/env bash
+[ "$OP_SERVICE_ACCOUNT_TOKEN" = SERVICE-ACCOUNT ] && [ -d "$HOME" ] && [ "$1 $2 $3" = "--vault mill-runner --permissions" ] || exit 64
+if [ -e "$CASE/ungranted" ]; then
+  echo "github-app-token: minting a token for $5: HTTP 422: The permissions requested are not granted to this installation." >&2
+  exit 1
+fi
+[ ! -e "$CASE/admin-mint-fails" ] || { echo "github-app-token: op could not read it" >&2; exit 1; }
+echo "admin mint $4" >>"$CASE/vm-log"
+echo FAKE-ADMIN-TOKEN
 '''
 
 
@@ -122,7 +159,7 @@ def install(into):
     into, vm = Path(into).resolve(), Path(into).resolve() / "fake-vm"
     vm.mkdir(parents=True)
     for path, text in {into / "orb": ORB.replace("FAKE", str(vm)), vm / "systemctl": SYSTEMCTL, vm / "curl": CURL,
-                       vm / "systemd-run": SYSTEMD_RUN, vm / "timeout": '#!/bin/sh\nshift\nexec "$@"\n'}.items():
+                       vm / "systemd-run": SYSTEMD_RUN, vm / "github-app-token": MINTER, vm / "timeout": '#!/bin/sh\nshift\nexec "$@"\n'}.items():
         path.write_text(text)
         path.chmod(0o755)
 
