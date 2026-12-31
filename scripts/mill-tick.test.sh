@@ -28,6 +28,8 @@ CLAUDE_TOKEN=sk-ant-stubclaudetoken
 SIDECAR=mill/vm/box/sidecar/dist/main.js
 ADDRESS=http://skift.test:7777
 export ALMANAC_MILL_LOG_DIR=$TMP/log ALMANAC_BUDGET_TRANSCRIPTS=$TMP/transcripts
+# mise keeps what it trusts under XDG_STATE_HOME. Without this its python3 shim refuses to run on a Mac.
+export MISE_STATE_DIR="${MISE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/mise}"
 export XDG_STATE_HOME=$TMP/state SKIFT_ADDRESS=$ADDRESS CREDENTIALS_DIRECTORY=$TMP/creds
 unset MILL_SIDECAR SKIFT_SOCKET SKIFT_CONFIG SKIFT_PROJECT
 mkdir -p "$ALMANAC_BUDGET_TRANSCRIPTS"
