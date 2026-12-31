@@ -13,9 +13,11 @@ repository one step further, and scripts/mill-finish takes a pull request from m
 
 One pull request at a time holds a repository's lane, so they don't keep knocking each other behind.
 
-Josh's gh login asks them to approve each use when launchd runs this. So it first asks with mill's App login
-(scripts/mill_github.py) whether Josh approved each pull request, and uses gh only for those they did. While the VM
-is down or works on another repository, that can't be asked, and everything waits for the next run.
+Josh's gh login asks them to approve each use when launchd runs this. So gh only writes here: update, rerun and merge.
+All it reads, it reads with mill's App login (scripts/mill_github.py). First it asks whether Josh approved each pull
+request, then looks closer at those they did. That look reads the branch's protection, which takes a token with
+Administration: read. mill never gets that one. While the App lacks the permission nothing is merged, and Josh gets a
+task that says so. While the VM is down or works on another repository, everything waits for the next run.
 
 Josh's approval holds while all that came after it is clean merges of the base branch: git, given the same
 two parents, has to get the very same files. GitHub's own record isn't enough, because it moves an approval
@@ -26,7 +28,7 @@ It never merges where the base branch requires no checks, because then nothing s
 Josh hears why an approved pull request isn't merged, by a task in the work's skift project:
 
   at once                  checks that failed twice, a conflict, a cancelled approval, a lock that wants a new
-                           approval, a rule it doesn't know, no required checks
+                           approval, a rule it doesn't know, no required checks, a permission the App lacks
   LATE_SECONDS after the   anything else, a pull request that can't be read or that its gate doesn't lead to
   approval                 included. When the approval can't be read either, LATE_SECONDS after that began
   never                    one that is merged or closed, and one whose work was closed on purpose
@@ -90,8 +92,6 @@ UNASKED_SECONDS = 24 * 60 * 60
 github.SECONDS, github.WAITS = 40, 10
 # How long a repository's own workflow gets to turn owner-approved green on a new head.
 STATUS_SECONDS = 10 * 60
-RETRY_SECONDS = 2
-REMOTE = "https://github.com/{repo}.git"
 LABEL = "mill-land"
 MARKER = re.compile(r"^mill-land: https://github\.com/(\S+)/pull/(\d+) approval (\d+) ([a-z0-9 -]+)$", re.M)
 OWNER_STATUS = "owner-approved"  # .github/owner-approved: green when Josh approved the exact head
@@ -100,7 +100,7 @@ PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 # says --merge, which also keeps the commits that were approved and tested.
 METHODS = {"within-rules": "--squash", "past-admins-only": "--merge"}
 # What reading a pull request can raise.
-ERRORS = (tick.Stop, AttributeError, KeyError, TypeError, ValueError)
+ERRORS = (tick.Stop, github.Stop, github.Later, AttributeError, KeyError, TypeError, ValueError)
 # The ruleset rules "past-admins-only" may merge past (update) or that a merge can't break.
 ADMIN_LOCK_RULES = {"update", "deletion", "non_fast_forward"}
 QUERY = """
@@ -126,7 +126,7 @@ query($owner: String!, $name: String!, $number: Int!) {
         nodes {
           __typename
           ... on CheckRun { name status conclusion startedAt
-                            checkSuite { workflowRun { databaseId runAttempt workflow { name } } } }
+                            checkSuite { app { slug } workflowRun { databaseId runAttempt workflow { name } } } }
           ... on StatusContext { context state }
         }
       } } } } }
@@ -144,6 +144,7 @@ class Step:
     kind: str  # of reason. Josh hears of those in AT_ONCE now, and of the rest when it's late
     about: str = ""  # what tells two reasons of one kind apart
     args: tuple = ()  # gh's flags for merge, the workflow runs for rerun
+    seen: "Look" = None
     pr: dict = None
     approval: dict = None
     current: bool = False  # not behind its base branch
@@ -165,24 +166,19 @@ def say(text, to=sys.stdout):
     print(f"{datetime.now().astimezone().isoformat(timespec='seconds')} mill-land: {text}", file=to, flush=True)
 
 
-def ask(path):
-    """What GitHub's API answers Josh. Only for a pull request that waiting_on() passed."""
-    return json.loads(run("gh", "api", path))
-
-
 def seconds(at):
     return datetime.fromisoformat(at).timestamp()
 
 
-# --- whether Josh's login is needed ----------------------------------------------------------------
+# --- whether Josh approved it ---------------------------------------------------------------------
 
 
 def waiting_on(repo, numbers):
-    """{number: why Josh's login isn't needed for it, or None when it is}, asked with mill's App login. A number
-    GitHub didn't answer for gets what was raised instead.
+    """{number: why there's nothing to look at closer, or None when there is}. A number GitHub didn't answer for gets
+    what was raised instead.
 
-    It's needed once Josh approved the pull request, or, when that one is closed, another open one from its branch.
-    This only says where to look. next_step() reads the approval again, as Josh, before anything is done on it."""
+    There is once Josh approved the pull request, or, when that one is closed, another open one from its branch.
+    This only says where to look. next_step() reads the approval again before anything is done on it."""
     listed = f"repos/{repo}/pulls?state=open&per_page=100"
 
     def pull(n):
@@ -234,17 +230,111 @@ def waiting_on(repo, numbers):
 # --- reading GitHub -------------------------------------------------------------------------------
 
 
-def read(repo, number):
-    """What GitHub says about a pull request now. It works out `mergeable` when asked, so ask again for a
-    moment."""
+def query(repo, number):
     owner, name = repo.split("/")
-    for attempt in (1, 2, 3):
-        data = json.loads(run("gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"owner={owner}",
-                              "-f", f"name={name}", "-F", f"number={number}"))["data"]["repository"]
-        pr = data["pullRequest"]
-        if pr["state"] != "OPEN" or pr["mergeable"] != "UNKNOWN" or attempt == 3:
-            return pr
-        time.sleep(RETRY_SECONDS)
+    return github.query(QUERY, owner=owner, name=name, number=number)
+
+
+def pull_request(answer, asked):
+    if not (pr := answer(asked)["data"]["repository"]["pullRequest"]):
+        raise tick.Stop("GitHub knows no such pull request")
+    return pr
+
+
+def read(repo, *numbers):
+    """A function from a number to what GitHub says about that pull request now."""
+    asked = {n: query(repo, n) for n in numbers}
+    answer = github.ask(repo, list(asked.values())) if asked else None
+    return lambda number: pull_request(answer, asked[number])
+
+
+@dataclass(frozen=True)
+class Pull:
+    """Which pull request to look at, and where it was when it was found."""
+    number: int
+    base: str
+    head: str
+
+
+class Look:
+    """All that GitHub says now about one pull request that Josh approved. A part that couldn't be read raises Stop
+    when it's used."""
+
+    def __init__(self, repo, pull, with_commits):
+        base = quote(pull.base, safe="")
+        self.pull, self.with_commits = pull, with_commits
+        self.rules_path = f"repos/{repo}/rules/branches/{base}?per_page=100"
+        self.protection_path = f"repos/{repo}/branches/{base}/protection"
+        self.query = query(repo, pull.number)
+        self.compare_path = f"repos/{repo}/compare/{base}...{pull.head}?per_page=1"
+        self.commits_asked = github.commits(pull.base, pull.head)
+        self.answer = None
+
+    @property
+    def asks(self):
+        """In this order, so that what can change at any moment is read last, right before a merge."""
+        return [*([self.commits_asked] if self.with_commits else []), self.rules_path, self.protection_path, self.query,
+                self.compare_path]
+
+    @property
+    def pr(self):
+        pr = pull_request(self.answer, self.query)
+        if (pr["baseRefName"], pr["headRefOid"]) != (self.pull.base, self.pull.head):
+            raise tick.Stop(f"{pr['url']} moved while it was being read")
+        return pr
+
+    @property
+    def behind(self):
+        behind = self.answer(self.compare_path)["behind_by"]
+        if type(behind) is not int:
+            raise tick.Stop("GitHub didn't say how far behind it is")
+        return behind
+
+    @property
+    def rules(self):
+        rules = self.answer(self.rules_path)
+        if len(rules) >= 100:
+            raise tick.Stop(f"{self.pull.base} has more rules than one page")
+        return rules
+
+    @property
+    def protection(self):
+        try:
+            return self.answer(self.protection_path)
+        except github.Refused as e:
+            if e.status == "404" and "Branch not protected" in e.message:
+                return {}
+            raise
+
+    @property
+    def commits(self):
+        if not self.with_commits:
+            raise tick.Stop("it was pushed to while it was being read")
+        return self.answer(self.commits_asked)
+
+
+def look(repo, pulls, with_commits=()):
+    """{number: its Look} for these Pulls, read at one moment with one token. The commits are read too for the numbers
+    in with_commits, and for each that turns out to need them, which is then looked at afresh."""
+    def at(pulls, with_commits):
+        looks = {p.number: Look(repo, p, p.number in with_commits) for p in pulls}
+        # Two can share a base branch, and so its rules.
+        answer = github.ask(repo, list(dict.fromkeys(a for v in looks.values() for a in v.asks)), as_admin=True)
+        for v in looks.values():
+            v.answer = answer
+        return looks
+
+    def needs_commits(seen):
+        try:
+            approval = approval_of(seen.pr)
+            return not seen.with_commits and seen.pr["state"] == "OPEN" and approval and pushed_since(seen.pr, approval)
+        except ERRORS:
+            return False  # judge() meets the same error
+
+    looks = at(pulls, with_commits)
+    if more := [v.pull for v in looks.values() if needs_commits(v)]:
+        looks |= at(more, {p.number for p in more})
+    return looks
 
 
 def verdict_of(pr):
@@ -269,18 +359,23 @@ def commented_after(pr, at):
         any((c["author"] or {}).get("login") == tick.OWNER and c["createdAt"] > at for c in pr["comments"]["nodes"])
 
 
-def changed_since(repo, pr, approval):
+def pushed_since(pr, approval):
+    """Whether its head isn't simply the commit that Josh approved."""
+    return (approval["commit"] or {}).get("oid") != pr["headRefOid"] or \
+        seconds(pr["commits"]["nodes"][0]["commit"]["committedDate"]) > seconds(approval["submittedAt"])
+
+
+def changed_since(seen, pr, approval):
     """What was pushed after the approval besides clean merges of the base branch, or None.
 
     GitHub moves an approval to a new head when it finds the same change there, so the commit it names can be
     newer than the approval. Every commit down to one that Josh can have seen has to be a clean merge."""
-    head, at = pr["headRefOid"], seconds(approval["submittedAt"])
-    named = (approval["commit"] or {}).get("oid")
-    if named == head and seconds(pr["commits"]["nodes"][0]["commit"]["committedDate"]) <= at:
+    if not pushed_since(pr, approval):
         return None
-    base = pr["baseRefName"]
+    head, at, base = pr["headRefOid"], seconds(approval["submittedAt"]), pr["baseRefName"]
+    named = (approval["commit"] or {}).get("oid")
     with tempfile.TemporaryDirectory(prefix="mill-land-") as folder:
-        # Nobody's git settings: they could send the fetch elsewhere or change how a merge comes out.
+        # Nobody's git settings: they could change how a merge comes out.
         env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 
         def git(*args, may_fail=False):
@@ -290,8 +385,11 @@ def changed_since(repo, pr, approval):
             return rc, out.strip()
 
         git("init", "--quiet", "--bare")
-        git("-c", "credential.helper=!gh auth git-credential", "fetch", "--quiet", "--no-tags",
-            REMOTE.format(repo=repo), f"+refs/heads/{base}:refs/heads/base", f"+{head}:refs/heads/head")
+        bundle = Path(folder) / "commits.bundle"
+        bundle.write_bytes(seen.commits)
+        git("fetch", "--quiet", "--no-tags", str(bundle), "+refs/heads/*:refs/heads/*")
+        if git("rev-parse", "refs/heads/head")[1] != head:
+            raise tick.Stop("the commits that were read aren't those of its head")
         commit, reached = head, False
         while True:
             made, tree, *parents = git("show", "--no-patch", "--format=%ct %T %P", commit)[1].split()
@@ -319,7 +417,11 @@ def checks(pr):
         raise tick.Stop(f"{pr['url']} has more checks than one page")
     newest = {}
     for c in sorted(rollup["contexts"]["nodes"], key=lambda c: c.get("startedAt") or "~"):
-        workflow = ((c.get("checkSuite") or {}).get("workflowRun") or {}).get("workflow") or {}
+        suite = c.get("checkSuite") or {}
+        workflow = (suite.get("workflowRun") or {}).get("workflow") or {}
+        # Without it, checks of one name in two workflows look like one, and a failed one could hide.
+        if (suite.get("app") or {}).get("slug") == "github-actions" and not workflow.get("name"):
+            raise tick.Stop(f"GitHub doesn't say which workflow {pr['url']}'s check {c['name']} is of")
         newest[(workflow.get("name"), c.get("name") or c.get("context"))] = c
     failed, rerun, running, owner_waits, passed = [], [], [], False, set()
     for (_, name), c in newest.items():
@@ -340,16 +442,10 @@ def checks(pr):
     return sorted(failed), sorted(set(rerun)), sorted(running), owner_waits, passed
 
 
-def base_rules(repo, pr):
+def base_rules(seen):
     """(the checks the base branch requires, its rules that --admin mustn't skip). GitHub doesn't say which rule
     makes it call a pull request BLOCKED."""
-    base = quote(pr["baseRefName"], safe="")
-    pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{repo}/rules/branches/{base}"))
-    rules = [r for page in pages for r in page]
-    rc, out, err = tick.tool("gh", ["gh", "api", f"repos/{repo}/branches/{base}/protection"], 60)
-    if rc != 0 and "Branch not protected" not in out + err:
-        raise tick.Stop(f"gh failed (rc={rc}): {err.strip()[-300:]}")
-    protection = json.loads(out) if rc == 0 else {}
+    rules, protection = seen.rules, seen.protection
     required = {*(protection.get("required_status_checks") or {}).get("contexts", []),
                 *(c["context"] for r in rules if r["type"] == "required_status_checks"
                   for c in r["parameters"]["required_status_checks"])}
@@ -365,7 +461,7 @@ def base_rules(repo, pr):
 # --- the next step --------------------------------------------------------------------------------
 
 
-def next_step(repo, pr, approval, mode, gate, now):
+def next_step(seen, pr, approval, mode, gate, now):
     """The Step for an open pull request that Josh approved."""
     at = approval["submittedAt"]
     if any(e["createdAt"] >= at for e in pr["timelineItems"]["nodes"]):
@@ -380,7 +476,7 @@ def next_step(repo, pr, approval, mode, gate, now):
         finish.untouched(gate["reference"])
     except Leave as e:
         return Step("stop", f"of its gate {gate['reference']}: {e}", "gate", str(e))
-    if changed := changed_since(repo, pr, approval):
+    if changed := changed_since(seen, pr, approval):
         return Step("stop", f"something was pushed after you approved it: {changed}", "changed")
 
     base = pr["baseRefName"]
@@ -394,9 +490,7 @@ def next_step(repo, pr, approval, mode, gate, now):
         return Step("stop", f"these checks failed, and a rerun didn't help: {names}", "checks", names)
     if pr["mergeable"] != "MERGEABLE":
         return Step("wait", "GitHub hasn't said whether it merges", "unknown")
-    behind = run("gh", "api", f"repos/{repo}/compare/{quote(base, safe='')}...{pr['headRefOid']}",
-                 "--jq", ".behind_by").strip()
-    if behind != "0":
+    if behind := seen.behind:
         return Step("update", f"it's {behind} behind {base}", "behind")
     if running:  # a workflow can only be rerun once all of it has ended
         return Step("wait", f"checks aren't done: {', '.join(running)}", "running", current=True)
@@ -404,15 +498,15 @@ def next_step(repo, pr, approval, mode, gate, now):
         return Step("rerun", "a check failed for the first time on this head", "rerun", args=tuple(rerun), current=True)
     if not passed - {OWNER_STATUS}:
         return Step("wait", "no check has passed", "missing", current=True)
-    step = past_the_rules(repo, pr, at, mode, owner_waits, passed, now)
+    step = past_the_rules(seen, pr, at, mode, owner_waits, passed, now)
     step.current = True
     return step
 
 
-def past_the_rules(repo, pr, approved_at, mode, owner_waits, passed, now):
+def past_the_rules(seen, pr, approved_at, mode, owner_waits, passed, now):
     """Merge, or what the base branch's rules still want. All else is met."""
     state, method, base = pr["mergeStateStatus"], METHODS[mode], pr["baseRefName"]
-    required, more = base_rules(repo, pr)
+    required, more = base_rules(seen)
     if not required - {OWNER_STATUS}:
         return Step("stop", f"{base} requires no checks, so nothing says that its tests ran", "unchecked")
     missing = required - passed
@@ -435,17 +529,18 @@ def past_the_rules(repo, pr, approved_at, mode, owner_waits, passed, now):
     return Step("stop", f"GitHub calls it {state}, and no rule that {mode} covers explains that", "rule", state)
 
 
-def judge(repo, gate, pr, mode, now):
+def judge(gate, seen, mode, now):
     """One pull request's Step, or raise Leave when there is no approval to land it on."""
+    pr = seen.pr
     if pr["state"] != "OPEN":
         raise Leave(f"{pr['url']} is {pr['state'].lower()}")
     if not (approval := approval_of(pr)):
         raise Leave(f"{pr['url']} waits for {tick.OWNER}'s approval")
     try:
-        step = next_step(repo, pr, approval, mode, gate, now)
+        step = next_step(seen, pr, approval, mode, gate, now)
     except ERRORS as e:
         step = Step("stop", f"something about it can't be read: {e}", "unreadable")
-    step.pr, step.approval, step.ref = pr, approval, gate["reference"]
+    step.seen, step.pr, step.approval, step.ref = seen, pr, approval, gate["reference"]
     step.since = max(seconds(approval["submittedAt"]),
                      seconds(pr["commits"]["nodes"][0]["commit"]["committedDate"]))
     return step
@@ -475,7 +570,11 @@ WORDS = {
                   "required on {base}."),
     "unreadable": ("{name} can't land: scripts/mill-land can't read it",
                    "Merge it yourself if it's approved and fine. `scripts/mill-land --dry-run` in brinestead shows "
-                   "whether it can be read again. If every pull request is like this, try `gh auth status`."),
+                   "whether it can be read again."),
+    "ungranted": ("Give mill's GitHub App Administration: read, or merge {name} yourself",
+                  "On github.com: Settings, Developer settings, GitHub Apps, technicalpickles-mill, Permissions & events, "
+                  "Repository permissions, Administration: Read-only, Save changes. Then accept it: Settings, "
+                  f"Applications, Installed GitHub Apps, technicalpickles-mill, Review request. {LANDS}"),
     "stray": ("{name} is approved, and its mill gate doesn't lead to it",
               "Merge it yourself if you still want it, or close it. scripts/mill-land only merges the pull request "
               "that an open gate of open work leads to."),
@@ -493,6 +592,7 @@ class Tasks:
         nodes = tick.skift_list("nodes", "node", "list", "-l", LABEL, "--view", "full")
         self.filed = [(*m.groups(), n) for n in nodes if (m := MARKER.search(n.get("body", "")))]
         self.looked = set()  # the (repository, number)s that an open gate of open work led to in this run
+        self.unread = set()  # those of them that couldn't be read
         self.file = file
         try:
             self.reads = json.loads(file.read_text())
@@ -531,22 +631,25 @@ class Tasks:
                 "--request-id", f"mill-land-{name}-{approval}-{step.reason}")
         say(f"told Josh: {title}. Why: {step.why}")
 
-    def read(self, repo, number):
-        """read(), and keep what matters when the next one fails."""
-        self.looked.add((repo.lower(), number))
-        pr = read(repo, number)
+    def saw(self, repo, pr):
+        """Keep what matters of a pull request when its next read fails."""
+        self.looked.add((repo.lower(), pr["number"]))
         approval = approval_of(pr)
-        self.keep(repo, number, {"open": pr["state"] == "OPEN", "approval": approval["databaseId"] if approval else 0})
-        return pr
+        self.keep(repo, pr["number"],
+                  {"open": pr["state"] == "OPEN", "approval": approval["databaseId"] if approval else 0})
 
     def cannot_read(self, repo, number, gate, why, now, after=LATE_SECONDS, clock="since"):
-        """Tell Josh about a pull request once it hasn't been readable for that long."""
+        """Tell Josh about a pull request once it hasn't been readable for that long, or at once when only they can
+        change that."""
         self.looked.add((repo.lower(), number))
+        self.unread.add((repo.lower(), number))
+        ungranted = isinstance(why, github.NotGranted)
         last = {"open": True, "approval": 0, clock: now, **self.reads.get(f"{repo}#{number}", {})}
         self.keep(repo, number, last)
-        if last["open"] and now - last[clock] >= after:
+        if last["open"] and (ungranted or now - last[clock] >= after):
             pr = {"url": f"https://github.com/{repo}/pull/{number}", "number": number, "baseRefName": "main"}
-            self.tell(repo, Step("stop", f"it can't be read: {why}", "unreadable", pr=pr, ref=gate["reference"],
+            kind = "ungranted" if ungranted else "unreadable"
+            self.tell(repo, Step("stop", f"it can't be read: {why}", kind, pr=pr, ref=gate["reference"],
                                  approval={"databaseId": last["approval"]}), late=True)
 
     def unreadable(self, repo, number, gate, why, now, after=LATE_SECONDS, clock="since"):
@@ -568,7 +671,16 @@ class Tasks:
 
     def close_moot(self, all_read, waiting):
         """Complete the tasks that no longer wait for anything. Returns whether all of it worked."""
-        ok = True
+        ok, about = True, {}
+        for repo, number, *_, node in self.filed:
+            asked = waiting.get(repo.lower())
+            if node["status"] == "open" and asked and asked.get(int(number), "") is None:
+                about.setdefault(repo.lower(), set()).add(int(number))
+        for repo, numbers in about.items():
+            try:
+                about[repo] = read(repo, *numbers)
+            except ERRORS as e:
+                about[repo] = e
         for repo, number, approval, _, node in self.filed:
             if node["status"] != "open" or repo.split("/")[0] != tick.OWNER:
                 continue
@@ -582,7 +694,7 @@ class Tasks:
                     url = f"https://github.com/{repo}/pull/{number}"
                     if why.endswith("approval") and approval != "0":
                         why = f"your approval of {url} no longer stands"
-                elif not (why := self.moot(repo, int(number), approval, all_read)):
+                elif not (why := self.moot(repo, int(number), approval, all_read, about[repo.lower()])):
                     continue
                 if self.dry_run:
                     say(f"dry run: would complete {ref}: {why}")
@@ -596,13 +708,15 @@ class Tasks:
                 say(f"left {ref}: could not see whether it's moot: {e!r}", sys.stderr)
         return ok
 
-    def moot(self, repo, number, approval, all_read):
+    def moot(self, repo, number, approval, all_read, reader):
         """Why a task has nothing left to say, or None."""
-        pr = read(repo, number)
+        if isinstance(reader, Exception):
+            raise reader
+        pr = reader(number)
         if pr["state"] != "OPEN":
             return f"{pr['url']} is {pr['state'].lower()}"
         if approval == "0":
-            return f"{pr['url']} can be read again"
+            return None if (repo.lower(), number) in self.unread else f"{pr['url']} can be read again"
         verdict = verdict_of(pr)
         if verdict and str(verdict["databaseId"]) != approval:
             return f"you reviewed {pr['url']} again"
@@ -623,7 +737,9 @@ def act(repo, step, mode, gate, now, dry_run):
     pr, head = step.pr, step.pr["headRefOid"]
     if step.do == "merge" and not dry_run:
         # The others were read since, and a comment or a push may have come in.
-        fresh = judge(repo, gate, read(repo, pr["number"]), mode, now)
+        pull = step.seen.pull
+        again = look(repo, [pull], {pull.number} if step.seen.with_commits else ())[pull.number]
+        fresh = judge(gate, again, mode, now)
         if (fresh.do, fresh.args, fresh.pr["headRefOid"]) != ("merge", step.args, head):
             raise tick.Stop(f"{pr['url']} changed as it was about to be merged, so the next run looks again")
     commands = {
@@ -657,12 +773,15 @@ def tell_stray(repo, number, gate, why, tasks, now):
     the same branch, is approved all the same."""
     if closed_on_purpose(gate):
         return
-    found = [tasks.read(repo, number)]
+    found = [read(repo, number)(number)]
+    tasks.saw(repo, found[0])
     if found[0]["state"] != "OPEN":
-        others = json.loads(run("gh", "pr", "list", "-R", repo, "--head", found[0]["headRefName"], "--state", "open",
-                                "--json", "number,isCrossRepository"))
-        found = [tasks.read(repo, p["number"]) for p in others if not p["isCrossRepository"]]
+        listed = f"repos/{repo}/pulls?state=open&per_page=100&head={tick.OWNER}:{found[0]['headRefName']}"
+        others = [p["number"] for p in github.ask(repo, [listed])(listed)
+                  if ((p["head"]["repo"] or {}).get("full_name") or "").lower() == repo.lower()]
+        found = list(map(read(repo, *others), others))
     for pr in found:
+        tasks.saw(repo, pr)
         if approval := approval_of(pr):
             step = Step("stop", f"of its gate {gate['reference']}: {why}", "stray", why, pr=pr, approval=approval,
                         ref=gate["reference"])
@@ -680,17 +799,31 @@ def land(repo, mode, gates, tasks, now):
         say(f"left {gate['reference']}: could not read it: {e!r}", sys.stderr)
         tasks.unreadable(repo, number, gate, e, now)
 
-    for number, gate in gates:
+    def tried(number, gate, do):
         try:
-            _, work, _ = finish.locate(gate, ask)
-            if work.get("status") != "open":
-                raise Leave(f"{work['reference']} is already closed")
-            waiting[number] = gate
+            return do()
         except Leave as e:
             say(f"left {gate['reference']}: {e}")
             strays.append((number, gate, str(e)))
         except ERRORS as e:
             unread(number, gate, e)
+
+    def locate(gate, of, answer):
+        if isinstance(answer, Exception):
+            raise answer
+        pr = finish.pull_request(of, answer)
+        if of.work.get("status") != "open":
+            raise Leave(f"{of.work['reference']} is already closed")
+        return gate, Pull(pr["number"], pr["base"]["ref"], pr["head"]["sha"])
+
+    runs = [(n, gate, of) for n, gate in gates if (of := tried(n, gate, lambda: finish.run_of(gate)))]
+    try:
+        answer = github.ask(repo, [path for *_, of in runs for path in (of.newest, of.named)]) if runs else None
+    except ERRORS as e:
+        answer = e
+    for number, gate, of in runs:
+        if found := tried(number, gate, lambda: locate(gate, of, answer)):
+            waiting[number] = found
     for number, gate, why in strays:
         if number in waiting:
             continue
@@ -700,9 +833,16 @@ def land(repo, mode, gates, tasks, now):
             unread(number, gate, e)
     while waiting:
         steps, merged = [], False
-        for number, gate in list(waiting.items()):
+        try:
+            looks = look(repo, [pull for _, pull in waiting.values()])
+        except ERRORS as e:
+            looks = e
+        for number, (gate, _) in list(waiting.items()):
             try:
-                step = judge(repo, gate, tasks.read(repo, number), mode, now)
+                if isinstance(looks, Exception):
+                    raise looks
+                tasks.saw(repo, looks[number].pr)
+                step = judge(gate, looks[number], mode, now)
                 ok = ok and step.kind != "unreadable"
                 steps.append(step)
             except Leave as e:
@@ -716,7 +856,7 @@ def land(repo, mode, gates, tasks, now):
         for step in sorted((s for s in steps if s.in_lane(now)),
                            key=lambda s: (not s.current, s.approval["submittedAt"])):
             try:
-                merged, lane = act(repo, step, mode, waiting[step.pr["number"]], now, tasks.dry_run), step
+                merged, lane = act(repo, step, mode, waiting[step.pr["number"]][0], now, tasks.dry_run), step
                 break
             except (*ERRORS, Leave) as e:  # the next one gets its turn, or this could hold it up for good
                 ok = False
@@ -733,7 +873,7 @@ def land(repo, mode, gates, tasks, now):
                 say(f"{step.pr['url']} is approved. {step.do.capitalize()}: {step.why}")
             try:
                 # A merge can have worked and only its answer got lost.
-                if step.kind != "failed" or read(repo, step.pr["number"])["state"] == "OPEN":
+                if step.kind != "failed" or read(repo, step.pr["number"])(step.pr["number"])["state"] == "OPEN":
                     tasks.tell(repo, step, now - seconds(step.approval["submittedAt"]) >= LATE_SECONDS)
             except ERRORS as e:
                 ok = False

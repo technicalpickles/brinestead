@@ -113,7 +113,7 @@ All of them work from a phone. For the ones on the Mac, use an SSH client: conne
    ```
    vaults it can read: mill-runner: ok
    app: technicalpickles-mill
-   permissions: checks=read,contents=write,metadata=read,pull_requests=write,statuses=read
+   permissions: administration=read,checks=read,contents=write,metadata=read,pull_requests=write,statuses=read
    installed on: technicalpickles (selected repositories)
    App permissions: ok
    no token was minted
@@ -336,7 +336,7 @@ GitHub's App settings are only on the web, so request the desktop site if the mo
 2. On github.com: Settings, Developer settings, GitHub Apps, New GitHub App.
    - Name: `technicalpickles-mill`. Homepage URL: this repository.
    - Webhook: uncheck Active.
-   - Repository permissions: Contents read and write, Pull requests read and write, Checks read-only, Commit statuses read-only. Metadata read-only is set for you. Nothing else, and never Workflows.
+   - Repository permissions: Contents read and write, Pull requests read and write, Checks read-only, Commit statuses read-only, Administration read-only. Metadata read-only is set for you. Nothing else, and never Workflows. Administration is only for [reading what protects a branch](#reading-github-for-the-mac), and `mill`'s token never has it.
    - Where can it be installed: Only on this account.
 3. On the App's page, under Private keys, generate one. The browser downloads a `.pem` file.
 4. In the vault, create an item named `github-app`. Add a text field `client-id` with the Client ID from the App's page. Attach the `.pem` file, named `private-key.pem`. Then delete the download.
@@ -392,6 +392,14 @@ To see what it did: `orb -m mill-runner -u root journalctl -t mill-token -n 50`.
 A read holds the token for a few seconds. A tick of another repository that starts by hand in that moment is refused, as [above](#the-tick).
 
 Waiting for one of those uses up none of `mill-validate`'s three tries. A clone that fails for another reason does. Its line in the Mac's log has the error. When it got no token, `orb -m mill-runner -u root journalctl -t mill-token -n 20` says why.
+
+**What protects a branch** can only be read with Administration: read, and `mill` must not hold that. So `scripts/mill-land` looks at an approved pull request with a token of its own. Root mints it for that one read, asks for reads only, hands it to the unit on stdin and revokes it. It's in no file or group of `mill`'s, and it doesn't touch `mill-token@<repo>`. `mill`'s own token names its permissions when it's minted (`scripts/mill-token`), so what the App gains doesn't reach it. A look takes 6 to 8 seconds.
+
+To give the App that permission, or see whether it has it:
+
+1. On github.com: Settings, Developer settings, GitHub Apps, `technicalpickles-mill`, Permissions & events. Under Repository permissions, set Administration to Read-only. Save changes.
+2. Accept it for the installation: Settings, Applications, Installed GitHub Apps, `technicalpickles-mill`, Review request, Accept new permissions. Until then GitHub gives no token with it.
+3. `scripts/mill-vm-bootstrap --check-app` should say `administration=read` and `App permissions: ok`. It shows step 1 only. `scripts/mill-land --dry-run` with an approved pull request open shows both.
 
 ### The Claude token
 
@@ -490,9 +498,9 @@ rm ~/Library/LaunchAgents/com.technicalpickles.brined-almanac.mill-start.plist
 
 Off until a repository has `merge_on_approval` in `tiers.toml`. With it, approving one of mill's pull requests is my last touch. Every half hour `scripts/mill-land` takes each repository one step further: it updates a branch that is behind, waits for checks, reruns a failed one once, and merges as me at the exact head it checked. One pull request at a time per repository, so one that is behind and green takes two runs.
 
-**It uses my `gh` login only for what I've approved.** From launchd, each use of that login asks me first. So the script asks with mill's App login whether I approved, and a pull request still waiting for me costs no prompt. After I approve, it reads and merges as me, so expect prompts until it lands. While the VM is down or works on another repository, it can't ask, and everything waits for the next run. I get the unreadable task after 2 hours of failing to ask, or after a day of a VM that's down or busy. An approval I dismiss by hand still costs prompts until I review again, because it looks like one GitHub dismissed over a push.
+**It uses my `gh` login only to write.** From launchd, each use of that login asks me first. So the script reads everything with [mill's App login](#reading-github-for-the-mac), and an approved pull request costs one prompt for each update, rerun and merge. One that's current and green costs one. While the App lacks Administration: read, it merges nothing, asks me nothing, and files one task per approved pull request that says what to click. While the VM is down or works on another repository, everything waits for the next run. I get the unreadable task after 2 hours of failing to ask, or after a day of a VM that's down or busy.
 
-**My approval holds** while everything pushed after it is a clean merge of `main`, checked with git. Any other push, a rebase, a new base or a reopen cancels it. So does a comment of mine after it: approve again once that's settled. A comment in the last 3 or 4 seconds before the merge comes too late, because GitHub only checks that the head hasn't moved.
+**My approval holds** while everything pushed after it is a clean merge of `main`, checked with git. Any other push, a rebase, a new base or a reopen cancels it. So does a comment of mine after it: approve again once that's settled. A comment in the last seconds before the merge, or while the merge's prompt waits for me, comes too late, because GitHub only checks that the head hasn't moved.
 
 **When it can't land one,** I get a task in the work's skift project that says why. "Next review batch" lists it. It comes at once when the checks failed twice, there's a conflict, my approval was cancelled, a lock wants a new approval, the branch requires no checks, or the script doesn't know a rule. It comes 2 hours after my approval for anything else, including a pull request the script can't read or that its gate doesn't lead to. When GitHub won't even say whether I approved it, the 2 hours start when that began.
 
