@@ -77,7 +77,7 @@ These only read or print.
 | `scripts/mill-validate --dry-run` | That, and a paid Claude session |
 | `scripts/mill-tick` by itself | Adds a line to the tick log. `preview tick` keeps it out. |
 | `scripts/bugsink-dry-run`, `scripts/cutover` | Take production credentials, with an approval from me |
-| `scripts/mill-vm-bootstrap --verify`, `--drill`, `--check-app` and `--try-app`, `scripts/runner-vm-bootstrap --verify` | Run things inside a VM |
+| `scripts/mill-vm-bootstrap --verify`, `--drill`, `--check-app` and `--try-app`, `scripts/runner-vm-bootstrap --verify` | Run things inside a VM. `--try-app` also mints a token there. |
 
 ## Real runs
 
@@ -85,13 +85,14 @@ Never run these to verify something. Leave them to me or to the LaunchAgent, unl
 
 | It | Scripts |
 |---|---|
-| Starts mill | `mill-start`, `mill-tick --run`, `install-mill-start`. `mill-mcp` lets a session cancel and rerun runs. |
+| Starts mill, or another paid Claude session | `mill-start`, `mill-tick --run`, `install-mill-start`, `mill-validate`, `farmhand-run`. `mill-mcp` lets a session cancel and rerun runs. |
 | Changes a VM | `mill-vm-bootstrap`, `runner-vm-bootstrap`, `mill-start`, any `orb -m`, which also starts a stopped VM, and `mill/vm/spike/` |
 | Merges pull requests | `mill-land`, and `mill-start`, which runs it first |
 | Writes to skift | `mill-finish`, `mill-land`, `mill-validate`, `mill-start`, which runs all three, `farmhand-run` |
-| Writes to GitHub | `review-batch ready`, `almanac-close`, `almanac-gh comment` and `create`, `farmhand-run`, `farmhand-harvest`, `mise run live` |
-| Changes production or this Mac | `deploy`, `switch --apply`, `restore`, `cutover --apply`, `go-prod`, `live-interop`, `install-host-state`, `install-farmhand` |
-| Builds throwaway Docker stacks, slowly | `mise run switch:rehearse`, `restore:drill` and `image:smoke`. Only a change to those scripts or an image needs them. |
+| Writes to GitHub | `mill-land`, `mill-start`, `review-batch ready`, `almanac-close`, `almanac-gh comment` and `create`, `farmhand-run`, `farmhand-harvest`, `mise run live` |
+| Changes production or this Mac | `deploy`, `switch --apply`, `restore`, `cutover --apply`, `go-prod`, `mise run prod`, `live-interop`, `install-host-state`, `install-farmhand` |
+
+`mise run switch:rehearse`, `restore:drill` and `image:smoke` are safe but slow: they build throwaway Docker stacks. Run the first two after a change to `switch`, `deploy`, `restore` or a prod compose file, and the last after one to an image.
 
 ## What only a real run proves
 
