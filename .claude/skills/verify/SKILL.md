@@ -49,7 +49,6 @@ hk check --all         # Go tests, clippy, shellcheck, gitleaks, forbidden strin
 ```
 
 - `mise run test` takes over 10 minutes on a busy Mac. It stops at the first failure, so a red run says nothing about the scripts after it. Don't pipe it into `tail`, which hides the exit status.
-- `mill-land.test.py` reads the clock once at the start, so it can fail when it runs slowly. Rerun the one it names, `python3 scripts/mill-land.test.py Rules.<test>`, then the tests it kept from running, `mise run --skip-deps test:portable`.
 - A new shell script goes in `hk.pkl`'s shellcheck list, and a new test in `mise.toml`'s `test:portable`. Neither is found by itself.
 
 ## Dry runs
@@ -71,7 +70,7 @@ These only read or print.
 |---|---|
 | `scripts/mill-finish --dry-run`, `scripts/mill-land --dry-run` | Mint a GitHub token in the VM, which can hold up a tick |
 | `scripts/mill-validate --dry-run` | That, and a paid Claude session |
-| `scripts/mill-tick` by itself | Adds a line to the tick log. `preview tick` keeps it out. |
+| `scripts/mill-tick` by itself | Adds a `dry-run` line to [the tick log](../../../docs/mill-tick.md#the-log), on purpose. `preview tick` keeps it out. |
 | `scripts/bugsink-dry-run`, `scripts/cutover` | Take production credentials, with an approval from me |
 | `scripts/mill-vm-bootstrap --verify`, `--drill`, `--check-app` and `--try-app`, `scripts/runner-vm-bootstrap --verify` | Run things inside a VM |
 
