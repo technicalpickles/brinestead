@@ -1,6 +1,6 @@
 ---
 name: mill-lead
-description: "Use when Josh wants a session on the Mac to lead mill: plan work into skift nodes for it, watch its runs, sort out one that is waiting, parked or stuck, answer or explain a gate, hold work back when usage is high, suggest what mill could take next, or report what mill did. Also for \"what is mill doing\", \"what could mill take\", \"why is this run stuck\" and \"what does mill need from me\"."
+description: "Use when Josh wants a session on the Mac to lead mill: plan work into skift nodes for it, watch its runs, sort out one that is waiting, parked or stuck, answer or explain a gate, hold work back when usage is high, get a backlog task ready for mill, suggest what mill could take next, or report what mill did. Also for \"what is mill doing\", \"what could mill take\", \"make these tasks mill workable\", \"why is this run stuck\" and \"what does mill need from me\"."
 ---
 
 # mill-lead
@@ -25,6 +25,28 @@ Use `skift:skift` and `skift:epic` for skift, and the `mill` skill for mill's to
 2. Break the work into nodes. Past about five, use `skift:epic`.
 3. Show Josh the titles, what blocks what, and which ones mill will take. File after he agrees, because a ready node that mill takes is a started one.
 4. Put every decision in the node's body. The prompt carries the body, the results of the nodes that blocked it, answered gates included, and unresolved comments. Comments came in 0.2.0, and past 32 KiB the oldest are dropped, so a decision that exists only in a comment can be missed.
+
+## Get a task ready for mill
+
+Most backlog tasks are notes: a title, no body, and a choice still open. When Josh asks to get tasks ready, or picks a near miss from [the list below](#suggest-what-mill-could-take), turn each one into something mill can take. File new follow-ups in this form from the start, too.
+
+1. **Read before you write.** Read the node's comments and the code it names on `origin/main`. A comment often holds the cause or the answer already. If the work is done, say so and stop. If two nodes are the same work, say which to keep.
+2. **Find the open choice.** Settle what the code or the docs can settle. Bring Josh only what's left, one line per task, with your pick. If your pick turns out to rest on something false, go back to him, and don't label it.
+3. **Write the body:**
+
+   | Section | What goes in it |
+   |---|---|
+   | Context | What's wrong now, with the files, and the pattern to copy if there is one |
+   | Decided | Josh's choice and the date, so nobody opens it again |
+   | Deliverables | One result. What to leave alone, if it's tempting |
+   | Acceptance criteria | Checks that run on Linux in mill's box, with at least one that fails today. Stubs for what needs a Mac |
+   | After the merge, on the Mac | What only the Mac can show. The `validate` node checks it there |
+
+4. **Split what doesn't fit.** Keep decisions, credentials, wider permissions and posts under his name out of mill's node, and give them their own.
+5. **Order what overlaps.** mill can have three pull requests waiting in a repository, so two nodes that edit the same lines will conflict. `skift link <first> <second>` makes the second wait.
+6. **Label it** once Josh has said yes to that task, the way the next section ends.
+
+An investigation has no such form, because its result is an answer. Do it in a session on the Mac, then file the fix it finds.
 
 ## Suggest what mill could take
 
