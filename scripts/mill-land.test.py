@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/mill-land against a stub gh and skift, and a real git repository in GitHub's place. A pull request
+"""scripts/mill-land against a stub gh and skift, a fake VM, and a real git repository in GitHub's place. A pull request
 is a real branch, so what an update from main does to it is git's answer. The stubs keep what they're told,
 so a second run reads what the first one did."""
 
@@ -53,42 +53,7 @@ GH = STUB + """
 tool = "gh"
 with open(case / "gh-calls", "a") as f:
     f.write(json.dumps(args) + "\\n")
-def rest(p):
-    return {"number": p["number"], "html_url": p["live"]["url"], "head": {"ref": p["branch"], "repo": {"full_name": "technicalpickles/app"}},
-            "base": {"ref": p["live"]["baseRefName"], "repo": {"default_branch": "main"}}}
-if args[0] == "api" and "/pulls?state=all&" in args[1]:
-    print(json.dumps([rest(p) for p in world["prs"] if args[1].endswith("&head=technicalpickles:" + p["branch"])]))
-elif args[0] == "api" and args[1].lower().startswith("repos/technicalpickles/app/pulls/"):
-    print(json.dumps(rest(pull(args[1].split("/")[-1]))))
-elif args[:2] == ["pr", "list"]:
-    print(json.dumps([{"number": p["number"], "isCrossRepository": False} for p in world["prs"]
-                      if p["branch"] == flag("--head") and p["live"]["state"].lower() == flag("--state")]))
-elif args[:2] == ["api", "graphql"]:
-    p = pull(next(a for a in args if a.startswith("number="))[7:])
-    if p.get("down"):
-        sys.exit("gh stub: HTTP 502")
-    live = p["live"]
-    head = git("rev-parse", p["branch"]) if live["state"] == "OPEN" else p["head"]
-    nodes = [{"checkSuite": {"workflowRun": {"databaseId": 900 + p["number"], "runAttempt": 1, "workflow": {"name": "CI"}}},
-              **c} if c["__typename"] == "CheckRun" else c for c in p["checks"]]
-    live = {**live, "number": p["number"], "headRefName": p["branch"], "headRefOid": head, "commits": {"nodes": [{"commit": {
-        "oid": head, "committedDate": iso(int(git("show", "-s", "--format=%ct", head))),
-        "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": p.get("many", False)}, "nodes": nodes}} if nodes else None}}]}}
-    for review in live["reviews"]["nodes"]:
-        review.setdefault("commit", {"oid": head})
-    print(json.dumps({"data": {"repository": {"pullRequest": live}}}))
-    if "meanwhile" in p and p.pop("wait", 0) == 0:  # what happens to it right after this read
-        p["live"].update(p.pop("meanwhile"))
-    save()
-elif args[0] == "api" and "/compare/" in args[1]:
-    print(git("rev-list", "--count", args[1].split("...")[1] + "..main"))
-elif args[:3] == ["api", "--paginate", "--slurp"] and "/rules/branches/" in args[3]:
-    print(json.dumps([[t if isinstance(t, dict) else {"type": t} for t in world["rules"]]]))
-elif args[0] == "api" and args[1].endswith("/protection"):
-    if world["protection"] is None:
-        sys.exit("gh: Branch not protected (HTTP 404)")
-    print(json.dumps(world["protection"]))
-elif args[:3] == ["api", "-X", "PUT"] and args[3].endswith("/update-branch"):
+if args[:3] == ["api", "-X", "PUT"] and args[3].endswith("/update-branch"):
     p, key = pull(args[3].split("/")[-2]), "update"
     if flag("-f") != "expected_head_sha=" + git("rev-parse", p["branch"]):
         sys.exit("gh stub: HTTP 422: head is not the expected one")
@@ -153,27 +118,64 @@ else:
 """
 
 
-# What the fake VM's curl gets: the status, then the body. Only what mill-land asks with mill's App login.
+# What the fake VM's curl gets: the status, then the body. All that mill-land reads.
 API = STUB + """
-import re
-path = args[0]
-def rest(p):
-    return {"number": p["number"], "state": "open" if p["live"]["state"] == "OPEN" else "closed",
-            "head": {"ref": p["branch"], "repo": {"full_name": "technicalpickles/app"}}}
-if world.get("app_down"):
-    print("500\\n{}")
+import base64, re
+from urllib.parse import parse_qs
+path, _, asked = args[0].partition("?")
+asked = {k: v[0] for k, v in parse_qs(asked).items()}
+def say(status, out):
+    print(status)
+    print(json.dumps(out, separators=(",", ":")))
     sys.exit()
-if m := re.fullmatch(r"repos/technicalpickles/app/pulls/([0-9]+)/reviews[?]per_page=100", path):
-    out = [{"state": r["state"], "submitted_at": r["submittedAt"], "user": {"login": "technicalpickles"}}
-           for r in pull(m[1])["live"]["reviews"]["nodes"]]
-elif m := re.fullmatch(r"repos/technicalpickles/app/pulls/([0-9]+)", path):
-    out = rest(pull(m[1]))
-elif path == "repos/technicalpickles/app/pulls?state=open&per_page=100":
-    out = [rest(p) for p in world["prs"] if p["live"]["state"] == "OPEN"]
-else:
-    sys.exit(f"github-api stub: unexpected {args}")
-print("200")
-print(json.dumps(out))
+def pull(n):
+    return next((p for p in world["prs"] if p["number"] == int(n)), None) or say(404, {"message": "Not Found"})
+def rest(p):
+    return {"number": p["number"], "html_url": p["live"]["url"], "state": "open" if p["live"]["state"] == "OPEN" else "closed",
+            "head": {"ref": p["branch"], "sha": p["live"]["state"] == "OPEN" and git("rev-parse", p["branch"]) or p.get("head"),
+                     "repo": {"full_name": "technicalpickles/app"}},
+            "base": {"ref": p["live"]["baseRefName"], "repo": {"default_branch": "main"}}}
+if world.get("app_down"):
+    say(500, {})
+repo = "repos/technicalpickles/app"
+if path == "graphql":
+    p = pull(json.load(sys.stdin)["variables"]["number"])
+    if p.get("down"):
+        say(502, {})
+    live = p["live"]
+    head = git("rev-parse", p["branch"]) if live["state"] == "OPEN" else p["head"]
+    nodes = [{"checkSuite": {"workflowRun": {"databaseId": 900 + p["number"], "runAttempt": 1, "workflow": {"name": "CI"}}},
+              **c} if c["__typename"] == "CheckRun" else c for c in p["checks"]]
+    live = {**live, "number": p["number"], "headRefName": p["branch"], "headRefOid": head, "commits": {"nodes": [{"commit": {
+        "oid": head, "committedDate": iso(int(git("show", "-s", "--format=%ct", head))),
+        "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": p.get("many", False)}, "nodes": nodes}} if nodes else None}}]}}
+    for review in live["reviews"]["nodes"]:
+        review.setdefault("commit", {"oid": head})
+    if "meanwhile" in p:  # what happens to it right after this read
+        p["live"].update(p.pop("meanwhile"))
+    save()
+    errors = {"errors": [{"message": "Resource not accessible by integration"}]} if p.get("hidden") else {}
+    say(200, {"data": {"repository": {"pullRequest": live}}, **errors})
+path = path.lower()
+if m := re.fullmatch(repo + "/pulls/([0-9]+)/reviews", path):
+    say(200, [{"state": r["state"], "submitted_at": r["submittedAt"], "user": {"login": "technicalpickles"}}
+              for r in pull(m[1])["live"]["reviews"]["nodes"]])
+elif m := re.fullmatch(repo + "/pulls/([0-9]+)", path):
+    say(200, rest(pull(m[1])))
+elif path == repo + "/pulls":
+    say(200, [rest(p) for p in world["prs"] if asked["state"] in ("all", p["live"]["state"].lower())
+              and asked.get("head") in (None, "technicalpickles:" + p["branch"])])
+elif m := re.fullmatch(repo + "/compare/main[.]{3}([0-9a-f]{40})", path):
+    say(200, {"behind_by": int(git("rev-list", "--count", m[1] + "..main"))})
+elif path == repo + "/rules/branches/main":
+    say(200, [t if isinstance(t, dict) else {"type": t} for t in world["rules"]])
+elif path == repo + "/branches/main/protection":
+    if not os.environ["AS_ADMIN"] or world.get("protection_hidden"):
+        say(403, {"message": "Resource not accessible by integration"})
+    if world["protection"] is None:
+        say(404, {"message": "Branch not protected"})
+    say(200, world["protection"])
+sys.exit(f"github-api stub: unexpected {args}")
 """
 
 
@@ -202,13 +204,10 @@ class Case(unittest.TestCase):
         for name in ("mill-finish", "mill-tick", "mill_github.py", "mill-start"):
             shutil.copy(HERE / name, root / "scripts")
         script = (HERE / "mill-land").read_text()
-        remote = 'REMOTE = "https://github.com/{repo}.git"'
-        self.assertIn(remote, script)
         self.assertIn("time.time()", script)
         self.script = root / "scripts" / "mill-land"
-        self.script.write_text(script.replace(remote, f'REMOTE = "{self.dir}/origin"')
-                               .replace("time.time()", str(NOW))
-                               .replace("RETRY_SECONDS = 2", "RETRY_SECONDS = 0"))
+        self.script.write_text(script.replace("time.time()", str(NOW)))
+        (self.dir / "gitconfig").write_text(f'[url "{self.dir}/origin"]\n\tinsteadOf = https://github.com/{REPO}.git\n')
         self.tiers = root / "tiers.toml"
         (self.dir / "bin").mkdir()
         subprocess.run([sys.executable, str(HERE / "mill_github_fake.py"), str(self.dir / "bin")], check=True)
@@ -276,8 +275,9 @@ class Case(unittest.TestCase):
         (self.dir / "world.json").write_text(json.dumps(self.world))
         (self.dir / "writes").write_text("")
         (self.dir / "gh-calls").write_text("")
+        (self.dir / "vm-log").write_text("")
         env = {"PATH": f"{self.dir}/bin:{os.environ['PATH']}", "HOME": str(self.dir), "CASE": str(self.dir),
-               "BRINED_ALMANAC_STATE": str(self.dir / "state"),
+               "BRINED_ALMANAC_STATE": str(self.dir / "state"), "FAKE_GITCONFIG": str(self.dir / "gitconfig"),
                "GIT_COMMITTER_DATE": f"{NOW} +0000", "GIT_AUTHOR_DATE": f"{NOW} +0000"}
         p = subprocess.run([sys.executable, str(self.script), *args], capture_output=True, text=True, env=env)
         self.out, self.rc = p.stdout + p.stderr, p.returncode
@@ -474,6 +474,22 @@ class Approval(Case):
         self.assertEqual(self.rc, 1)
         self.assertIn("changed as it was about to be merged", self.out)
 
+    def test_a_push_as_it_merges(self):
+        self.commit("main", 50 * MINUTE, b="more\n")
+        self.update(40 * MINUTE)
+        land = self.script.read_text()
+        # Right after the decision, and before the look that comes ahead of the merge.
+        marker = '        pull = step.seen.pull\n'
+        self.assertIn(marker, land)
+        push = f"""        import subprocess
+        subprocess.run("git checkout -q mill/app-1 && echo x >b && git -c user.name=t -c user.email=t@t commit -qam x",
+                       shell=True, check=True, cwd={str(self.dir / 'origin')!r})
+"""
+        self.script.write_text(land.replace(marker, push + marker))
+        self.assertEqual(self.verbs(), [], self.out)
+        self.assertEqual(self.rc, 1)
+        self.assertIn("moved while it was being read", self.out)
+
     def test_closed(self):
         self.pr["head"] = self.git("rev-parse", "mill/app-1")
         self.pr["live"]["state"] = "CLOSED"
@@ -494,6 +510,26 @@ class JoshsLogin(Case):
         self.unapproved()
         self.assertEqual((self.verbs(), self.rc, self.gh_calls()), ([], 0, []), self.out)
         self.assertIn("waits for technicalpickles's approval", self.out)
+
+    def test_used_once_to_merge_and_never_to_read(self):
+        self.assertEqual(self.verbs(), ["merge 5"], self.out)
+        self.assertEqual(len(self.gh_calls()), 1)
+
+    def test_used_once_to_update_and_once_to_merge_after_it(self):
+        self.commit("main", HOUR // 2, b="more\n")
+        self.assertEqual((self.verbs(), len(self.gh_calls())), (["update 5"], 1), self.out)
+        self.assertEqual((self.verbs(), len(self.gh_calls())), ([], 0), self.out)
+        self.green()
+        self.assertEqual((self.verbs(), len(self.gh_calls())), (["merge 5"], 1), self.out)
+
+    def test_not_used_when_something_is_in_the_way(self):
+        self.pr["live"]["mergeable"] = "CONFLICTING"
+        self.assertEqual((self.verbs(), self.gh_calls()), (["tell 1005-conflict"], []), self.out)
+        self.assertEqual((self.verbs(), self.gh_calls()), ([], []), self.out)
+
+    def test_not_used_when_a_check_before_the_merge_says_no(self):
+        self.pr["meanwhile"] = {"isDraft": True}
+        self.assertEqual((self.verbs(), self.gh_calls()), ([], []), self.out)
 
     def test_not_used_after_a_request_for_changes(self):
         self.review["state"] = "CHANGES_REQUESTED"
@@ -564,6 +600,81 @@ class JoshsLogin(Case):
         (self.dir / "up-next").write_text("mill-tick@other.service\n")
         self.assertEqual(self.verbs(), [], self.out)
         self.assertEqual(len(self.open_tasks()), 1)
+
+
+class AdminRead(Case):
+    """What protects the branch is read with a token of the read's own. mill never holds that one."""
+
+    def vm_log(self):
+        return (self.dir / "vm-log").read_text().splitlines()
+
+    def test_the_token_only_reads_and_is_revoked(self):
+        self.verbs()
+        minted = [line.split()[2] for line in self.vm_log() if line.startswith("admin mint")]
+        self.assertEqual(len(minted), 2, "one to decide, one right before the merge")
+        for permissions in minted:
+            self.assertIn("administration=read", permissions)
+            self.assertNotIn("write", permissions)
+        self.assertEqual(self.vm_log().count("admin gone"), 2)
+
+    def test_a_token_that_could_not_be_revoked_is_said(self):
+        (self.dir / "revoke-fails").touch()
+        self.assertEqual(self.verbs(), ["merge 5"], self.out)
+        self.assertIn("could not revoke a token", self.out)
+
+    def test_not_minted_before_an_approval(self):
+        self.pr["live"]["reviews"]["nodes"] = []
+        self.verbs()
+        self.assertEqual([line for line in self.vm_log() if "admin" in line], [])
+
+    def test_without_the_permission_josh_is_told_once_and_nothing_else_happens(self):
+        (self.dir / "ungranted").touch()
+        for expected in (["tell 0-ungranted"], [], []):
+            self.assertEqual((self.verbs(), self.rc), (expected, 1), self.out)
+            self.assertEqual((self.dir / "gh-calls").read_text(), "")
+        self.assertIn("Administration: Read-only", self.world["notes"][0]["body"])
+        (self.dir / "ungranted").unlink()
+        self.assertEqual(self.verbs(), ["merge 5", "complete app#200"], self.out)
+
+    def test_without_the_permission_a_task_josh_closed_stays_closed(self):
+        (self.dir / "ungranted").touch()
+        self.verbs()
+        self.world["notes"][0]["status"] = "done"
+        self.assertEqual(self.verbs(), [])
+
+    def not_landed_until_late(self, why):
+        self.assertEqual((self.verbs(), self.rc), ([], 1), self.out)
+        self.assertIn(why, self.out)
+        self.assertEqual((self.dir / "gh-calls").read_text(), "")
+
+    def test_a_token_that_can_t_be_minted(self):
+        (self.dir / "admin-mint-fails").touch()
+        self.not_landed_until_late("op could not read it")
+        self.unread_since(3 * HOUR)
+        self.assertEqual(self.verbs(), ["tell 0-unreadable"])
+        self.assertEqual(self.verbs(), [], "it still can't be looked at, so the task stays")
+
+    def test_protection_github_won_t_show(self):
+        self.world["protection_hidden"] = True
+        self.world["rules"].append({"type": "required_status_checks",
+                                    "parameters": {"required_status_checks": [{"context": "test"}]}})
+        self.not_landed_until_late("HTTP 403")
+
+    def test_a_pull_request_github_only_shows_in_part(self):
+        self.pr["hidden"] = True
+        self.not_landed_until_late("Resource not accessible by integration")
+
+    def test_a_check_whose_workflow_github_doesn_t_show(self):
+        def of_no_workflow(conclusion, started):
+            return {**check_run(conclusion=conclusion, started=started),
+                    "checkSuite": {"app": {"slug": "github-actions"}, "workflowRun": None}}
+        self.pr["checks"] = [of_no_workflow("FAILURE", "2026-01-01T00:00:00Z"),
+                             of_no_workflow("SUCCESS", "2026-01-01T00:01:00Z")]
+        self.not_landed_until_late("which workflow")
+
+    def test_more_rules_than_a_page(self):
+        self.world["rules"] = ["update"] * 100
+        self.not_landed_until_late("more rules than one page")
 
 
 class Checks(Case):

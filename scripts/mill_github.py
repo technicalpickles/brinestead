@@ -1,7 +1,7 @@
 """Read GitHub with mill's App login, from the Mac, without the token leaving the mill-runner VM.
 
-Shared by scripts/mill-finish and scripts/mill-validate. launchd starts both, and there Josh's own GitHub login asks
-him to approve each read. Not a command.
+Shared by scripts/mill-finish, scripts/mill-validate and scripts/mill-land. launchd starts all three, and there Josh's
+own GitHub login asks him to approve each read. Not a command.
 
 Each read is one short systemd unit in the VM. It's bound to mill-token@<repo>.service (mill/vm), so systemd mints the
 token first, or shares the one a tick of the same repository holds, and revokes it once nothing needs it.
@@ -10,8 +10,14 @@ token first, or shares the one a tick of the same repository holds, and revokes 
 own that exists only while it runs (DynamicUser=), in group mill only to read the token's file. It uses root's git and
 curl, no settings of mill's, and a private directory, and its output goes straight to orb. So only GitHub and root can
 decide the answer. It's still data: check it before it's used.
+
+**As admin.** Only GitHub's administrators can read what protects a branch, and that right must stay out of the token
+mill holds. So a read with as_admin gets a token of its own: root mints it for that one read, with ADMIN_READ and no
+write, passes it to the unit on stdin, and revokes it. It's in no file or group of mill's, so it doesn't matter to it
+which repository mill works on.
 """
 
+import base64
 import importlib.machinery
 import importlib.util
 import json
@@ -41,26 +47,55 @@ WAITS = 45
 # All that may reach the VM's shell, git or a URL there.
 REPO = re.compile(r"[A-Za-z0-9-]+/(?=.{1,195}\Z)[a-z0-9_-]+(\.[a-z0-9_-]+)*")
 WORD = re.compile(r"[A-Za-z0-9_./][A-Za-z0-9_./?=&:-]*")
+# What the token of an as_admin read may do. Never put `administration` in scripts/mill-token: mill holds that token.
+ADMIN_READ = "administration=read,contents=read,pull_requests=read,checks=read,statuses=read,metadata=read"
+UNGRANTED = 76
 # The last thing a read prints, once all of it worked. systemd-run can exit 0 when nothing ran.
 DONE = b"\nmill-read: done\n"
 END = b"\x1e"  # after each answer of `api`. JSON has no such byte
 
-# Run by root in the VM, as `bash -s -- <owner> <repo> <seconds> <api|refs|bundle> <argument>...`.
-READ = """\
+# Each of these is run by root in the VM, as `bash -s -- <owner> <repo> <seconds> <api|refs|bundle> <argument>...`.
+TOOLS = """\
 set -euo pipefail
 owner=$1 repo=$2 seconds=$3 what=$4
 shift 4
-unit=mill-read-$$ token=mill-token@$repo.service tick=mill-tick@$repo.service
+unit=mill-read-$$
 
+# Each argument is a path to GET, graphql:<base64url of the request> or commits:<branch>:<commit>, taken in order.
 api() {
-  local path
-  for path; do
-    # A path that fails is one answer less, not all of them. curl then says 000.
-    curl -q -sS --max-time 30 -w '\\n%{http_code}' -H @<(printf 'Authorization: Bearer %s\\n' "$(<"$TOKEN")") \\
-      -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \\
-      "https://api.github.com/$path" || true
+  local it
+  for it; do
+    # One that fails is one answer less, not all of them. curl then says 000.
+    case $it in
+      graphql:*) graphql "${it#*:}" ;;
+      commits:*) commits "${it#*:}" ;;
+      *) hub "https://api.github.com/$it" || true ;;
+    esac
     printf '\\036'
   done
+}
+hub() {
+  curl -q -sS --max-time 30 -w '\\n%{http_code}' -H @<(printf 'Authorization: Bearer %s\\n' "$(<"$TOKEN")") \\
+    -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "$@"
+}
+# GitHub works out whether an open pull request merges when it's asked, so ask again for a moment.
+graphql() {
+  local try answer
+  for try in 1 2 3; do
+    answer=$(tr '_-' '/+' <<<"$1" | base64 -d | hub --data-binary @- https://api.github.com/graphql) || true
+    [[ $answer == *'"state":"OPEN"'* && $answer == *'"mergeable":"UNKNOWN"'* && $try != 3 ]] || break
+    sleep 2
+  done
+  printf '%s' "$answer"
+}
+# A git bundle of `base`, that branch, and `head`, that commit, with all they come from.
+commits() {
+  local dir
+  dir=$(mktemp -d "$RUNTIME_DIRECTORY/commits.XXXXXX")
+  if git init --quiet --bare "$dir" \\
+    && github -C "$dir" fetch --quiet --no-tags "$URL" "+refs/heads/${1%:*}:refs/heads/base" "+${1#*:}:refs/heads/head" \\
+    && git -C "$dir" bundle create --quiet - base head | base64
+  then printf '\\n200'; else printf '\\n000'; fi
 }
 # The token reaches git from a file, by a helper that git asks. It's on no command line.
 github() {
@@ -72,6 +107,32 @@ bundle() {
   git -C "$RUNTIME_DIRECTORY/repo" bundle create --quiet - HEAD --branches --tags
 }
 
+# in_unit <seconds> <the token's file> <what to run first> <systemd-run's options>...: $what, with $args.
+in_unit() {
+  local limit=$1 token_file=$2 first=$3 rc=0
+  shift 3
+  timeout "$limit" systemd-run --quiet --wait --pipe --collect --expand-environment=no --unit="$unit" \\
+    --description="Read $repo on GitHub for the Mac" "$@" \\
+    -p DynamicUser=yes -p CapabilityBoundingSet= -p NoNewPrivileges=yes \\
+    -p RuntimeDirectory="$unit" -p RuntimeDirectoryMode=0700 -p RuntimeMaxSec="$limit" \\
+    -E PATH=/usr/bin:/bin -E HOME="/run/$unit" -E TOKEN="$token_file" \\
+    -E URL="https://github.com/$owner/$repo.git" \\
+    -E GIT_CONFIG_GLOBAL=/dev/null -E GIT_CONFIG_NOSYSTEM=1 -E GIT_TERMINAL_PROMPT=0 \\
+    /bin/bash --noprofile --norc -c "$(declare -f api hub graphql commits github refs bundle)
+      set -euo pipefail
+      $first
+      $what \\"\\$@\\"
+      printf '\\nmill-read: done\\n'" _ "${args[@]}" || rc=$?
+  if [ "$rc" = 124 ]; then
+    systemctl stop "$unit" 2>/dev/null || true
+    echo "it took more than $seconds seconds" >&2
+  fi
+  return "$rc"
+}
+args=("$@")
+"""
+READ = TOOLS + """\
+token=mill-token@$repo.service tick=mill-tick@$repo.service
 up() {
   systemctl list-units --plain --no-legend --state=activating,active,deactivating,reloading \\
     'mill-tick@*' 'mill-token@*' | awk '{print $1}'
@@ -88,21 +149,8 @@ if_free
 # systemd refuses to start a unit that is still stopping.
 for _ in $(seq 100); do [ "$(systemctl is-active "$token" || true)" = deactivating ] || break; sleep 0.2; done
 rc=0
-timeout "$seconds" systemd-run --quiet --wait --pipe --collect --expand-environment=no --unit="$unit" \\
-  --description="Read $repo on GitHub for the Mac" -p BindsTo="$token" -p After="$token" \\
-  -p DynamicUser=yes -p SupplementaryGroups=mill -p CapabilityBoundingSet= -p NoNewPrivileges=yes \\
-  -p RuntimeDirectory="$unit" -p RuntimeDirectoryMode=0700 -p RuntimeMaxSec="$seconds" \\
-  -E PATH=/usr/bin:/bin -E HOME="/run/$unit" -E TOKEN="/run/mill-token/$repo/forge-token" \\
-  -E URL="https://github.com/$owner/$repo.git" \\
-  -E GIT_CONFIG_GLOBAL=/dev/null -E GIT_CONFIG_NOSYSTEM=1 -E GIT_TERMINAL_PROMPT=0 \\
-  /bin/bash --noprofile --norc -c "$(declare -f api github refs bundle)
-    set -euo pipefail
-    $what \\"\\$@\\"
-    printf '\\nmill-read: done\\n'" _ "$@" </dev/null || rc=$?
-if [ "$rc" = 124 ]; then
-  systemctl stop "$unit" 2>/dev/null || true
-  echo "it took more than $seconds seconds" >&2
-fi
+in_unit "$seconds" "/run/mill-token/$repo/forge-token" : \\
+  -p BindsTo="$token" -p After="$token" -p SupplementaryGroups=mill </dev/null || rc=$?
 # The token goes with the last unit that needs it. Until then it would keep another repository's tick from starting.
 for _ in $(seq 100); do
   units=$(up)
@@ -113,13 +161,48 @@ done
 if_free
 exit "$rc"
 """.replace("BUSY", str(start.BUSY))
+READ_AS_ADMIN = TOOLS + """\
+umask 077
+token='' work=$(mktemp -d /run/mill-read.XXXXXX)
+finish() {
+  [ -z "$token" ] || printf 'Authorization: Bearer %s\\n' "$token" \\
+    | curl -q -sS --fail -o /dev/null --max-time 5 -X DELETE -H @- https://api.github.com/installation/token \\
+    || echo "could not revoke a token; it lapses by itself within the hour" >&2
+  rm -rf "$work"
+}
+trap finish EXIT
+op_token=$(</etc/mill-token/op-token)
+# When it fails, its errors say why and hold no token. This script comes on stdin, so nothing here may read that.
+token=$(HOME=$work OP_SERVICE_ACCOUNT_TOKEN=$op_token timeout "$seconds" /usr/local/lib/mill-token/github-app-token \\
+  --vault mill-runner --permissions ADMIN_READ "$repo" 2>"$work/err" </dev/null) || {
+  cat "$work/err" >&2
+  ! grep -qF 'permissions requested are not granted' "$work/err" || exit UNGRANTED
+  exit 1
+}
+left=$((seconds - SECONDS))
+[ "$left" -gt 0 ] || { echo "it took more than $seconds seconds to get a token" >&2; exit 1; }
+rc=0
+printf '%s\\n' "$token" | in_unit "$left" "/run/$unit/token" 'umask 077; cat >"$TOKEN"' || rc=$?
+exit "$rc"
+""".replace("ADMIN_READ", ADMIN_READ).replace("UNGRANTED", str(UNGRANTED))
 
 
 class Later(Exception):
     """Nothing is wrong, and it can't be read now: the VM is down, or works on another repository."""
 
 
-def read(repo, seconds, what, *args):
+class NotGranted(Stop):
+    """mill's App may not read what protects a branch. Only Josh can change that, on GitHub."""
+
+
+class Refused(Stop):
+    """GitHub answered with another status than 200."""
+    def __init__(self, path, status, message):
+        super().__init__(f"GitHub answered {path} with HTTP {status}{message and f': {message}'}")
+        self.status, self.message = status, message
+
+
+def read(repo, seconds, what, *args, as_admin=False):
     """What one read in the VM printed, all of it. Raises Later, or Stop when it failed."""
     if not REPO.fullmatch(repo := repo.lower()):
         raise Stop(f"{repo!r} isn't a repository mill can have")
@@ -129,27 +212,56 @@ def read(repo, seconds, what, *args):
         start.check_running()  # `orb -m` would start a stopped VM
     except Stop as e:
         raise Later(f"GitHub can't be read now: {e}") from None
-    rc, out, err = start.in_vm(READ, *repo.split("/"), str(seconds), what, *args, timeout=seconds + WAITS, binary=True)
+    rc, out, err = start.in_vm(READ_AS_ADMIN if as_admin else READ, *repo.split("/"), str(seconds), what, *args,
+                               timeout=seconds + WAITS, binary=True)
     if out.endswith(DONE):
+        if "could not revoke a token" in err:  # it was read, and the token is still good for up to an hour
+            print(f"mill_github: {err.strip()}", file=sys.stderr)
         return out.removesuffix(DONE)
     if rc == start.BUSY:
         raise Later(f"GitHub can't be read now: {', '.join(err.split())} is up, and the VM holds one repository's "
                     "token at a time")
+    if as_admin and rc == UNGRANTED:
+        raise NotGranted("mill's GitHub App lacks the permission Administration: read")
+    if as_admin:
+        raise Stop(f"reading {repo} on GitHub failed (rc={rc}): {err or 'no answer'}")
     raise Stop(f"reading {repo} on GitHub failed (rc={rc}): {err or 'no answer'}. "
                f"`orb -m {start.VM} -u root journalctl -t mill-token -n 20` says whether it got a token")
 
 
-def ask(repo, paths):
-    """GET these API paths with one token. Returns a function from a path to its JSON, which raises Stop for a path
-    that GitHub didn't answer with 200."""
-    got = dict(zip(paths, read(repo, SECONDS, "api", *paths).split(END)))
+def ask(repo, paths, as_admin=False):
+    """Ask GitHub's API these things with one token, in order: a path to GET, or what query() or commits() made.
+    Returns a function from one of them to its answer, which raises Refused when GitHub didn't say 200."""
+    got = dict(zip(paths, read(repo, SECONDS, "api", *paths, as_admin=as_admin).split(END)))
 
     def answer(path):
         body, _, status = got[path].rpartition(b"\n")
+        what = path.partition(":")[0]
         if status != b"200":
-            raise Stop(f"GitHub answered {path} with HTTP {status.decode(errors='replace')}")
-        return json.loads(body)
+            try:
+                message = str(json.loads(body)["message"])
+            except (ValueError, KeyError, TypeError):
+                message = ""
+            raise Refused(path if what == path else what, status.decode(errors="replace"), message)
+        if what == "commits":
+            return base64.b64decode(body)
+        said = json.loads(body)
+        # GraphQL says 200 and leaves out what the login may not see, so a part of an answer is none.
+        if what == "graphql" and said.get("errors"):
+            raise Stop("GitHub answered a query with: " + "; ".join(str(e.get("message")) for e in said["errors"])[:300])
+        return said
     return answer
+
+
+def query(text, **variables):
+    """A GraphQL query, for ask()."""
+    body = json.dumps({"query": text, "variables": variables}).encode()
+    return "graphql:" + base64.urlsafe_b64encode(body).decode()
+
+
+def commits(branch, commit):
+    """For ask(): a git bundle of a branch, as `base`, and a commit, as `head`."""
+    return f"commits:{branch}:{commit}"
 
 
 def refs(repo, *names):
