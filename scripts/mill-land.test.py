@@ -10,13 +10,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-NOW = int(time.time())
+# The only clock here: the script and the commits get it too, so how long a run takes changes nothing. It's in the
+# past, so anything that still asks the real clock finds every approval late.
+NOW = int(datetime(2026, 6, 1, 12, tzinfo=timezone.utc).timestamp())
 MINUTE, HOUR = 60, 3600
 REPO = "technicalpickles/app"
 
@@ -203,8 +204,10 @@ class Case(unittest.TestCase):
         script = (HERE / "mill-land").read_text()
         remote = 'REMOTE = "https://github.com/{repo}.git"'
         self.assertIn(remote, script)
+        self.assertIn("time.time()", script)
         self.script = root / "scripts" / "mill-land"
         self.script.write_text(script.replace(remote, f'REMOTE = "{self.dir}/origin"')
+                               .replace("time.time()", str(NOW))
                                .replace("RETRY_SECONDS = 2", "RETRY_SECONDS = 0"))
         self.tiers = root / "tiers.toml"
         (self.dir / "bin").mkdir()
@@ -274,7 +277,8 @@ class Case(unittest.TestCase):
         (self.dir / "writes").write_text("")
         (self.dir / "gh-calls").write_text("")
         env = {"PATH": f"{self.dir}/bin:{os.environ['PATH']}", "HOME": str(self.dir), "CASE": str(self.dir),
-               "BRINED_ALMANAC_STATE": str(self.dir / "state")}
+               "BRINED_ALMANAC_STATE": str(self.dir / "state"),
+               "GIT_COMMITTER_DATE": f"{NOW} +0000", "GIT_AUTHOR_DATE": f"{NOW} +0000"}
         p = subprocess.run([sys.executable, str(self.script), *args], capture_output=True, text=True, env=env)
         self.out, self.rc = p.stdout + p.stderr, p.returncode
         self.assertNotIn("Traceback", self.out)
