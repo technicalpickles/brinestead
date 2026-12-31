@@ -50,6 +50,8 @@ def pull(n):
 
 GH = STUB + """
 tool = "gh"
+with open(case / "gh-calls", "a") as f:
+    f.write(json.dumps(args) + "\\n")
 def rest(p):
     return {"number": p["number"], "html_url": p["live"]["url"], "head": {"ref": p["branch"], "repo": {"full_name": "technicalpickles/app"}},
             "base": {"ref": p["live"]["baseRefName"], "repo": {"default_branch": "main"}}}
@@ -150,6 +152,30 @@ else:
 """
 
 
+# What the fake VM's curl gets: the status, then the body. Only what mill-land asks with mill's App login.
+API = STUB + """
+import re
+path = args[0]
+def rest(p):
+    return {"number": p["number"], "state": "open" if p["live"]["state"] == "OPEN" else "closed",
+            "head": {"ref": p["branch"], "repo": {"full_name": "technicalpickles/app"}}}
+if world.get("app_down"):
+    print("500\\n{}")
+    sys.exit()
+if m := re.fullmatch(r"repos/technicalpickles/app/pulls/([0-9]+)/reviews[?]per_page=100", path):
+    out = [{"state": r["state"], "submitted_at": r["submittedAt"], "user": {"login": "technicalpickles"}}
+           for r in pull(m[1])["live"]["reviews"]["nodes"]]
+elif m := re.fullmatch(r"repos/technicalpickles/app/pulls/([0-9]+)", path):
+    out = rest(pull(m[1]))
+elif path == "repos/technicalpickles/app/pulls?state=open&per_page=100":
+    out = [rest(p) for p in world["prs"] if p["live"]["state"] == "OPEN"]
+else:
+    sys.exit(f"github-api stub: unexpected {args}")
+print("200")
+print(json.dumps(out))
+"""
+
+
 def iso(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -182,7 +208,8 @@ class Case(unittest.TestCase):
                                .replace("RETRY_SECONDS = 2", "RETRY_SECONDS = 0"))
         self.tiers = root / "tiers.toml"
         (self.dir / "bin").mkdir()
-        for name, text in (("gh", GH), ("skift", SKIFT)):
+        subprocess.run([sys.executable, str(HERE / "mill_github_fake.py"), str(self.dir / "bin")], check=True)
+        for name, text in (("gh", GH), ("skift", SKIFT), ("github-api", API)):
             path = self.dir / "bin" / name
             path.write_text(text)
             path.chmod(0o755)
@@ -245,6 +272,7 @@ class Case(unittest.TestCase):
         """Run it, and return the writes it made. self.world is what they left."""
         (self.dir / "world.json").write_text(json.dumps(self.world))
         (self.dir / "writes").write_text("")
+        (self.dir / "gh-calls").write_text("")
         env = {"PATH": f"{self.dir}/bin:{os.environ['PATH']}", "HOME": str(self.dir), "CASE": str(self.dir),
                "BRINED_ALMANAC_STATE": str(self.dir / "state")}
         p = subprocess.run([sys.executable, str(self.script), *args], capture_output=True, text=True, env=env)
@@ -447,6 +475,71 @@ class Approval(Case):
         self.pr["live"]["state"] = "CLOSED"
         self.assertEqual(self.verbs(), [])
         self.assertEqual(self.world["notes"], [])
+
+
+class JoshsLogin(Case):
+    """gh is Josh's login, and from launchd each use of it asks them to approve."""
+
+    def gh_calls(self):
+        return (self.dir / "gh-calls").read_text().splitlines()
+
+    def unapproved(self):
+        self.pr["live"]["reviews"]["nodes"] = []
+
+    def test_not_used_before_an_approval(self):
+        self.unapproved()
+        self.assertEqual((self.verbs(), self.rc, self.gh_calls()), ([], 0, []), self.out)
+        self.assertIn("waits for technicalpickles's approval", self.out)
+
+    def test_not_used_after_a_request_for_changes(self):
+        self.review["state"] = "CHANGES_REQUESTED"
+        self.assertEqual((self.verbs(), self.gh_calls()), ([], []), self.out)
+
+    def test_not_used_to_close_an_unreadable_task(self):
+        self.unapproved()
+        self.world["notes"] = [{"reference": "app#200", "status": "open", "title": "can't land", "for": "user",
+                                "labels": ["mill-land"],
+                                "body": f"mill-land: https://github.com/{REPO}/pull/5 approval 0 unreadable\n"}]
+        self.assertEqual((self.verbs(), self.gh_calls()), (["complete app#200"], []), self.out)
+
+    def test_not_used_when_the_pull_request_was_closed(self):
+        self.pr["live"]["state"] = "CLOSED"
+        self.assertEqual((self.verbs(), self.rc, self.gh_calls()), ([], 0, []), self.out)
+
+    def test_an_approved_successor_of_a_closed_one_is_still_told(self):
+        self.approve(3 * HOUR)
+        self.world["prs"].append({**self.pr, "number": 6, "live": {**self.pr["live"],
+                                  "url": f"https://github.com/{REPO}/pull/6"}})
+        self.pr["live"] = {**self.pr["live"], "state": "CLOSED", "reviews": {"nodes": []}}
+        self.pr["head"] = self.git("rev-parse", "mill/app-1")
+        self.assertEqual(self.verbs(), ["tell 1005-stray"], self.out)
+
+    def test_a_busy_vm_waits_without_using_it(self):
+        (self.dir / "up").write_text("mill-tick@other.service\n")
+        self.assertEqual((self.verbs(), self.rc, self.gh_calls()), ([], 0, []), self.out)
+        self.assertIn("GitHub can't be read now", self.out)
+
+    def test_a_failed_app_read_is_told_when_late_without_using_it(self):
+        self.world["app_down"] = True
+        self.assertEqual((self.verbs(), self.rc, self.gh_calls()), ([], 1, []), self.out)
+        self.unread_since(3 * HOUR)
+        self.assertEqual(self.verbs(), ["tell 0-unreadable"], self.out)
+        self.assertEqual(self.gh_calls(), [])
+
+
+    def test_a_vm_busy_for_a_day_is_told(self):
+        (self.dir / "up").write_text("mill-tick@other.service\n")
+        self.verbs()
+        self.unread_since(3 * HOUR)
+        self.assertEqual(self.verbs(), [], self.out)
+        self.unread_since(25 * HOUR)
+        self.assertEqual((self.verbs(), self.gh_calls()), (["tell 0-unreadable"], []), self.out)
+
+    def test_a_repository_spelled_two_ways(self):
+        self.add(6)
+        self.world["gates"][1]["body"] = self.world["gates"][1]["body"].replace("/app/", "/App/")
+        self.verbs()
+        self.assertIn("merge", self.out)
 
 
 class Checks(Case):

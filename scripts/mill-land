@@ -13,6 +13,10 @@ repository one step further, and scripts/mill-finish takes a pull request from m
 
 One pull request at a time holds a repository's lane, so they don't keep knocking each other behind.
 
+Josh's gh login asks them to approve each use when launchd runs this. So it first asks with mill's App login
+(scripts/mill_github.py) whether Josh approved each pull request, and uses gh only for those they did. While the VM
+is down or works on another repository, that can't be asked, and everything waits for the next run.
+
 Josh's approval holds while all that came after it is clean merges of the base branch: git, given the same
 two parents, has to get the very same files. GitHub's own record isn't enough, because it moves an approval
 to a new head when it thinks the change is the same. Any other push, a new base or a reopen cancels it.
@@ -43,7 +47,7 @@ last read of each pull request said, since when one can't be read, and a lock th
 Exit status: 0 done, pull requests left open included; 1 GitHub, skift, git or a write failed for some or
 all of them; 2 usage error.
 
-Needs gh, git 2.38, skift and Python 3.11.
+Needs gh, git 2.38, orb, skift and Python 3.11.
 """
 
 import argparse
@@ -77,9 +81,13 @@ def load_mill_finish():
 
 
 finish = load_mill_finish()
-tick, Leave, run = finish.tick, finish.Leave, finish.run
+tick, Leave, run, github = finish.tick, finish.Leave, finish.run, finish.github
 
 LATE_SECONDS = 2 * 60 * 60
+# A VM that's down or busy is usually back within hours, and until then nobody knows whether Josh approved.
+UNASKED_SECONDS = 24 * 60 * 60
+# mill-start kills this script after 120 seconds. A read with the App that hangs has to fail, and be kept, before that.
+github.SECONDS, github.WAITS = 30, 15
 # How long a repository's own workflow gets to turn owner-approved green on a new head.
 STATUS_SECONDS = 10 * 60
 RETRY_SECONDS = 2
@@ -158,13 +166,69 @@ def say(text, to=sys.stdout):
 
 
 def ask(path):
-    """What GitHub's API answers. scripts/mill-finish asks the same with mill's App login. Here it's Josh's, as in the
-    rest of this script, so that a VM that's down or busy can't make an approved pull request late."""
+    """What GitHub's API answers Josh. Only for a pull request that waiting_on() passed."""
     return json.loads(run("gh", "api", path))
 
 
 def seconds(at):
     return datetime.fromisoformat(at).timestamp()
+
+
+# --- whether Josh's login is needed ----------------------------------------------------------------
+
+
+def waiting_on(repo, numbers):
+    """{number: why Josh's login isn't needed for it, or None when it is}, asked with mill's App login. A number
+    GitHub didn't answer for gets what was raised instead.
+
+    It's needed once Josh approved the pull request, or, when that one is closed, another open one from its branch.
+    This only says where to look. next_step() reads the approval again, as Josh, before anything is done on it."""
+    listed = f"repos/{repo}/pulls?state=open&per_page=100"
+
+    def pull(n):
+        return f"repos/{repo}/pulls/{n}"
+
+    def reviews(n):
+        return f"repos/{repo}/pulls/{n}/reviews?per_page=100"
+
+    answer = github.ask(repo, [listed, *(p for n in numbers for p in (pull(n), reviews(n)))])
+
+    def approved(n, answer):
+        said = answer(reviews(n))
+        verdicts = [r for r in said if (r["user"] or {}).get("login") == tick.OWNER
+                    and r["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
+        last = max(verdicts, key=lambda r: r["submitted_at"], default=None)
+        # A full page may not be all of them, so let the full read decide.
+        return len(said) == 100 or bool(last) and last["state"] != "CHANGES_REQUESTED"
+
+    why, others = {}, {}
+    for n in numbers:
+        url = f"https://github.com/{repo}/pull/{n}"
+        try:
+            pr = answer(pull(n))
+            if pr["state"] == "open":
+                why[n] = None if approved(n, answer) else f"{url} waits for {tick.OWNER}'s approval"
+                continue
+            why[n] = f"{url} is closed or merged"
+            others[n] = [p["number"] for p in answer(listed)
+                         if p["head"]["ref"] == pr["head"]["ref"]
+                         and ((p["head"]["repo"] or {}).get("full_name") or "").lower() == repo.lower()]
+        except (github.Stop, *ERRORS) as e:
+            why[n] = e
+    if more := sorted({m for found in others.values() for m in found}):
+        try:
+            answer_more = github.ask(repo, [reviews(m) for m in more])
+        except (github.Later, github.Stop) as e:
+            answer_more, failed = None, e
+        for n, found in others.items():
+            try:
+                if found and answer_more is None:
+                    why[n] = failed
+                elif any(approved(m, answer_more) for m in found):
+                    why[n] = None
+            except (github.Stop, *ERRORS) as e:
+                why[n] = e
+    return why
 
 
 # --- reading GitHub -------------------------------------------------------------------------------
@@ -475,15 +539,22 @@ class Tasks:
         self.keep(repo, number, {"open": pr["state"] == "OPEN", "approval": approval["databaseId"] if approval else 0})
         return pr
 
-    def cannot_read(self, repo, number, gate, why, now):
-        """Tell Josh about a pull request once it hasn't been readable for LATE_SECONDS."""
+    def cannot_read(self, repo, number, gate, why, now, after=LATE_SECONDS):
+        """Tell Josh about a pull request once it hasn't been readable for that long."""
         self.looked.add((repo.lower(), number))
         last = {"open": True, "approval": 0, "since": now, **self.reads.get(f"{repo}#{number}", {})}
         self.keep(repo, number, last)
-        if last["open"] and now - last["since"] >= LATE_SECONDS:
+        if last["open"] and now - last["since"] >= after:
             pr = {"url": f"https://github.com/{repo}/pull/{number}", "number": number, "baseRefName": "main"}
             self.tell(repo, Step("stop", f"it can't be read: {why}", "unreadable", pr=pr, ref=gate["reference"],
                                  approval={"databaseId": last["approval"]}), late=True)
+
+    def unreadable(self, repo, number, gate, why, now, after=LATE_SECONDS):
+        """cannot_read(), where telling Josh can fail too."""
+        try:
+            self.cannot_read(repo, number, gate, why, now, after)
+        except tick.Stop as e:
+            say(f"could not tell Josh about {repo}#{number}: {e}", sys.stderr)
 
     def keep(self, repo, number, what):
         """Written at once, because mill-start kills a run that takes too long, as one does when GitHub hangs."""
@@ -495,22 +566,32 @@ class Tasks:
         new.write_text(json.dumps(self.reads))
         new.replace(self.file)
 
-    def close_moot(self, all_read):
+    def close_moot(self, all_read, waiting):
         """Complete the tasks that no longer wait for anything. Returns whether all of it worked."""
         ok = True
         for repo, number, approval, _, node in self.filed:
             if node["status"] != "open" or repo.split("/")[0] != tick.OWNER:
                 continue
             ref = node["reference"]
+            if (asked := waiting.get(repo.lower())) is None:
+                continue  # the App couldn't say, so the next run looks
             try:
-                if not (why := self.moot(repo, int(number), approval, all_read)):
+                if isinstance(why := asked[int(number)], Exception):
+                    raise why
+                if why:
+                    url = f"https://github.com/{repo}/pull/{number}"
+                    if why.endswith("approval") and approval != "0":
+                        why = f"your approval of {url} no longer stands"
+                elif not (why := self.moot(repo, int(number), approval, all_read)):
                     continue
                 if self.dry_run:
                     say(f"dry run: would complete {ref}: {why}")
                     continue
                 run("skift", "complete", ref, "--result", f"Moot: {why}. Completed by scripts/mill-land.")
                 say(f"completed {ref}: {why}")
-            except ERRORS as e:
+            except github.Later as e:
+                say(f"left {ref}: {e}")
+            except (github.Stop, *ERRORS) as e:
                 ok = False
                 say(f"left {ref}: could not see whether it's moot: {e!r}", sys.stderr)
         return ok
@@ -597,10 +678,7 @@ def land(repo, mode, gates, tasks, now):
         nonlocal ok
         ok = False
         say(f"left {gate['reference']}: could not read it: {e!r}", sys.stderr)
-        try:
-            tasks.cannot_read(repo, number, gate, e, now)
-        except tick.Stop as e:
-            say(f"could not tell Josh about {repo}#{number}: {e}", sys.stderr)
+        tasks.unreadable(repo, number, gate, e, now)
 
     for number, gate in gates:
         try:
@@ -690,14 +768,51 @@ def main(argv):
                 named = finish.GATE_PULL_REQUEST.search(gate.get("body", ""))
                 if named and named.group(1).lower() in modes:
                     by_repo.setdefault(named.group(1), []).append((int(named.group(2)), gate))
-            tasks, ok = Tasks(state / "mill-land.reads.json", args.dry_run), True
+            tasks, ok, waiting = Tasks(state / "mill-land.reads.json", args.dry_run), True, {}
+            # Every pull request a gate or an open task is about, one App token per repository.
+            numbers = {}
             for repo, gates in by_repo.items():
+                numbers.setdefault(repo.lower(), (repo, set()))[1].update(n for n, _ in gates)
+            for repo, number, _, _, node in tasks.filed:
+                if node["status"] == "open" and repo.split("/")[0] == tick.OWNER:
+                    numbers.setdefault(repo.lower(), (repo, set()))[1].add(int(number))
+
+            def gates_of(key):
+                return [g for repo, gates in by_repo.items() if repo.lower() == key for g in gates]
+
+            for key, (repo, found) in numbers.items():
+                try:
+                    waiting[key] = waiting_on(repo, sorted(found))
+                except github.Later as e:
+                    say(f"left {repo}: {e}")
+                    for number, gate in gates_of(key):
+                        tasks.unreadable(repo, number, gate, e, time.time(), UNASKED_SECONDS)
+                except (github.Stop, *ERRORS) as e:
+                    ok = False
+                    say(f"left {repo}: could not ask whether you approved: {e!r}", sys.stderr)
+                    for number, gate in gates_of(key):
+                        tasks.unreadable(repo, number, gate, e, time.time())
+            for repo, gates in by_repo.items():
+                if (asked := waiting.get(repo.lower())) is None:
+                    continue
+                for number, gate in gates:
+                    if isinstance(why := asked[number], github.Later):
+                        say(f"left {gate['reference']}: {why}")
+                        tasks.unreadable(repo, number, gate, why, time.time(), UNASKED_SECONDS)
+                    elif isinstance(why, Exception):
+                        ok = False
+                        say(f"left {gate['reference']}: could not ask whether you approved: {why!r}", sys.stderr)
+                        tasks.unreadable(repo, number, gate, why, time.time())
+                    elif isinstance(why, str):
+                        say(f"left {gate['reference']}: {why}")
+                        tasks.keep(repo, number, {"open": why.endswith("approval"), "approval": 0})
+                gates = [(n, gate) for n, gate in gates if not asked[n]]
                 try:
                     ok = land(repo, modes[repo.lower()], gates, tasks, time.time()) and ok
                 except ERRORS as e:
                     ok = False
                     say(f"stopped part way through {repo}: {e!r}", sys.stderr)
-            ok = tasks.close_moot(all_read=ok) and ok
+            ok = tasks.close_moot(all_read=ok, waiting=waiting) and ok
             return 0 if ok else 1
     except (tick.Stop, OSError) as e:
         say(f"FAILED: {e}", sys.stderr)
