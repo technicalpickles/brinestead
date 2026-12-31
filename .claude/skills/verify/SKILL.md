@@ -23,7 +23,7 @@ scripts/check-mill-gates                   # Go works, and every workflow ends i
 
 ## Drive
 
-Run the row for what you changed, then the whole suite.
+Run the row for what you changed, then [the whole suite](#the-whole-suite).
 
 | Changed | Run | Also shows |
 |---|---|---|
@@ -41,14 +41,19 @@ Run the row for what you changed, then the whole suite.
 
 `preview tick` reads the real backlog with your worktree's rules and prints a reason for every node. It asks about this time tomorrow, because your own session makes the budget rule skip every tick today. It can't see mill's run history, so a node it calls eligible may still be refused in the VM.
 
-Then everything, as CI runs it:
+### The whole suite
 
 ```bash
-mise run test          # every script's test, and the Rust tests; stubs stand in for gh, skift, orb and docker
-hk check --all         # Go tests, clippy, shellcheck, gitleaks, forbidden strings, compose
+hk check --all                           # Go tests, clippy, shellcheck, gitleaks, forbidden strings, compose
+mise run test >target/test.log 2>&1      # every script's test, and the Rust tests; stubs stand in for gh, skift, orb and docker
 ```
 
-- `mise run test` takes over 10 minutes on a busy Mac. It stops at the first failure, so a red run says nothing about the scripts after it. Don't pipe it into `tail`, which hides the exit status.
+**Changed only docs or this skill?** Run `hk check --all`, whose Go tests read some docs, and any command you wrote down. `docs/mill-tick.md` also needs `scripts/mill-tick.test.sh`, which reads it. **Only a test?** Run that test and `hk check --all`, and [make it fail once](#evidence). CI runs the rest.
+
+- Run `mise run test` in the background: it takes 11 minutes in CI, and took 25 on a busy Mac. The slowest are the tests of `mill-tick`, `mill-land` and `mill-validate`, about 2 minutes each in CI.
+- It stops at the first failure, so a red run says nothing about the scripts after it. Don't pipe it into `tail`, which hides the exit status.
+- A test that fails only sometimes: keep that run's log, because a rerun won't tell you what failed. To show a race, add a `sleep` at the suspected point for a moment, instead of loading the machine.
+- CI also runs `scripts/check-hostilevet`, the `compare` row above and both image builds, and builds the site when `site/` or `cmd/site/` changes.
 - A new shell script goes in `hk.pkl`'s shellcheck list, and a new test in `mise.toml`'s `test:portable`. Neither is found by itself.
 
 ## Dry runs
@@ -59,10 +64,10 @@ These only read or print.
 |---|---|
 | `scripts/mill-start --dry-run <repo>...` | The transcript time it would send, and the turn order. It doesn't touch the VM. |
 | `scripts/install-mill-start --list` | The repositories the installed LaunchAgent serves |
-| `scripts/install-mill-start --print <repo>...`, `scripts/install-host-state --print`, `scripts/install-farmhand --print` | The LaunchAgent. It names the main checkout, whichever worktree you're in. |
+| `scripts/install-mill-start --print <repo>...`, `scripts/install-host-state --print`, `scripts/install-farmhand --print` | The LaunchAgents. They name the main checkout, whichever worktree you're in. |
 | `scripts/review-batch` | Pull requests waiting on me |
 | `scripts/mill-repo check <repo>` | What a repository still needs before mill can work on it. 3 is the best exit status it can give. |
-| `scripts/host-state-dry-run <reports-dir>` | What the host-state scan would file |
+| `scripts/host-state-dry-run <reports-dir>` | What a first host-state scan would file. It never calls a report stale. |
 
 **These say dry run and do more than read,** so don't use them as a check:
 
@@ -101,6 +106,16 @@ Say these are unproven instead of implying a dry run covered them:
 ## Evidence
 
 Show the command and its output before and after your change, and make the check fail once on purpose. Put both in the pull request.
+
+A new test has to fail against the old script. A test runs the script beside it, so commit first, then put the old one there for a moment:
+
+```bash
+git restore --source origin/main scripts/X   # or your pull request's base
+scripts/X.test.sh                            # fails, on the check you added
+git restore scripts/X
+```
+
+When only the test changed, break the script by hand instead.
 
 This repository is public, and `preview tick`, `review-batch` and `host-state-dry-run` print private repository names, node titles or hosts. Trim those first. `scripts/check-forbidden <file>` checks a draft against the private list.
 
