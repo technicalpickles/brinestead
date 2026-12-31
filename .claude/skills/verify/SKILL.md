@@ -50,7 +50,7 @@ mise run test >target/test.log 2>&1      # every script's test, and the Rust tes
 
 **Changed only docs or this skill?** Run `hk check --all`, whose Go tests read some docs, and any command you wrote down. `docs/mill-tick.md` also needs `scripts/mill-tick.test.sh`, which reads it. **Only a test?** Run that test and `hk check --all`, and [make it fail once](#evidence). CI runs the rest.
 
-- Run `mise run test` in the background: it takes 11 minutes in CI, and took 25 on a busy Mac. The slowest are the tests of `mill-tick`, `mill-land` and `mill-validate`, about 2 minutes each in CI.
+- Run `mise run test` in the background: it takes about 18 minutes in CI, and longer on a busy Mac. The slowest in CI are the tests of `mill-land`, 6 minutes, and `mill-validate` and `mill-tick`, about 2 each.
 - It stops at the first failure, so a red run says nothing about the scripts after it. Don't pipe it into `tail`, which hides the exit status.
 - A test that fails only sometimes: keep that run's log, because a rerun won't tell you what failed. To show a race, add a `sleep` at the suspected point for a moment, instead of loading the machine.
 - CI also runs `scripts/check-hostilevet`, the `compare` row above and both image builds, and builds the site when `site/` or `cmd/site/` changes.
