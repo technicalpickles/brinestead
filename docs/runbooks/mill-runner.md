@@ -172,6 +172,8 @@ What the lines ask for, when one says `missing`:
    A workflow that sets its own `permissions` still gets what it asks for, so look for a write one that runs a pull request's code.
 4. **A `SECURITY.md`** that says who can merge, tag and publish, and what's left open.
 
+Also add `.github/CODEOWNERS` with `* @technicalpickles`, so GitHub asks for my review on mill's pull requests and `review-requested:@me` finds them. `mill-repo check` doesn't look for it.
+
 What it costs: with the admins-only lock, every merge into the default branch needs the admin bypass (the box on the web, or `gh pr merge --admin`), and nothing can auto-merge there. With `owner-approved`, my own pull requests auto-merge, and mill's and Renovate's wait for my approval.
 
 ### Moving to `owner-approved`
