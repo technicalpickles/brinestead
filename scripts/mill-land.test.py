@@ -10,13 +10,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-NOW = int(time.time())
+# The only clock here: the script and the commits get it too, so how long a run takes changes nothing. It's in the
+# past, so anything that still asks the real clock finds every approval late.
+NOW = int(datetime(2026, 6, 1, 12, tzinfo=timezone.utc).timestamp())
 MINUTE, HOUR = 60, 3600
 REPO = "technicalpickles/app"
 
@@ -196,16 +197,16 @@ class Case(unittest.TestCase):
     """app#1 is the work, app#2 its gate, and #5 its pull request: approved an hour ago, current and green."""
 
     def setUp(self):
-        global NOW
-        NOW = int(time.time())  # the whole suite can take longer than the minutes some cases are about
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
         root = self.dir / "root"
         (root / "scripts").mkdir(parents=True)
         for name in ("mill-finish", "mill-tick", "mill_github.py", "mill-start"):
             shutil.copy(HERE / name, root / "scripts")
+        script = (HERE / "mill-land").read_text()
+        self.assertIn("time.time()", script)
         self.script = root / "scripts" / "mill-land"
-        shutil.copy(HERE / "mill-land", self.script)
+        self.script.write_text(script.replace("time.time()", str(NOW)))
         (self.dir / "gitconfig").write_text(f'[url "{self.dir}/origin"]\n\tinsteadOf = https://github.com/{REPO}.git\n')
         self.tiers = root / "tiers.toml"
         (self.dir / "bin").mkdir()
@@ -276,7 +277,8 @@ class Case(unittest.TestCase):
         (self.dir / "gh-calls").write_text("")
         (self.dir / "vm-log").write_text("")
         env = {"PATH": f"{self.dir}/bin:{os.environ['PATH']}", "HOME": str(self.dir), "CASE": str(self.dir),
-               "BRINED_ALMANAC_STATE": str(self.dir / "state"), "FAKE_GITCONFIG": str(self.dir / "gitconfig")}
+               "BRINED_ALMANAC_STATE": str(self.dir / "state"), "FAKE_GITCONFIG": str(self.dir / "gitconfig"),
+               "GIT_COMMITTER_DATE": f"{NOW} +0000", "GIT_AUTHOR_DATE": f"{NOW} +0000"}
         p = subprocess.run([sys.executable, str(self.script), *args], capture_output=True, text=True, env=env)
         self.out, self.rc = p.stdout + p.stderr, p.returncode
         self.assertNotIn("Traceback", self.out)
@@ -475,7 +477,7 @@ class Approval(Case):
     def test_a_push_as_it_merges(self):
         self.commit("main", 50 * MINUTE, b="more\n")
         self.update(40 * MINUTE)
-        land = (HERE / "mill-land").read_text()
+        land = self.script.read_text()
         # Right after the decision, and before the look that comes ahead of the merge.
         marker = '        pull = step.seen.pull\n'
         self.assertIn(marker, land)

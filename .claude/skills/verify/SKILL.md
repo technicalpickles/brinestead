@@ -75,7 +75,7 @@ These only read or print.
 |---|---|
 | `scripts/mill-finish --dry-run`, `scripts/mill-land --dry-run` | Mint a GitHub token in the VM, which can hold up a tick |
 | `scripts/mill-validate --dry-run` | That, and a paid Claude session |
-| `scripts/mill-tick` by itself | Adds a line to the tick log. `preview tick` keeps it out. |
+| `scripts/mill-tick` by itself | Adds a `dry-run` line to [the tick log](../../../docs/mill-tick.md#the-log), on purpose. `preview tick` keeps it out. |
 | `scripts/bugsink-dry-run`, `scripts/cutover` | Take production credentials, with an approval from me |
 | `scripts/mill-vm-bootstrap --verify`, `--drill`, `--check-app` and `--try-app`, `scripts/runner-vm-bootstrap --verify` | Run things inside a VM. `--try-app` also mints a token there. |
 
