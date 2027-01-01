@@ -53,16 +53,7 @@ GH = STUB + """
 tool = "gh"
 with open(case / "gh-calls", "a") as f:
     f.write(json.dumps(args) + "\\n")
-if args[:2] == ["run", "rerun"]:
-    p, key = pull(int(args[2]) - 900), "rerun"
-    def rerun():
-        for c in p["checks"]:
-            if c["__typename"] == "CheckRun":
-                c.update(status="QUEUED", conclusion=None)
-                c["checkSuite"] = {"workflowRun": {"databaseId": int(args[2]), "runAttempt": 2, "workflow": {"name": "CI"}}}
-    write(rerun)
-else:
-    sys.exit(f"gh stub: unexpected {args}")
+sys.exit(f"gh stub: unexpected {args}")
 """
 
 SKIFT = STUB + """
@@ -119,6 +110,19 @@ def rest(p):
 if world.get("app_down"):
     say(500, {})
 repo = "repos/technicalpickles/app"
+if os.environ["METHOD"] == "POST":
+    run = int(re.fullmatch(repo + "/actions/runs/([0-9]+)/rerun-failed-jobs", path)[1])
+    p, key, args = pull(run - 900), "rerun", ["rerun", str(run)]
+    def rerun():
+        for c in p["checks"]:
+            if c["__typename"] == "CheckRun":
+                c.update(status="QUEUED", conclusion=None)
+                c["checkSuite"] = {"workflowRun": {"databaseId": run, "runAttempt": 2, "workflow": {"name": "CI"}}}
+    try:
+        write(rerun)
+    except SystemExit:
+        say(502, {"message": "broken"})
+    say(201, {})
 if os.environ["METHOD"] == "PUT":
     number, key = re.fullmatch(repo + "/pulls/([0-9]+)/(merge|update-branch)", path).groups()
     p, key, body = pull(number), key.removesuffix("-branch"), json.load(sys.stdin)
@@ -205,6 +209,8 @@ class Case(unittest.TestCase):
         (root / "scripts").mkdir(parents=True)
         for name in ("mill-finish", "mill-tick", "mill_github.py", "mill-start"):
             shutil.copy(HERE / name, root / "scripts")
+        (root / "mill").mkdir()
+        shutil.copy(HERE.parent / "mill/app-permissions.toml", root / "mill")
         script = (HERE / "mill-land").read_text()
         self.assertIn("time.time()", script)
         self.script = root / "scripts" / "mill-land"
@@ -293,7 +299,7 @@ class Case(unittest.TestCase):
         approval and kind of reason, "retell app#200" rewrites one."""
         out = []
         for w in self.run_it(*args):
-            out.append(f"{w[1]} {w[2]}" if w[0] == "app" else f"rerun {w[3]}" if w[1] == "run" else
+            out.append(f"{w[1]} {w[2]}" if w[0] == "app" else
                        "tell " + re.match(r"mill-land-app#\d+-(\d+-[a-z]+)", w[w.index("--request-id") + 1])[1]
                        if w[1] == "create" else f"retell {w[2]}" if w[1] == "update" else f"{w[1]} {w[2]}")
         return out
@@ -517,6 +523,8 @@ class JoshsLogin(Case):
         self.commit("main", HOUR // 2, b="more\n")
         self.assertEqual((self.verbs(), self.gh_calls()), (["update 5"], []), self.out)
         self.assertEqual((self.verbs(), self.gh_calls()), ([], []), self.out)
+        self.pr["checks"] = [check_run(conclusion="FAILURE")]
+        self.assertEqual((self.verbs(), self.gh_calls()), (["rerun 905"], []), self.out)
         self.green()
         self.assertEqual((self.verbs(), self.gh_calls()), (["merge 5"], []), self.out)
 
@@ -614,6 +622,22 @@ class AdminRead(Case):
             self.assertIn("administration=read", permissions)
             self.assertNotIn("write", permissions)
         self.assertEqual(self.vm_log().count("admin gone"), 2)
+
+    def test_a_rerun_has_a_token_that_can_do_nothing_else(self):
+        self.pr["checks"] = [check_run(conclusion="FAILURE")]
+        self.assertEqual(self.verbs(), ["rerun 905"])
+        self.assertEqual([line.split()[2] for line in self.vm_log() if line.startswith("admin mint")][1:],
+                         ["actions=write,metadata=read"])
+        self.assertEqual(self.vm_log().count("admin gone"), 2)
+
+    def test_without_the_permission_to_rerun_josh_is_told_once_what_to_click(self):
+        (self.dir / "no-actions").touch()
+        self.pr["checks"] = [check_run(conclusion="FAILURE")]
+        self.assertEqual(self.verbs(), ["tell 1005-ungranted"], self.out)
+        self.assertIn("Actions: Read and write", self.world["notes"][0]["body"])
+        self.assertEqual(self.verbs(), [])
+        (self.dir / "no-actions").unlink()
+        self.assertEqual(self.verbs()[0], "rerun 905")
 
     def test_a_token_that_could_not_be_revoked_is_said(self):
         (self.dir / "revoke-fails").touch()

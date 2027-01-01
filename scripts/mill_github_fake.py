@@ -13,10 +13,11 @@ steers it by files in $CASE:
 
   admin-mint-fails    a token of the read's own can't be minted
   ungranted     mill's App lacks a permission that a token of the read's own asks for
+  no-actions    the same, for Actions alone
 
 `github-api <path>` on PATH answers curl: the status on its first line, then the body. For GraphQL the path is
-`graphql`, and the request is on stdin. For a PUT, $METHOD says so and the body is on stdin. $CASE/vm-log gets a line for each token minted, each GET, each token gone, and
-what each unit ran as. A token of a read's own is `admin mint <permissions>` and `admin gone` there.
+`graphql`, and the request is on stdin. For a PUT or POST, $METHOD says so and the
+body is on stdin. $CASE/vm-log gets a line for each token minted, each GET, each token gone, and what each unit ran as. A token of a read's own is `admin mint <permissions>` and `admin gone` there.
 """
 
 import sys
@@ -142,13 +143,13 @@ path = args[-1].removeprefix("https://api.github.com/")
 method = args[args.index("-X") + 1] if "-X" in args else "GET"
 env = {**os.environ, "AS_ADMIN": "yes" if headers == tokens[1] else "", "METHOD": method}
 status, _, body = subprocess.run(["github-api", path], check=True, stdout=subprocess.PIPE, text=True, env=env,
-                                 stdin=None if path == "graphql" or method == "PUT" else subprocess.DEVNULL).stdout.partition("\n")
+                                 stdin=None if path == "graphql" or method != "GET" else subprocess.DEVNULL).stdout.partition("\n")
 sys.stdout.write(f"{body}\n{status}")
 '''
 
 MINTER = r'''#!/usr/bin/env bash
 [ "$OP_SERVICE_ACCOUNT_TOKEN" = SERVICE-ACCOUNT ] && [ -d "$HOME" ] && [ "$1 $2 $3" = "--vault mill-runner --permissions" ] || exit 64
-if [ -e "$CASE/ungranted" ]; then
+if [ -e "$CASE/ungranted" ] || { [ -e "$CASE/no-actions" ] && [[ $4 == *actions=* ]]; }; then
   echo "github-app-token: minting a token for $5: HTTP 422: The permissions requested are not granted to this installation." >&2
   exit 1
 fi

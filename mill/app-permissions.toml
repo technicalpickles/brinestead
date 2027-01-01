@@ -1,0 +1,53 @@
+# What mill's GitHub App may do, which token gets it, and why. One entry for each permission somebody decided on.
+#
+# Something needs a permission that isn't here? Then nobody has decided about it yet. That's a question for Josh, not a
+# limit to work around and not a no. Ask for it: what needs it, the narrowest token that will do, and what else that
+# token could then do. Then write down the answer here, whichever it is.
+#
+#   tokens    who gets it, at which level. None at all means we decided against it.
+#               mill        scripts/mill-token. mill and its model can read this one, for as long as a run lasts.
+#               admin_read  scripts/mill_github.py, for one read. Root mints and revokes it, and mill never holds it.
+#               rerun       the same, for one rerun of failed checks.
+#   why       what it's for, or why not
+#   else      what else it allows, and why that's fine for the tokens that have it. Needed for write and administration.
+#   without   what we do without it. Needed when nobody gets it.
+#
+# scripts/mill_github.py takes its tokens from here. scripts/check-app-permissions holds mill-token and the VM's
+# --check-app to it. On GitHub it's Josh who changes the App: docs/runbooks/mill-runner.md#changing-what-the-app-may-do.
+
+[administration]
+tokens = { admin_read = "read" }
+why = "Only an administrator can read what protects a branch, and mill-land has to know that before it merges."
+else = "It reads any repository setting. mill's token stays without it, so a session that goes wrong can't study the lock."
+
+[actions]
+tokens = { rerun = "write" }
+why = "mill-land reruns a check that failed once, so a flaky test doesn't need Josh."
+else = "It can cancel runs, start a workflow that allows it, and switch one off, owner-approved.yml too. So mill's token stays without it."
+
+[contents]
+tokens = { mill = "write", admin_read = "read" }
+why = "mill pushes its branches, and GitHub wants it for a merge too."
+else = "It can merge, tag and release. The owner-approved ruleset refuses a merge Josh didn't approve, and sb's release-tags ruleset a tag."
+
+[pull_requests]
+tokens = { mill = "write", admin_read = "read" }
+why = "mill opens its pull requests, and mill-land updates and merges them."
+else = "It can approve and dismiss reviews. owner-approved counts only Josh's own."
+
+[checks]
+tokens = { mill = "read", admin_read = "read" }
+why = "mill and mill-land wait for CI. With write, mill could post a passing check itself."
+
+[statuses]
+tokens = { mill = "read", admin_read = "read" }
+why = "The same, for commit statuses. With write, mill could post owner-approved itself."
+
+[metadata]
+tokens = { mill = "read", admin_read = "read", rerun = "read" }
+why = "GitHub gives every token this."
+
+[workflows]
+tokens = {}
+why = "A pull request could then change the workflow that decides what may merge."
+without = "mill can't push a change to .github/workflows, so those changes are Josh's to make."

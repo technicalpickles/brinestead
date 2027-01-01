@@ -11,14 +11,16 @@ own that exists only while it runs (DynamicUser=), in group mill only to read th
 curl, no settings of mill's, and a private directory, and its output goes straight to orb. So only GitHub and root can
 decide the answer. It's still data: check it before it's used.
 
-**What it writes.** Two things, each pinned to a commit: a pull request's merge, and an update of its branch from the
-base branch. They use the token mill holds, so they can do nothing that mill couldn't. What mill may not merge, the
-repository's own lock has to refuse.
+**What it writes.** A pull request's merge, and an update of its branch from the base branch, each pinned to a commit.
+They use the token mill holds, so they can do nothing that mill couldn't. What mill may not merge, the repository's own
+lock has to refuse. And a rerun of failed checks, with a token of its own.
 
-**As admin.** Only GitHub's administrators can read what protects a branch, and that right must stay out of the token
-mill holds. So a read with as_admin gets a token of its own: root mints it for that one read, with ADMIN_READ and no
-write, passes it to the unit on stdin, and revokes it. It's in no file or group of mill's, so it doesn't matter to it
-which repository mill works on.
+**A token of its own.** What mill must not be able to do takes a token it never holds: `admin_read` for what protects a
+branch, and `rerun`. Root mints it for that one use, passes it to the unit on stdin, and revokes it. It's in no file or
+group of mill's, so it doesn't matter to it which repository mill works on.
+
+**When the App lacks a permission,** that's not a limit to work around. mill/app-permissions.toml has what was decided
+and why, and says how to ask for more. The tokens here come from it.
 """
 
 import base64
@@ -27,6 +29,7 @@ import importlib.util
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 
@@ -51,8 +54,7 @@ WAITS = 45
 # All that may reach the VM's shell, git or a URL there.
 REPO = re.compile(r"[A-Za-z0-9-]+/(?=.{1,195}\Z)[a-z0-9_-]+(\.[a-z0-9_-]+)*")
 WORD = re.compile(r"[A-Za-z0-9_./][A-Za-z0-9_./?=&:-]*")
-# What the token of an as_admin read may do. Never put `administration` in scripts/mill-token: mill holds that token.
-ADMIN_READ = "administration=read,contents=read,pull_requests=read,checks=read,statuses=read,metadata=read"
+PERMISSIONS = Path(__file__).resolve().parent.parent / "mill/app-permissions.toml"
 UNGRANTED = 76
 # The last thing a read prints, once all of it worked. systemd-run can exit 0 when nothing ran.
 DONE = b"\nmill-read: done\n"
@@ -66,7 +68,7 @@ shift 4
 unit=mill-read-$$
 
 # Each argument is a path to GET, graphql:<base64url of the request>, commits:<branch>:<commit> or
-# put:<path>:<base64url of the body>, taken in order.
+# <PUT or POST>:<path>:<base64url of the body>, taken in order.
 api() {
   local it
   for it; do
@@ -74,7 +76,7 @@ api() {
     case $it in
       graphql:*) graphql "${it#*:}" ;;
       commits:*) commits "${it#*:}" ;;
-      put:*) put "${it#*:}" ;;
+      PUT:* | POST:*) send "${it%%:*}" "${it#*:}" ;;
       *) hub "https://api.github.com/$it" || true ;;
     esac
     printf '\\036'
@@ -94,8 +96,8 @@ graphql() {
   done
   printf '%s' "$answer"
 }
-put() {
-  tr '_-' '/+' <<<"${1#*:}" | base64 -d | hub -X PUT --data-binary @- "https://api.github.com/${1%%:*}" || true
+send() {
+  tr '_-' '/+' <<<"${2#*:}" | base64 -d | hub -X "$1" --data-binary @- "https://api.github.com/${2%%:*}" || true
 }
 # A git bundle of `base`, that branch, and `head`, that commit, with all they come from.
 commits() {
@@ -127,7 +129,7 @@ in_unit() {
     -E PATH=/usr/bin:/bin -E HOME="/run/$unit" -E TOKEN="$token_file" \\
     -E URL="https://github.com/$owner/$repo.git" \\
     -E GIT_CONFIG_GLOBAL=/dev/null -E GIT_CONFIG_NOSYSTEM=1 -E GIT_TERMINAL_PROMPT=0 \\
-    /bin/bash --noprofile --norc -c "$(declare -f api hub graphql put commits github refs bundle)
+    /bin/bash --noprofile --norc -c "$(declare -f api hub graphql send commits github refs bundle)
       set -euo pipefail
       $first
       $what \\"\\$@\\"
@@ -170,7 +172,7 @@ done
 if_free
 exit "$rc"
 """.replace("BUSY", str(start.BUSY))
-READ_AS_ADMIN = TOOLS + """\
+WITH_ITS_OWN = TOOLS + """\
 umask 077
 token='' work=$(mktemp -d /run/mill-read.XXXXXX)
 finish() {
@@ -183,7 +185,7 @@ trap finish EXIT
 op_token=$(</etc/mill-token/op-token)
 # When it fails, its errors say why and hold no token. This script comes on stdin, so nothing here may read that.
 token=$(HOME=$work OP_SERVICE_ACCOUNT_TOKEN=$op_token timeout "$seconds" /usr/local/lib/mill-token/github-app-token \\
-  --vault mill-runner --permissions ADMIN_READ "$repo" 2>"$work/err" </dev/null) || {
+  --vault mill-runner --permissions PERMISSIONS "$repo" 2>"$work/err" </dev/null) || {
   cat "$work/err" >&2
   ! grep -qF 'permissions requested are not granted' "$work/err" || exit UNGRANTED
   exit 1
@@ -193,7 +195,7 @@ left=$((seconds - SECONDS))
 rc=0
 printf '%s\\n' "$token" | in_unit "$left" "/run/$unit/token" 'umask 077; cat >"$TOKEN"' || rc=$?
 exit "$rc"
-""".replace("ADMIN_READ", ADMIN_READ).replace("UNGRANTED", str(UNGRANTED))
+""".replace("UNGRANTED", str(UNGRANTED))
 
 
 class Later(Exception):
@@ -201,7 +203,7 @@ class Later(Exception):
 
 
 class NotGranted(Stop):
-    """mill's App may not read what protects a branch. Only Josh can change that, on GitHub."""
+    """mill's App lacks a permission that mill/app-permissions.toml says it gets. Only Josh can change that, on GitHub."""
 
 
 class Refused(Stop):
@@ -211,8 +213,16 @@ class Refused(Stop):
         self.status, self.message = status, message
 
 
-def read(repo, seconds, what, *args, as_admin=False):
-    """What one read in the VM printed, all of it. Raises Later, or Stop when it failed."""
+def permissions_of(token):
+    """{permission: level} for one of the tokens in mill/app-permissions.toml."""
+    return {name: p["tokens"][token] for name, p in tomllib.loads(PERMISSIONS.read_text()).items() if token in p["tokens"]}
+
+
+def read(repo, seconds, what, *args, own=None):
+    """What one use of GitHub in the VM printed, all of it. Raises Later, or Stop when it failed. `own` names the token
+    it gets for itself, instead of sharing mill's."""
+    may = permissions_of(own) if own else {}
+    script = WITH_ITS_OWN.replace("PERMISSIONS", ",".join(f"{k}={v}" for k, v in may.items())) if own else READ
     if not REPO.fullmatch(repo := repo.lower()):
         raise Stop(f"{repo!r} isn't a repository mill can have")
     if bad := [a for a in args if not WORD.fullmatch(a)]:
@@ -221,7 +231,7 @@ def read(repo, seconds, what, *args, as_admin=False):
         start.check_running()  # `orb -m` would start a stopped VM
     except Stop as e:
         raise Later(f"GitHub can't be read now: {e}") from None
-    rc, out, err = start.in_vm(READ_AS_ADMIN if as_admin else READ, *repo.split("/"), str(seconds), what, *args,
+    rc, out, err = start.in_vm(script, *repo.split("/"), str(seconds), what, *args,
                                timeout=seconds + WAITS, binary=True)
     if out.endswith(DONE):
         if "could not revoke a token" in err:  # it was read, and the token is still good for up to an hour
@@ -230,23 +240,26 @@ def read(repo, seconds, what, *args, as_admin=False):
     if rc == start.BUSY:
         raise Later(f"GitHub can't be read now: {', '.join(err.split())} is up, and the VM holds one repository's "
                     "token at a time")
-    if as_admin and rc == UNGRANTED:
-        raise NotGranted("mill's GitHub App lacks the permission Administration: read")
-    if as_admin:
+    if own and rc == UNGRANTED:
+        # The first one is what the token is for. The names are those of GitHub's settings page.
+        name, level = next(iter(may.items()))
+        level = "Read-only" if level == "read" else "Read and write"
+        raise NotGranted(f"mill's GitHub App lacks the permission {name.replace('_', ' ').capitalize()}: {level}")
+    if own:
         raise Stop(f"reading {repo} on GitHub failed (rc={rc}): {err or 'no answer'}")
     raise Stop(f"reading {repo} on GitHub failed (rc={rc}): {err or 'no answer'}. "
                f"`orb -m {start.VM} -u root journalctl -t mill-token -n 20` says whether it got a token")
 
 
-def ask(repo, paths, as_admin=False):
+def ask(repo, paths, own=None):
     """Ask GitHub's API these things with one token, in order: a path to GET, or what query() or commits() made.
-    Returns a function from one of them to its answer, which raises Refused when GitHub didn't say 200."""
-    got = dict(zip(paths, read(repo, SECONDS, "api", *paths, as_admin=as_admin).split(END)))
+    Returns a function from one of them to its answer, which raises Refused when GitHub didn't say yes."""
+    got = dict(zip(paths, read(repo, SECONDS, "api", *paths, own=own).split(END)))
 
     def answer(path):
         body, _, status = got[path].rpartition(b"\n")
         what = path.partition(":")[0]
-        if status not in (b"200", b"202"):  # 202: the update of a branch is under way
+        if status not in (b"200", b"201", b"202"):  # 201 for a rerun, 202 for an update of a branch
             try:
                 message = str(json.loads(body)["message"])
             except (ValueError, KeyError, TypeError):
@@ -273,22 +286,27 @@ def commits(branch, commit):
     return f"commits:{branch}:{commit}"
 
 
-def put(repo, path, **body):
-    """For the two writes below."""
-    asked = f"put:{path}:" + base64.urlsafe_b64encode(json.dumps(body).encode()).decode()
-    return ask(repo, [asked])(asked)
+def send(repo, method, path, own=None, **body):
+    """For the writes below."""
+    asked = f"{method}:{path}:" + base64.urlsafe_b64encode(json.dumps(body).encode()).decode()
+    return ask(repo, [asked], own)(asked)
 
 
 def merge(repo, number, head, method):
     """Merge a pull request if its head is still that commit. GitHub refuses it unless the base branch's rules are met,
     and the App can't get round those."""
-    if not put(repo, f"repos/{repo}/pulls/{number}/merge", sha=head, merge_method=method).get("merged"):
+    if not send(repo, "PUT", f"repos/{repo}/pulls/{number}/merge", sha=head, merge_method=method).get("merged"):
         raise Stop(f"GitHub didn't say that it merged {repo}#{number}")
 
 
 def update_branch(repo, number, head):
     """Merge the base branch into a pull request's branch if its head is still that commit."""
-    put(repo, f"repos/{repo}/pulls/{number}/update-branch", expected_head_sha=head)
+    send(repo, "PUT", f"repos/{repo}/pulls/{number}/update-branch", expected_head_sha=head)
+
+
+def rerun_failed(repo, run):
+    """Run the failed jobs of one workflow run again."""
+    send(repo, "POST", f"repos/{repo}/actions/runs/{run}/rerun-failed-jobs", own="rerun")
 
 
 def refs(repo, *names):

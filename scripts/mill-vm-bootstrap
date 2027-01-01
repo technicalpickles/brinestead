@@ -791,7 +791,7 @@ if [ "$vaults" = mill-runner ]; then echo "vaults it can read: mill-runner: ok"
 else echo "vaults it can read: $vaults: FAIL want mill-runner only"; bad=1; fi
 app=$(/usr/local/lib/mill-token/github-app-token --vault mill-runner --check) || { echo "GitHub App: FAIL"; exit 1; }
 printf '%s\n' "$app"
-want=permissions:\ administration=read,checks=read,contents=write,metadata=read,pull_requests=write,statuses=read
+want=permissions:\ actions=write,administration=read,checks=read,contents=write,metadata=read,pull_requests=write,statuses=read
 if grep -qxF "$want" <<<"$app"; then echo "App permissions: ok"; else echo "App permissions: FAIL want ${want#*: }"; bad=1; fi
 echo "no token was minted"
 exit "$bad"
