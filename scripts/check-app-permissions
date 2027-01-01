@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Fail when what mill's GitHub App may do isn't what mill/app-permissions.toml says was decided, and why.
+
+  scripts/check-app-permissions [ROOT]
+
+Exit status: 0 it all agrees, 1 something doesn't, 2 usage error.
+"""
+
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+FILE = "mill/app-permissions.toml"
+TOKENS = {"mill", "admin_read", "rerun"}
+
+
+def parse(text):
+    """{name: level} from name=level,name=level."""
+    return dict(p.split("=") for p in text.split(","))
+
+
+def main(argv):
+    if len(argv) > 1 or argv[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0 if len(argv) == 1 else 2
+    root = Path(argv[0]) if argv else Path(__file__).resolve().parent.parent
+    decided, bad = tomllib.loads((root / FILE).read_text()), []
+    for name, d in decided.items():
+        tokens = d.get("tokens")
+        if not isinstance(tokens, dict) or tokens.keys() - TOKENS or set(tokens.values()) - {"read", "write"}:
+            bad.append(f"{FILE}: {name}: tokens gives {', '.join(sorted(TOKENS))} read or write, or is {{}}")
+            continue
+        needs = ["why", *(["without"] if not tokens else []),
+                 *(["else"] if "write" in tokens.values() or tokens and name == "administration" else [])]
+        bad += [f"{FILE}: {name}: say `{key}`" for key in needs if not str(d.get(key, "")).strip()]
+        if "mill" in tokens and name in ("administration", "actions", "workflows"):
+            bad.append(f"{FILE}: {name}: mill holds that token, and with this it could switch off the lock on main")
+
+    def declared(path, pattern):
+        found = re.findall(pattern, (root / path).read_text(), re.M)
+        if len(found) != 1:
+            bad.append(f"{path}: expected one line like {pattern}, found {len(found)}")
+            return None
+        return parse(found[0])
+
+    def same(path, got, want):
+        if got is not None and got != want:
+            listed = ",".join(f"{k}={v}" for k, v in sorted(want.items()))
+            bad.append(f"{path}: {FILE} says {listed}. Change that file first, with the reason")
+
+    if not bad:
+        mill = {name: d["tokens"]["mill"] for name, d in decided.items() if "mill" in d["tokens"]}
+        app = {name: max(d["tokens"].values()) for name, d in decided.items() if d["tokens"]}  # "write" > "read"
+        same("scripts/mill-token", declared("scripts/mill-token", r"^permissions=(\S+)$"), mill)
+        same("scripts/mill-vm-bootstrap", declared("scripts/mill-vm-bootstrap", r"^want=permissions:\\ (\S+)$"), app)
+    print("\n".join(bad), file=sys.stderr, end="\n" if bad else "")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

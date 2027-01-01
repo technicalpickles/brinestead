@@ -11,7 +11,9 @@ Approving one of mill's pull requests is the last thing I do with it. It lands w
 | Rule | What enforces it |
 |---|---|
 | A script that launchd runs doesn't use my `gh` login. It uses `scripts/mill_github.py`. | `scripts/check-launchd-gh`, in `hk check`, the git hooks and CI |
-| An approved pull request lands without my login, updates included | `JoshsLogin` in `scripts/mill-land.test.py` |
+| An approved pull request lands without my login, updates and reruns included | `JoshsLogin` in `scripts/mill-land.test.py` |
+| Each permission of mill's App is as narrow as the job allows, and has a written reason | `scripts/check-app-permissions`, against `mill/app-permissions.toml` |
+| A missing permission isn't a limit. Ask me, with what needs it and what else it allows, and write down the answer. | `scripts/check-launchd-gh` refuses a `gh` workaround for a permission nobody decided against. In prose it takes judgment. |
 | A task, a runbook or a handoff quotes my goal in my words, and its finish line is that goal | Nothing. It takes judgment. |
 
 When I correct you, fix the mistake and add a row, with a check if one can catch it.

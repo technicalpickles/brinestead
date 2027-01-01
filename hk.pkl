@@ -49,6 +49,14 @@ local launchd_gh = new Step {
   }
 }
 
+// What mill's GitHub App may do is what mill/app-permissions.toml says was decided.
+local app_permissions = new Step {
+  check = new CommandSpec {
+    command = "scripts/check-app-permissions"
+    effect = "read"
+  }
+}
+
 local cargo_fmt = new Step {
   check = new CommandSpec {
     command = "cargo fmt --check"
@@ -110,6 +118,7 @@ hooks {
       ["forbidden"] = forbidden_files
       ["millgates"] = mill_gates
       ["launchdgh"] = launchd_gh
+      ["apppermissions"] = app_permissions
       ["shellcheck"] = shellcheck
     }
   }
@@ -124,6 +133,7 @@ hooks {
       ["forbidden"] = forbidden_tree
       ["millgates"] = mill_gates
       ["launchdgh"] = launchd_gh
+      ["apppermissions"] = app_permissions
       ["shellcheck"] = shellcheck
       ["compose"] = compose_config
     }
@@ -137,6 +147,7 @@ hooks {
       ["forbidden"] = forbidden_tree
       ["millgates"] = mill_gates
       ["launchdgh"] = launchd_gh
+      ["apppermissions"] = app_permissions
     }
   }
 }

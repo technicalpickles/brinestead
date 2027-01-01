@@ -374,7 +374,7 @@ check "a read that takes too long is stopped" "1 0 yes stop mill-read-" "$rc $(w
 
 new
 sed 's/^LAST_READ_SECONDS = 120$/LAST_READ_SECONDS = -1/' "$here/mill-finish" >"$TMP/late"
-mkdir -p "$TMP/scripts" && cp "$here/mill_github.py" "$here/mill-start" "$here/mill-tick" "$TMP/scripts/" && mv "$TMP/late" "$TMP/scripts/mill-finish"
+mkdir -p "$TMP/scripts" "$TMP/mill" && cp "$here/../mill/app-permissions.toml" "$TMP/mill/" && cp "$here/mill_github.py" "$here/mill-start" "$here/mill-tick" "$TMP/scripts/" && mv "$TMP/late" "$TMP/scripts/mill-finish"
 rc=0
 python3 "$TMP/scripts/mill-finish" >"$CASE/out" 2>"$CASE/err" || rc=$?
 check "no time left: for the next run" "0 0 yes " "$rc $(writes) $(says "left app#2: no time left in this run" out) $(vm_log mint)"

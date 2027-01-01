@@ -18,6 +18,9 @@ class Check(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             scripts = Path(folder) / "scripts"
             scripts.mkdir()
+            (Path(folder) / "mill").mkdir()
+            (Path(folder) / "mill/app-permissions.toml").write_text(
+                '[workflows]\ntokens = {}\n[actions]\ntokens = { rerun = "write" }\n')
             (scripts / "install-job").write_text("#!/usr/bin/env bash\n<string>$checkout/scripts/job</string>\n")
             for name, text in files.items():
                 (scripts / name.replace("__", ".").replace("_", "-")).write_text(text)
@@ -55,10 +58,15 @@ class Check(unittest.TestCase):
     def test_an_exception(self):
         def job(comment):
             return f'#!/usr/bin/env python3\n{comment}\nrun("gh", "run", "rerun")\n'
-        self.assertEqual(self.run_on(job=job(f"# launchd-gh: until {SOON}, approved by Josh 2026-12-31: why")), (0, ""))
-        self.assert_finds(f"ended on {PAST}", job=job(f"# launchd-gh: until {PAST}, approved by Josh 2026-12-31: why"))
-        for comment in (f"# launchd-gh: until {SOON}: why", "# launchd-gh: approved by Josh 2026-12-31: why",
-                        f"# launchd-gh: until {SOON}, approved by Josh 2026-12-31:"):
+        def comment(needs="workflows", until=SOON):
+            return f"# launchd-gh: needs {needs}, until {until}, approved by Josh 2026-12-31: why"
+        self.assertEqual(self.run_on(job=job(comment())), (0, ""))
+        self.assert_finds(f"ended on {PAST}", job=job(comment(until=PAST)))
+        self.assert_finds("nobody has decided", job=job(comment(needs="issues")))
+        self.assert_finds("gives the App actions", job=job(comment(needs="actions")))
+        for comment in (f"# launchd-gh: needs workflows, until {SOON}: why", "# launchd-gh: needs workflows: why",
+                        f"# launchd-gh: until {SOON}, approved by Josh 2026-12-31: why",
+                        f"# launchd-gh: needs workflows, until {SOON}, approved by Josh 2026-12-31:"):
             with self.subTest(comment):
                 self.assert_finds("scripts/job:3:", job=job(comment))
 

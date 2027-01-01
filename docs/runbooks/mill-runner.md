@@ -326,6 +326,12 @@ gh pr close $theirs -R "$repo" --delete-branch
 
 Once 16 passes too, delete the old lock with `gh api -X DELETE "repos/$repo/rulesets/$old"`.
 
+#### `dotfiles`
+
+`dotfiles` moved from admins only to `owner-approved` on 2026-12-31 ([251](https://github.com/technicalpickles/dotfiles/pull/251)). Tests 1 to 15 passed, 12 and 13 after a second look at the right commit (below). It has no releases, so 16 doesn't apply. `main-admins-only` is switched off and can go once a pull request of mill's has landed there from launchd.
+
+After a push, give GitHub a few seconds before `head_of`. Right after one it can still name the commit before, and that one's status is still `success`.
+
 #### Left over on `sb`
 
 `sb` moved from its own copy, `josh-ok`, to `owner-approved` on 2026-12-27 ([53](https://github.com/technicalpickles/sb/pull/53), then [57](https://github.com/technicalpickles/sb/pull/57)). Tests 1 to 15 passed. Test 16 waits for its next release. Once that goes through, delete the two rulesets that are switched off, `main-admins-only` and `main-josh-ok`.
@@ -338,7 +344,7 @@ GitHub's App settings are only on the web, so request the desktop site if the mo
 2. On github.com: Settings, Developer settings, GitHub Apps, New GitHub App.
    - Name: `technicalpickles-mill`. Homepage URL: this repository.
    - Webhook: uncheck Active.
-   - Repository permissions: Contents read and write, Pull requests read and write, Checks read-only, Commit statuses read-only, Administration read-only. Metadata read-only is set for you. Nothing else, and never Workflows. Administration is only for [reading what protects a branch](#reading-github-for-the-mac), and `mill`'s token never has it.
+   - Repository permissions: those that [`mill/app-permissions.toml`](../../mill/app-permissions.toml) gives to a token, at the highest level it names. It has the reason for each, and for the ones we decided against. Metadata read-only is set for you.
    - Where can it be installed: Only on this account.
 3. On the App's page, under Private keys, generate one. The browser downloads a `.pem` file.
 4. In the vault, create an item named `github-app`. Add a text field `client-id` with the Client ID from the App's page. Attach the `.pem` file, named `private-key.pem`. Then delete the download.
@@ -395,13 +401,15 @@ A read holds the token for a few seconds. A tick of another repository that star
 
 Waiting for one of those uses up none of `mill-validate`'s three tries. A clone that fails for another reason does. Its line in the Mac's log has the error. When it got no token, `orb -m mill-runner -u root journalctl -t mill-token -n 20` says why.
 
-**What protects a branch** can only be read with Administration: read, and `mill` must not hold that. So `scripts/mill-land` looks at an approved pull request with a token of its own. Root mints it for that one read, asks for reads only, hands it to the unit on stdin and revokes it. It's in no file or group of `mill`'s, and it doesn't touch `mill-token@<repo>`. `mill`'s own token names its permissions when it's minted (`scripts/mill-token`), so what the App gains doesn't reach it. A look takes 6 to 8 seconds.
+**What protects a branch** can only be read with Administration: read, and a failed check only rerun with Actions: write. `mill` must hold neither. So `scripts/mill-land` looks at an approved pull request with a token of its own. Root mints it for that one read, asks for reads only, hands it to the unit on stdin and revokes it. It's in no file or group of `mill`'s, and it doesn't touch `mill-token@<repo>`. `mill`'s own token names its permissions when it's minted (`scripts/mill-token`), so what the App gains doesn't reach it. A look takes 6 to 8 seconds.
 
-To give the App that permission, or see whether it has it:
+#### Changing what the App may do
 
-1. On github.com: Settings, Developer settings, GitHub Apps, `technicalpickles-mill`, Permissions & events. Under Repository permissions, set Administration to Read-only. Save changes.
+Least permission, decided on purpose. When something needs a permission the App lacks, that's a question for me, not a limit to build around. [`mill/app-permissions.toml`](../../mill/app-permissions.toml) says what to bring, and keeps the answer. Once it's in there:
+
+1. On github.com: Settings, Developer settings, GitHub Apps, `technicalpickles-mill`, Permissions & events. Under Repository permissions, set the one that changed. Save changes.
 2. Accept it for the installation: Settings, Applications, Installed GitHub Apps, `technicalpickles-mill`, Review request, Accept new permissions. Until then GitHub gives no token with it.
-3. `scripts/mill-vm-bootstrap --check-app` should say `administration=read` and `App permissions: ok`. It shows step 1 only. `scripts/mill-land --dry-run` with an approved pull request open shows both.
+3. `scripts/mill-vm-bootstrap --check-app` should say `App permissions: ok`. It shows step 1 only. Until step 2, whatever needs the permission files me a task that names it.
 
 ### The Claude token
 
@@ -500,7 +508,7 @@ rm ~/Library/LaunchAgents/com.technicalpickles.brined-almanac.mill-start.plist
 
 Off until a repository has `merge_on_approval` in `tiers.toml`. With it, approving one of mill's pull requests is my last touch. Every half hour `scripts/mill-land` takes each repository one step further: it updates a branch that is behind, waits for checks, reruns a failed one once, and merges at the exact head it checked. One pull request at a time per repository, so one that is behind and green takes two runs.
 
-**Nobody has to be at the Mac.** From launchd, each use of my `gh` login waits for me to answer a prompt. So the script reads, updates and merges with [mill's App login](#reading-github-for-the-mac), and `scripts/check-launchd-gh` fails when something launchd runs uses `gh`. One step still asks me: rerunning a failed check, because the App can't start workflows. If I'm not there, the rerun fails and the next run tries again. While the App lacks Administration: read, it merges nothing, asks me nothing, and files one task per approved pull request that says what to click. While the VM is down or works on another repository, everything waits for the next run. I get the unreadable task after 2 hours of failing to ask, or after a day of a VM that's down or busy.
+**Nobody has to be at the Mac.** From launchd, each use of my `gh` login waits for me to answer a prompt. So the script reads, updates and merges with [mill's App login](#reading-github-for-the-mac), and `scripts/check-launchd-gh` fails when something launchd runs uses `gh`. A rerun gets a token of its own that can do nothing else, because Actions: write could also switch off the workflow behind the lock. While the App lacks Administration: read, it merges nothing, asks me nothing, and files one task per approved pull request that says what to click. While the VM is down or works on another repository, everything waits for the next run. I get the unreadable task after 2 hours of failing to ask, or after a day of a VM that's down or busy.
 
 **My approval holds** while everything pushed after it is a clean merge of `main`, checked with git. Any other push, a rebase, a new base or a reopen cancels it. So does a comment of mine after it: approve again once that's settled. A comment in the last seconds before the merge comes too late, because GitHub only checks that the head hasn't moved.
 
@@ -518,7 +526,7 @@ It merges only what GitHub calls clean, and GitHub holds the App to the branch's
 
 The default branch has to require at least one check besides `owner-approved`. Without one the script refuses to merge, because green would only mean that nothing failed. It can't tell whether a required check is one that matters, so make sure the real tests are required.
 
-**`owner-approved` after an update.** It wants my approval on the exact head, and an update makes a new one. GitHub moves an approval to the new head when the change is the same, which should turn the status green again. That hasn't been seen on `sb` yet. If the status isn't green 10 minutes after the update, the next run asks me to approve again. Watch one real update on `sb` before changing the lock for this: what's unknown is whether GitHub moves the approval before the status is decided.
+**`owner-approved` after an update.** It wants my approval on the exact head, and an update makes a new one. GitHub moves my approval to the new head when the change is the same, and the status turns green again by itself. Seen on `dotfiles` on 2026-12-31: [253](https://github.com/technicalpickles/dotfiles/pull/253) was approved, then updated and merged by the App, with nothing from me in between. If the status isn't green 10 minutes after an update, the next run asks me to approve again.
 
 A pull request for a security finding lands too, but its gate stays mine to complete.
 

@@ -10,9 +10,10 @@ login, and asks nobody.
 It starts from what the scripts/install-* LaunchAgents run, and follows each script that one names in its code. In Python
 that's a string that is the name of a file in scripts/ or checks/, in bash a path to one.
 
-A line that has to use gh gets a comment right above it, and Josh has to agree to it first:
+"The App can't" is only a reason to use gh when we decided that it shouldn't be able to. So a line that has to use gh
+names the permission it would take, and mill/app-permissions.toml has to say that nobody gets it. Josh has to agree too:
 
-  # launchd-gh: until <YYYY-MM-DD>, approved by Josh <YYYY-MM-DD>: <why>
+  # launchd-gh: needs <permission>, until <YYYY-MM-DD>, approved by Josh <YYYY-MM-DD>: <why>
 
 Exit status: 0 none, 1 some, or nothing was found to check, 2 usage error.
 """
@@ -20,13 +21,15 @@ Exit status: 0 none, 1 some, or nothing was found to check, 2 usage error.
 import ast
 import re
 import sys
+import tomllib
 from datetime import date
 from pathlib import Path
 
 # Installers whose agents don't use Josh's login, and why.
 OTHER_LOGIN = {"install-farmhand": "it runs on the runner VM, where farmhand-run gives gh a GitHub App's token"}
-FIX = "use scripts/mill_github.py (merge, update_branch, ask) instead"
-EXCEPTION = re.compile(r"# launchd-gh: until (\d{4}-\d\d-\d\d), approved by Josh \d{4}-\d\d-\d\d: \S")
+FIX = "Use scripts/mill_github.py (merge, update_branch, rerun_failed, ask) instead"
+DECIDED = "mill/app-permissions.toml"
+EXCEPTION = re.compile(r"# launchd-gh: needs ([a-z_]+), until (\d{4}-\d\d-\d\d), approved by Josh \d{4}-\d\d-\d\d: \S")
 # What a LaunchAgent template runs: <string>@CHECKOUT@/scripts/x</string> or $checkout/scripts/x.
 STARTS = re.compile(r"<string>[^<]*?/((?:scripts|checks)/[\w.-]+)</string>")
 BASH_GH = re.compile(r"(?:^|[|;&(`{!]|\$\(|\b(?:if|then|do|else|exec|env|command|while|until))\s*gh\s+[a-z]")
@@ -61,6 +64,7 @@ def main(argv):
     if not todo or todo - files.keys():
         print(f"check-launchd-gh: can't tell what launchd starts (found {sorted(todo)}), so nothing was checked", file=sys.stderr)
         return 1
+    decided = tomllib.loads((root / DECIDED).read_text()) if (root / DECIDED).exists() else {}
     seen, bad = set(), []
     while todo:
         seen.add(name := todo.pop())
@@ -71,9 +75,17 @@ def main(argv):
         lines = text.splitlines()
         for line in sorted(gh):
             excepted = EXCEPTION.search(lines[line - 2]) if line > 1 else None
-            if excepted and date.fromisoformat(excepted[1]) >= date.today():
-                continue
-            why = f"its exception ended on {excepted[1]}" if excepted else "launchd runs this, so it waits for Josh to answer a prompt"
+            why = "launchd runs this, so it waits for Josh to answer a prompt"
+            if excepted:
+                needs, until = excepted.groups()
+                if needs not in decided:
+                    why = f"nobody has decided whether the App gets {needs}. Ask Josh, and write the answer in {DECIDED}"
+                elif decided[needs]["tokens"]:
+                    why = f"{DECIDED} gives the App {needs}"
+                elif date.fromisoformat(until) < date.today():
+                    why = f"its exception ended on {until}"
+                else:
+                    continue
             bad.append(f"{files[name].relative_to(root)}:{line}: uses gh, and {why}. {FIX}")
     print("\n".join(bad), file=sys.stderr, end="\n" if bad else "")
     return 1 if bad else 0

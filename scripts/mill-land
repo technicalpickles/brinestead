@@ -16,8 +16,8 @@ One pull request at a time holds a repository's lane, so they don't keep knockin
 **Josh's approval is their last touch.** So this reads, updates and merges with mill's App login
 (scripts/mill_github.py), and not with Josh's gh login: launchd runs this, and there each use of gh waits for Josh to
 answer a prompt. The App can't get round a rule, so the base branch itself has to refuse what Josh didn't approve. The
-owner-approved lock does (docs/runbooks/mill-runner.md). A rerun is the one step left on gh, because the App may not
-start workflows.
+owner-approved lock does (docs/runbooks/mill-runner.md). A permission the App lacks is no reason to go back to gh
+either: mill/app-permissions.toml says what was decided and how to ask.
 
 First it asks whether Josh approved each pull request, then looks closer at those they did. That look reads the
 branch's protection, which takes a token with Administration: read. mill never gets that one. While the App lacks the
@@ -319,7 +319,7 @@ def look(repo, pulls, with_commits=()):
     def at(pulls, with_commits):
         looks = {p.number: Look(repo, p, p.number in with_commits) for p in pulls}
         # Two can share a base branch, and so its rules.
-        answer = github.ask(repo, list(dict.fromkeys(a for v in looks.values() for a in v.asks)), as_admin=True)
+        answer = github.ask(repo, list(dict.fromkeys(a for v in looks.values() for a in v.asks)), own="admin_read")
         for v in looks.values():
             v.answer = answer
         return looks
@@ -548,7 +548,7 @@ def judge(gate, seen, now):
 # --- telling Josh ---------------------------------------------------------------------------------
 
 LANDS = "It then lands by itself, within about an hour."
-AT_ONCE = {"checks", "conflict", "changed", "again", "rule", "unchecked"}
+AT_ONCE = {"checks", "conflict", "changed", "again", "rule", "unchecked", "ungranted"}
 # The title and steps for a kind of reason. A kind that isn't here gets those of "late".
 WORDS = {
     "checks": ("Fix the checks of {name}, which you approved",
@@ -570,9 +570,10 @@ WORDS = {
     "unreadable": ("{name} can't land: scripts/mill-land can't read it",
                    "Merge it yourself if it's approved and fine. `scripts/mill-land --dry-run` in brinestead shows "
                    "whether it can be read again."),
-    "ungranted": ("Give mill's GitHub App Administration: read, or merge {name} yourself",
+    "ungranted": ("Give mill's GitHub App a permission it lacks, or merge {name} yourself",
                   "On github.com: Settings, Developer settings, GitHub Apps, technicalpickles-mill, Permissions & events, "
-                  "Repository permissions, Administration: Read-only, Save changes. Then accept it: Settings, "
+                  "Repository permissions: set the one named above, Save changes. mill/app-permissions.toml in brinestead "
+                  "says what it's for and what else it allows. Then accept it: Settings, "
                   f"Applications, Installed GitHub Apps, technicalpickles-mill, Review request. {LANDS}"),
     "stray": ("{name} is approved, and its mill gate doesn't lead to it",
               "Merge it yourself if you still want it, or close it. scripts/mill-land only merges the pull request "
@@ -744,8 +745,7 @@ def act(repo, step, gate, now, dry_run):
     writes = {
         "merge": [lambda: github.merge(repo, pr["number"], head, *step.args)],
         "update": [lambda: github.update_branch(repo, pr["number"], head)],
-        # launchd-gh: until 2027-06-30, approved by Josh 2026-12-31: the App has no Actions: write, so this asks them
-        "rerun": [lambda job=job: run("gh", "run", "rerun", str(job), "--failed", "-R", repo) for job in step.args],
+        "rerun": [lambda job=job: github.rerun_failed(repo, job) for job in step.args],
     }.get(step.do, [])
     for write in writes:
         if dry_run:
@@ -860,7 +860,8 @@ def land(repo, gates, tasks, now):
             except (*ERRORS, Leave) as e:  # the next one gets its turn, or this could hold it up for good
                 ok = False
                 step.why += f". The next step, {step.do}, failed: {e}"
-                step.do, step.kind, step.about = "stop", "failed", step.do
+                step.do, step.kind, step.about = ("stop", "ungranted", "") if isinstance(e, github.NotGranted) else \
+                    ("stop", "failed", step.do)
                 say(f"left {step.ref}: {step.why}", sys.stderr)
         if merged:
             del waiting[lane.pr["number"]]
