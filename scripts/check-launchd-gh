@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Fail when a script that launchd starts uses Josh's gh login.
+
+  scripts/check-launchd-gh [ROOT]
+
+From launchd, each use of gh waits for Josh to answer an Automic Vault prompt, and fails when nobody does. From a Claude
+session it doesn't ask, so trying a script by hand doesn't show it. scripts/mill_github.py does the same with mill's App
+login, and asks nobody.
+
+It starts from what the scripts/install-* LaunchAgents run, and follows each script that one names in its code. In Python
+that's a string that is the name of a file in scripts/ or checks/, in bash a path to one.
+
+A line that has to use gh gets a comment right above it, and Josh has to agree to it first:
+
+  # launchd-gh: until <YYYY-MM-DD>, approved by Josh <YYYY-MM-DD>: <why>
+
+Exit status: 0 none, 1 some, or nothing was found to check, 2 usage error.
+"""
+
+import ast
+import re
+import sys
+from datetime import date
+from pathlib import Path
+
+# Installers whose agents don't use Josh's login, and why.
+OTHER_LOGIN = {"install-farmhand": "it runs on the runner VM, where farmhand-run gives gh a GitHub App's token"}
+FIX = "use scripts/mill_github.py (merge, update_branch, ask) instead"
+EXCEPTION = re.compile(r"# launchd-gh: until (\d{4}-\d\d-\d\d), approved by Josh \d{4}-\d\d-\d\d: \S")
+# What a LaunchAgent template runs: <string>@CHECKOUT@/scripts/x</string> or $checkout/scripts/x.
+STARTS = re.compile(r"<string>[^<]*?/((?:scripts|checks)/[\w.-]+)</string>")
+BASH_GH = re.compile(r"(?:^|[|;&(`{!]|\$\(|\b(?:if|then|do|else|exec|env|command|while|until))\s*gh\s+[a-z]")
+BASH_FILE = re.compile(r"(?:scripts|checks)/[\w.-]+")
+
+
+def python_uses(text, names):
+    """(lines that run gh, names of other scripts) in Python code. Docstrings and comments don't count."""
+    tree = ast.parse(text)
+    strings = {n: n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    gh = {n.lineno for n, value in strings.items() if value == "gh" or re.match(r"gh [a-z]", value)}
+    modules = {a.name + ".py" for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    modules |= {n.module + ".py" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+    return gh, {value for value in [*strings.values(), *modules] if value in names}
+
+
+def bash_uses(text, names):
+    code = [re.sub(r"(^|\s)#.*", "", line) for line in text.splitlines()]
+    gh = {i for i, line in enumerate(code, 1) if BASH_GH.search(line)}
+    return gh, {Path(f).name for line in code for f in BASH_FILE.findall(line) if Path(f).name in names}
+
+
+def main(argv):
+    if len(argv) > 1 or argv[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0 if len(argv) == 1 else 2
+    root = Path(argv[0]) if argv else Path(__file__).resolve().parent.parent
+    files = {p.name: p for d in ("scripts", "checks") for p in (root / d).glob("*") if p.is_file() and ".test." not in p.name}
+    agents = [*(root / "scripts").glob("install-*"), *(root / "checks" / "launchd").glob("*.plist*")]
+    todo = {Path(f).name for p in agents if ".test." not in p.name and p.name not in OTHER_LOGIN
+            for f in STARTS.findall(p.read_text())}
+    if not todo or todo - files.keys():
+        print(f"check-launchd-gh: can't tell what launchd starts (found {sorted(todo)}), so nothing was checked", file=sys.stderr)
+        return 1
+    seen, bad = set(), []
+    while todo:
+        seen.add(name := todo.pop())
+        text = files[name].read_text()
+        is_python = name.endswith(".py") or "python" in text.partition("\n")[0]
+        gh, others = (python_uses if is_python else bash_uses)(text, files.keys())
+        todo |= others - seen
+        lines = text.splitlines()
+        for line in sorted(gh):
+            excepted = EXCEPTION.search(lines[line - 2]) if line > 1 else None
+            if excepted and date.fromisoformat(excepted[1]) >= date.today():
+                continue
+            why = f"its exception ended on {excepted[1]}" if excepted else "launchd runs this, so it waits for Josh to answer a prompt"
+            bad.append(f"{files[name].relative_to(root)}:{line}: uses gh, and {why}. {FIX}")
+    print("\n".join(bad), file=sys.stderr, end="\n" if bad else "")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

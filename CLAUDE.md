@@ -4,6 +4,18 @@ Start with [README.md](README.md) for what this is and the guardrails, and [docs
 
 Before you call a change done, use the `verify` skill (`.claude/skills/verify/SKILL.md`). It has the safe way to check each kind of change, and the scripts that start real runs.
 
+## My approval on GitHub is my last touch
+
+Approving one of mill's pull requests is the last thing I do with it. It lands with nobody at the Mac. A design where I have to answer a prompt, click something or be watching doesn't meet that, even if it's one prompt. If you can't find a way without me, say so before you build it, and don't write the prompt up as how it works.
+
+| Rule | What enforces it |
+|---|---|
+| A script that launchd runs doesn't use my `gh` login. It uses `scripts/mill_github.py`. | `scripts/check-launchd-gh`, in `hk check`, the git hooks and CI |
+| An approved pull request lands without my login, updates included | `JoshsLogin` in `scripts/mill-land.test.py` |
+| A task, a runbook or a handoff quotes my goal in my words, and its finish line is that goal | Nothing. It takes judgment. |
+
+When I correct you, fix the mistake and add a row, with a check if one can catch it.
+
 ## Upstream is shared, not someone else's
 
 brinestead (formerly brined-almanac) builds on [steading-ai/almanac](https://github.com/steading-ai/almanac), part of Steading (with skift, mill and thicket). Ivy and I collaborate on it: I have push and triage there and land PRs myself (the tracker `Resolve` effect, hyphenated workflow names, skift tracking).
