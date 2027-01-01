@@ -20,8 +20,9 @@ owner-approved lock does (docs/runbooks/mill-runner.md). A rerun is the one step
 start workflows.
 
 First it asks whether Josh approved each pull request, then looks closer at those they did. That look reads the
-branch's protection, which takes a token with Administration: read. mill never gets that one. While the App lacks the permission nothing is merged, and Josh gets a
-task that says so. While the VM is down or works on another repository, everything waits for the next run.
+branch's protection, which takes a token with Administration: read. mill never gets that one. While the App lacks the
+permission nothing is merged, and Josh gets a task that says so. While the VM is down or works on another repository,
+everything waits for the next run.
 
 Josh's approval holds while all that came after it is clean merges of the base branch: git, given the same
 two parents, has to get the very same files. GitHub's own record isn't enough, because it moves an approval
