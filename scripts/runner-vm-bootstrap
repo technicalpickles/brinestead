@@ -11,6 +11,8 @@ user=runner
 repo_url=https://github.com/technicalpickles/brinestead.git
 required_plugin=pstack
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=scripts/stacks.sh
+source "$repo_root/scripts/stacks.sh"
 
 verify=0
 case ${1:-} in
@@ -379,6 +381,7 @@ gate=$(encoded firewall-loaded)
 sudoers=$(encoded sudoers)
 
 if ((verify)); then
+  reserve_port 22000 8
   out=$(
     if [ "$(vm_status)" = running ]; then echo "vm running: ok"; else echo "vm running: FAIL"; fi
     if [ "$(vm_status)" = running ]; then
@@ -396,7 +399,7 @@ if ((verify)); then
       in_vm "$user" verify-network.sh "$mac_ips" "$other_ips" || echo "network checks: FAIL did not finish"
       vm_ip=$(orb info "$vm" --format json | jq -r '.ip4 // empty')
       # shellcheck disable=SC2086 # one address per word
-      served_on_mac $((20000 + RANDOM % 20000)) 127.0.0.1 $mac_ips $vm_ip
+      served_on_mac "$reserved_port" 127.0.0.1 $mac_ips $vm_ip
     fi
   )
   printf '%s\n' "$out"

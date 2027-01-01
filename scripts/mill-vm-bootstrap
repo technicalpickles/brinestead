@@ -15,6 +15,8 @@ user=mill
 identity=$user@$vm
 repo_url=https://github.com/technicalpickles/brinestead.git
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=scripts/stacks.sh
+source "$repo_root/scripts/stacks.sh"
 
 mode=build try_repo=''
 case ${1:-} in
@@ -848,6 +850,7 @@ case $mode in
     exit
     ;;
   verify)
+    reserve_port 22000 8
     out=$(
       echo "vm running: ok"
       problem=$(isolation_problem)
@@ -865,7 +868,7 @@ case $mode in
       orb -m "$vm" -u root runuser -u "$user" -- rm -rf "$box_run"
       vm_ip=$(orb info "$vm" --format json | jq -r '.ip4 // empty')
       # shellcheck disable=SC2086 # one address per word
-      served_on_mac $((20000 + RANDOM % 20000)) 127.0.0.1 $mac_ips $vm_ip
+      served_on_mac "$reserved_port" 127.0.0.1 $mac_ips $vm_ip
     )
     printf '%s\n' "$out"
     if grep -q ': FAIL' <<<"$out"; then exit 1; fi

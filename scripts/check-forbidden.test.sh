@@ -45,4 +45,12 @@ rm "$main/local/forbidden-strings" "$TMP/side/local/forbidden-strings"
 out=$(cd "$TMP/side" && "$here/check-forbidden" leak.txt 2>&1) || fail "a missing list failed: $out"
 [[ $out == *"skipping the literal check"* ]] || fail "a missing list was not reported: $out"
 
+# A '#> text' line is printed with the hits of the pattern under it, and of no other.
+printf '%s\n' '#> Use the helper.' 'bad-one' 'bad-two' >"$main/.forbidden-patterns"
+printf '%s\n' bad-one bad-two >"$main/hint.txt"
+if out=$(cd "$main" && "$here/check-forbidden" hint.txt 2>/dev/null); then
+  fail "a forbidden pattern with a hint passed"
+fi
+[[ $out == $'hint.txt:1: matched bad-one. Use the helper.\nhint.txt:2: matched bad-two' ]] || fail "hints printed: $out"
+
 echo "check-forbidden: ok"

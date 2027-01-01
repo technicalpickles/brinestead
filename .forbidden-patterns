@@ -13,3 +13,7 @@
 
 # Bot handles
 @[A-Za-z0-9_]+bot\b
+
+# A port picked at random. It can land on one Linux already uses for an outgoing connection.
+#> Use reserve_port from scripts/stacks.sh, which finds a free port and locks it.
+[0-9]{4,5} *\+ *RANDOM *%
