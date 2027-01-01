@@ -95,7 +95,9 @@ fi
 echo "== port forward (the server must refuse the channel)"
 port=''
 for _ in $(seq 1 20); do
-  candidate=$((20000 + RANDOM % 40000))
+  # Below 32768, where Linux starts handing out ports for outgoing connections. nc calls one of
+  # those free, but ssh can't listen on it.
+  candidate=$((20000 + RANDOM % 12768))
   if ! nc -z 127.0.0.1 "$candidate" 2>/dev/null; then
     port=$candidate
     break
