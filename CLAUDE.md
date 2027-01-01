@@ -25,3 +25,11 @@ brinestead (formerly brined-almanac) builds on [steading-ai/almanac](https://git
 - The repo is public, so anything posted there (issue, comment, PR) gets a draft for me to read first. That's a publishing rule, not an ownership one.
 - The Go module path is still `github.com/ivy/almanac` and the old `ivy/almanac` URLs redirect, so leave import paths alone. In prose, say `steading-ai/almanac` or "upstream almanac".
 - Dated plans, specs and reviews under `docs/plans/`, `docs/design/` and `docs/reviews/` were written when I was a downstream contributor, and some still frame upstream that way. They're history. Go by this file.
+
+## Rules and what enforces them
+
+When an agent repeats a mistake, add a check that fails on it and a row here.
+
+| Rule | Enforced by |
+| --- | --- |
+| A script gets a local port from `reserve_port` in `scripts/stacks.sh`, never at random | `.forbidden-patterns`, run by `scripts/check-forbidden` on commit and in CI |

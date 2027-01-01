@@ -7,7 +7,8 @@ Usage: scripts/check-forbidden [FILE...]
 
 Fail if any file matches a forbidden pattern or a private literal.
 
-  .forbidden-patterns      committed; one extended regex per line, '#' comments
+  .forbidden-patterns      committed; one extended regex per line, '#' comments. A '#> text' line
+                           above a pattern is printed with its hits, to say what to use instead.
   local/forbidden-strings  gitignored; one literal string per line. A worktree that has
                            none reads the main checkout's, found through git.
 
@@ -77,12 +78,18 @@ for f in "${files[@]}"; do
   [[ -f $f ]] || continue
   is_exempt "$f" && continue
 
+  hint=''
   while IFS= read -r pattern; do
+    if [[ $pattern == "#> "* ]]; then
+      hint=${pattern#"#> "}
+      continue
+    fi
     [[ -z $pattern || $pattern == \#* ]] && continue
     while IFS=: read -r lineno _; do
-      echo "$f:$lineno: matched $pattern"
+      echo "$f:$lineno: matched $pattern${hint:+. $hint}"
       failed=1
     done < <(grep -nE -e "$pattern" -- "$f" || true)
+    hint=''
   done <"$patterns_file"
 
   if ((have_literals)); then
