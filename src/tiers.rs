@@ -24,13 +24,12 @@ pub enum Worker {
     Mill,
 }
 
-/// How far `scripts/mill-land` may go to merge a mill pull request the owner approved. Parsed here for
+/// Whether `scripts/mill-land` merges a mill pull request the owner approved. Parsed here for
 /// the same reason as [`Worker`].
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MergeOnApproval {
     WithinRules,
-    PastAdminsOnly,
 }
 
 pub const WATCHED_BY_SECURITY_ALERTS: &[Tier] = &[Tier::Deployed, Tier::Active, Tier::Maintained];

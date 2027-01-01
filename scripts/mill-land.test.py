@@ -53,16 +53,7 @@ GH = STUB + """
 tool = "gh"
 with open(case / "gh-calls", "a") as f:
     f.write(json.dumps(args) + "\\n")
-if args[:3] == ["api", "-X", "PUT"] and args[3].endswith("/update-branch"):
-    p, key = pull(args[3].split("/")[-2]), "update"
-    if flag("-f") != "expected_head_sha=" + git("rev-parse", p["branch"]):
-        sys.exit("gh stub: HTTP 422: head is not the expected one")
-    def update():
-        git("checkout", "-q", p["branch"])
-        git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "main")
-        p["checks"] = []
-    write(update)
-elif args[:2] == ["run", "rerun"]:
+if args[:2] == ["run", "rerun"]:
     p, key = pull(int(args[2]) - 900), "rerun"
     def rerun():
         for c in p["checks"]:
@@ -70,16 +61,6 @@ elif args[:2] == ["run", "rerun"]:
                 c.update(status="QUEUED", conclusion=None)
                 c["checkSuite"] = {"workflowRun": {"databaseId": int(args[2]), "runAttempt": 2, "workflow": {"name": "CI"}}}
     write(rerun)
-elif args[:2] == ["pr", "merge"]:
-    p, key = pull(args[2]), "merge"
-    p["head"] = git("rev-parse", p["branch"])
-    if flag("--match-head-commit") != p["head"]:
-        sys.exit("gh stub: Head branch was modified")
-    def merge():
-        git("checkout", "-q", "main")
-        git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "--no-edit", p["branch"])
-        p["live"]["state"] = "MERGED"
-    write(merge)
 else:
     sys.exit(f"gh stub: unexpected {args}")
 """
@@ -122,7 +103,7 @@ else:
 API = STUB + """
 import base64, re
 from urllib.parse import parse_qs
-path, _, asked = args[0].partition("?")
+tool, (path, _, asked) = "app", args[0].partition("?")
 asked = {k: v[0] for k, v in parse_qs(asked).items()}
 def say(status, out):
     print(status)
@@ -138,6 +119,27 @@ def rest(p):
 if world.get("app_down"):
     say(500, {})
 repo = "repos/technicalpickles/app"
+if os.environ["METHOD"] == "PUT":
+    number, key = re.fullmatch(repo + "/pulls/([0-9]+)/(merge|update-branch)", path).groups()
+    p, key, body = pull(number), key.removesuffix("-branch"), json.load(sys.stdin)
+    head = git("rev-parse", p["branch"])
+    if body.pop("sha" if key == "merge" else "expected_head_sha") != head:
+        say(409 if key == "merge" else 422, {"message": "Head branch was modified"})
+    def merge():
+        p["head"] = head
+        git("checkout", "-q", "main")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "--no-edit", p["branch"])
+        p["live"]["state"] = "MERGED"
+    def update():
+        git("checkout", "-q", p["branch"])
+        git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "main")
+        p["checks"] = []
+    args = [key, number, head, *body.values()]
+    try:
+        write(merge if key == "merge" else update)
+    except SystemExit:
+        say(502, {"message": "broken"})
+    say(*(200, {"merged": True}) if key == "merge" else (202, {"message": "Updating pull request branch."}))
 if path == "graphql":
     p = pull(json.load(sys.stdin)["variables"]["number"])
     if p.get("down"):
@@ -291,8 +293,7 @@ class Case(unittest.TestCase):
         approval and kind of reason, "retell app#200" rewrites one."""
         out = []
         for w in self.run_it(*args):
-            out.append(f"merge {w[3]}" if w[1:3] == ["pr", "merge"] else f"rerun {w[3]}" if w[1] == "run" else
-                       f"update {w[4].split('/')[-2]}" if w[1] == "api" else
+            out.append(f"{w[1]} {w[2]}" if w[0] == "app" else f"rerun {w[3]}" if w[1] == "run" else
                        "tell " + re.match(r"mill-land-app#\d+-(\d+-[a-z]+)", w[w.index("--request-id") + 1])[1]
                        if w[1] == "create" else f"retell {w[2]}" if w[1] == "update" else f"{w[1]} {w[2]}")
         return out
@@ -321,7 +322,7 @@ class Case(unittest.TestCase):
 class Landing(Case):
     def test_approved_current_and_green_is_merged_at_that_head(self):
         head = self.git("rev-parse", "mill/app-1")
-        self.assertEqual(self.run_it(), [["gh", "pr", "merge", "5", "-R", REPO, "--squash", "--match-head-commit", head]])
+        self.assertEqual(self.run_it(), [["app", "merge", "5", head, "merge"]])
         self.assertEqual(self.rc, 0)
         self.assertEqual(self.verbs(), [])
 
@@ -338,7 +339,7 @@ class Landing(Case):
 
     def test_dry_run_writes_nothing(self):
         self.assertEqual(self.verbs("--dry-run"), [])
-        self.assertIn("would run gh pr merge 5", self.out)
+        self.assertIn(f"would merge https://github.com/{REPO}/pull/5", self.out)
         self.pr["checks"] = [check_run(conclusion="FAILURE", attempt=2)]
         self.assertEqual(self.verbs("--dry-run"), [])
         self.assertIn("would file a task for Josh in app: Fix the checks of app#5", self.out)
@@ -498,7 +499,8 @@ class Approval(Case):
 
 
 class JoshsLogin(Case):
-    """gh is Josh's login, and from launchd each use of it asks them to approve."""
+    """gh is Josh's login, and from launchd each use of it waits for them to answer a prompt. Their approval on GitHub is
+    meant to be their last touch, so nothing on the way to a merge may use it."""
 
     def gh_calls(self):
         return (self.dir / "gh-calls").read_text().splitlines()
@@ -511,16 +513,12 @@ class JoshsLogin(Case):
         self.assertEqual((self.verbs(), self.rc, self.gh_calls()), ([], 0, []), self.out)
         self.assertIn("waits for technicalpickles's approval", self.out)
 
-    def test_used_once_to_merge_and_never_to_read(self):
-        self.assertEqual(self.verbs(), ["merge 5"], self.out)
-        self.assertEqual(len(self.gh_calls()), 1)
-
-    def test_used_once_to_update_and_once_to_merge_after_it(self):
+    def test_an_approved_pull_request_lands_without_it(self):
         self.commit("main", HOUR // 2, b="more\n")
-        self.assertEqual((self.verbs(), len(self.gh_calls())), (["update 5"], 1), self.out)
-        self.assertEqual((self.verbs(), len(self.gh_calls())), ([], 0), self.out)
+        self.assertEqual((self.verbs(), self.gh_calls()), (["update 5"], []), self.out)
+        self.assertEqual((self.verbs(), self.gh_calls()), ([], []), self.out)
         self.green()
-        self.assertEqual((self.verbs(), len(self.gh_calls())), (["merge 5"], 1), self.out)
+        self.assertEqual((self.verbs(), self.gh_calls()), (["merge 5"], []), self.out)
 
     def test_not_used_when_something_is_in_the_way(self):
         self.pr["live"]["mergeable"] = "CONFLICTING"
@@ -727,27 +725,30 @@ class Checks(Case):
 
 
 class Rules(Case):
-    def locked(self):
-        self.opt_in("past-admins-only")
-        self.pr["live"]["mergeStateStatus"] = "BLOCKED"
+    def methods(self, *allowed):
+        self.world["rules"] = [{"type": "pull_request", "parameters": {"allowed_merge_methods": list(allowed)}}]
 
-    def test_the_admins_only_lock(self):
-        self.locked()
-        merge = self.run_it()[0]
-        self.assertIn("--admin", merge)
-        self.assertIn("--merge", merge, "what dotfiles' SECURITY.md says")
+    def test_the_method_is_one_the_rules_allow(self):
+        self.methods("squash")
+        self.assertEqual(self.run_it()[0][-1], "squash")
+
+    def test_a_merge_commit_where_the_rules_leave_a_choice(self):
+        self.methods("rebase", "squash", "merge")
+        self.assertEqual(self.run_it()[0][-1], "merge")
+
+    def test_two_rules_that_allow_nothing_together(self):
+        self.methods("squash")
+        self.world["rules"].append({"type": "pull_request", "parameters": {"allowed_merge_methods": ["merge"]}})
+        self.assertEqual(self.verbs(), ["tell 1005-rule"])
 
     def test_no_required_checks_is_no_merge(self):
-        for mode, state in (("within-rules", "CLEAN"), ("past-admins-only", "BLOCKED"), ("past-admins-only", "CLEAN")):
-            for protection in (None, {"required_status_checks": None}, {"required_status_checks": {"contexts": []}},
-                               {"required_status_checks": {"contexts": ["owner-approved"]}}):
-                with self.subTest((mode, state, protection)):
-                    self.opt_in(mode)
-                    self.pr["live"]["mergeStateStatus"] = state
-                    self.pr["checks"] = [check_run("title lint"), owner_status("SUCCESS")]
-                    self.world.update(protection=protection, notes=[])
-                    self.assertEqual(self.verbs(), ["tell 1005-unchecked"])
-                    self.assertIn("main requires no checks", self.world["notes"][0]["body"])
+        for protection in (None, {"required_status_checks": None}, {"required_status_checks": {"contexts": []}},
+                           {"required_status_checks": {"contexts": ["owner-approved"]}}):
+            with self.subTest(protection):
+                self.pr["checks"] = [check_run("title lint"), owner_status("SUCCESS")]
+                self.world.update(protection=protection, notes=[])
+                self.assertEqual(self.verbs(), ["tell 1005-unchecked"])
+                self.assertIn("main requires no checks", self.world["notes"][0]["body"])
 
     def test_checks_that_a_ruleset_requires_count(self):
         self.world["protection"] = None
@@ -756,7 +757,6 @@ class Rules(Case):
         self.assertEqual(self.verbs(), ["merge 5"])
 
     def test_a_required_owner_approved_that_is_green_is_met(self):
-        self.locked()
         self.world["protection"]["required_status_checks"]["contexts"].append("owner-approved")
         self.pr["checks"].append(owner_status("SUCCESS"))
         self.assertEqual(self.verbs(), ["merge 5"])
@@ -769,24 +769,13 @@ class Rules(Case):
         self.approve(3 * HOUR)
         self.assertEqual(self.verbs(), ["tell 1005-missing"])
 
-    def test_an_unknown_rule_beside_the_lock_asks(self):
-        for change in ({"rules": ["update", "merge_queue"]},
-                       {"protection": {"required_pull_request_reviews": {"required_approving_review_count": 1}}},
-                       {"protection": {"lock_branch": {"enabled": True}}},
-                       {"protection": {"some_new_rule": {"enabled": True}}}):
-            with self.subTest(change):
-                self.world.update({"rules": ["update"], "protection": {}, "notes": []}, **change)
-                self.world["protection"]["required_status_checks"] = {"contexts": ["test"]}
-                self.locked()
-                self.assertEqual(self.verbs(), ["tell 1005-rule"])
-
     def test_a_required_check_that_has_not_run_waits(self):
-        self.locked()
+        self.pr["live"]["mergeStateStatus"] = "BLOCKED"
         self.world["protection"]["required_status_checks"]["contexts"].append("build")
         self.assertEqual(self.verbs(), [])
         self.assertIn("nothing has reported the required check build yet", self.out)
 
-    def test_within_the_rules_a_block_is_never_bypassed(self):
+    def test_a_block_that_nothing_explains_asks(self):
         self.pr["live"]["mergeStateStatus"] = "BLOCKED"
         self.assertEqual(self.verbs(), ["tell 1005-rule"])
 

@@ -110,8 +110,8 @@ WATCH_SECONDS = 5
 TIERS = {"dormant", "deployed", "active", "maintained"}  # src/tiers.rs
 WORKERS = {"mill"}
 REPO_KEYS = {"name", "tiers", "signal", "note", "fair_game", "untrusted_input", "merge_on_approval"}
-# How far scripts/mill-land may go to merge a mill pull request Josh approved. Unset, it does nothing.
-MERGE_ON_APPROVAL = ("within-rules", "past-admins-only")
+# Whether scripts/mill-land merges a mill pull request Josh approved. Unset, it does nothing.
+MERGE_ON_APPROVAL = ("within-rules",)
 # The title almanac gives an overdue finding (src/workflows/security_alerts.rs), and nothing else.
 TITLE = re.compile(r"security-alerts: [0-9]+ overdue on ([A-Za-z0-9._-]+/[A-Za-z0-9._-]+) \([a-z0-9 ,]+\)")
 PRIORITY = re.compile(r"p[0-4]")

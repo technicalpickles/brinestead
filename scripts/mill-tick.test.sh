@@ -333,7 +333,7 @@ check "committed-fair-game" "$opted_in" \
   "$(awk -F'"' '/^name = /{n=$2} /^[[:space:]]*fair_game/{print n}' "$repo_root/tiers.toml" | sort | xargs)"
 check "committed-untrusted-input" "$opted_in" \
   "$(awk -F'"' '/^name = /{n=$2} /^[[:space:]]*untrusted_input/{print n}' "$repo_root/tiers.toml" | sort | xargs)"
-check "committed-merge-on-approval" "technicalpickles/dotfiles=past-admins-only technicalpickles/sb=within-rules" \
+check "committed-merge-on-approval" "technicalpickles/dotfiles=within-rules technicalpickles/sb=within-rules" \
   "$(awk -F'"' '/^name = /{n=$2} /^[[:space:]]*merge_on_approval/{print n "=" $2}' "$repo_root/tiers.toml" | sort | xargs)"
 check "committed-npm-setting-is-the-wait-the-tick-wants" "min-release-age=$(sed -n 's/^WAIT_DAYS = //p' "$here/mill-tick")" \
   "$(grep -v '^#' "$repo_root/mill/vm/npmrc")"

@@ -16,12 +16,10 @@
 # two, and says what each repository needs first.
 #
 # merge_on_approval lets scripts/mill-land, on the Mac, take a mill pull request I approved the rest of the
-# way: update its branch, wait for checks, merge it as me. Only sb and dotfiles have it, and only I add it.
-# The value says how far the merge may go, and docs/runbooks/mill-runner.md#landing-what-i-approved has what
-# each means:
-#   "within-rules"      only what GitHub calls clean. sb's owner-approved lock needs no more.
-#   "past-admins-only"  also past a restrict-updates rule, with --admin. dotfiles' lock needs this.
-# Either way the default branch has to require its real checks. With none required, nothing is merged.
+# way: update its branch, wait for checks, merge it as mill's App. Only sb and dotfiles have it, and only I add it.
+# "within-rules" is the one value: it merges only what GitHub's own rules let in. So the default branch needs the
+# owner-approved lock, and has to require its real checks. With none required, nothing is merged.
+# docs/runbooks/mill-runner.md#landing-what-i-approved has the rest.
 #
 # local/tiers.toml uses the same schema for private repositories.
 # Code defines the tiers (src/tiers.rs); this file only assigns repositories to them.
@@ -62,7 +60,7 @@ signal = "every shell on every machine; home, work, VM"
 note = "7 origin branches with unmerged work on 2026-11-08"
 fair_game = ["mill"]
 untrusted_input = ["mill"]
-merge_on_approval = "past-admins-only"
+merge_on_approval = "within-rules"
 
 [[repo]]
 name = "technicalpickles/openclaw-workspace"

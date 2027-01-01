@@ -41,6 +41,14 @@ local mill_gates = new Step {
   }
 }
 
+// What launchd runs uses mill's App login, because Josh's gh login waits there until somebody answers a prompt.
+local launchd_gh = new Step {
+  check = new CommandSpec {
+    command = "scripts/check-launchd-gh"
+    effect = "read"
+  }
+}
+
 local cargo_fmt = new Step {
   check = new CommandSpec {
     command = "cargo fmt --check"
@@ -101,6 +109,7 @@ hooks {
       ["gitleaks"] = gitleaks_staged
       ["forbidden"] = forbidden_files
       ["millgates"] = mill_gates
+      ["launchdgh"] = launchd_gh
       ["shellcheck"] = shellcheck
     }
   }
@@ -114,6 +123,7 @@ hooks {
       ["gitleaks"] = gitleaks_history
       ["forbidden"] = forbidden_tree
       ["millgates"] = mill_gates
+      ["launchdgh"] = launchd_gh
       ["shellcheck"] = shellcheck
       ["compose"] = compose_config
     }
@@ -126,6 +136,7 @@ hooks {
       ["gitleaks"] = gitleaks_history
       ["forbidden"] = forbidden_tree
       ["millgates"] = mill_gates
+      ["launchdgh"] = launchd_gh
     }
   }
 }

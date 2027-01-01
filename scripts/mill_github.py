@@ -1,7 +1,7 @@
-"""Read GitHub with mill's App login, from the Mac, without the token leaving the mill-runner VM.
+"""Use GitHub with mill's App login, from the Mac, without the token leaving the mill-runner VM.
 
 Shared by scripts/mill-finish, scripts/mill-validate and scripts/mill-land. launchd starts all three, and there Josh's
-own GitHub login asks him to approve each read. Not a command.
+own GitHub login asks him to approve each use. Not a command.
 
 Each read is one short systemd unit in the VM. It's bound to mill-token@<repo>.service (mill/vm), so systemd mints the
 token first, or shares the one a tick of the same repository holds, and revokes it once nothing needs it.
@@ -10,6 +10,10 @@ token first, or shares the one a tick of the same repository holds, and revokes 
 own that exists only while it runs (DynamicUser=), in group mill only to read the token's file. It uses root's git and
 curl, no settings of mill's, and a private directory, and its output goes straight to orb. So only GitHub and root can
 decide the answer. It's still data: check it before it's used.
+
+**What it writes.** Two things, each pinned to a commit: a pull request's merge, and an update of its branch from the
+base branch. They use the token mill holds, so they can do nothing that mill couldn't. What mill may not merge, the
+repository's own lock has to refuse.
 
 **As admin.** Only GitHub's administrators can read what protects a branch, and that right must stay out of the token
 mill holds. So a read with as_admin gets a token of its own: root mints it for that one read, with ADMIN_READ and no
@@ -61,7 +65,8 @@ owner=$1 repo=$2 seconds=$3 what=$4
 shift 4
 unit=mill-read-$$
 
-# Each argument is a path to GET, graphql:<base64url of the request> or commits:<branch>:<commit>, taken in order.
+# Each argument is a path to GET, graphql:<base64url of the request>, commits:<branch>:<commit> or
+# put:<path>:<base64url of the body>, taken in order.
 api() {
   local it
   for it; do
@@ -69,6 +74,7 @@ api() {
     case $it in
       graphql:*) graphql "${it#*:}" ;;
       commits:*) commits "${it#*:}" ;;
+      put:*) put "${it#*:}" ;;
       *) hub "https://api.github.com/$it" || true ;;
     esac
     printf '\\036'
@@ -87,6 +93,9 @@ graphql() {
     sleep 2
   done
   printf '%s' "$answer"
+}
+put() {
+  tr '_-' '/+' <<<"${1#*:}" | base64 -d | hub -X PUT --data-binary @- "https://api.github.com/${1%%:*}" || true
 }
 # A git bundle of `base`, that branch, and `head`, that commit, with all they come from.
 commits() {
@@ -118,7 +127,7 @@ in_unit() {
     -E PATH=/usr/bin:/bin -E HOME="/run/$unit" -E TOKEN="$token_file" \\
     -E URL="https://github.com/$owner/$repo.git" \\
     -E GIT_CONFIG_GLOBAL=/dev/null -E GIT_CONFIG_NOSYSTEM=1 -E GIT_TERMINAL_PROMPT=0 \\
-    /bin/bash --noprofile --norc -c "$(declare -f api hub graphql commits github refs bundle)
+    /bin/bash --noprofile --norc -c "$(declare -f api hub graphql put commits github refs bundle)
       set -euo pipefail
       $first
       $what \\"\\$@\\"
@@ -196,7 +205,7 @@ class NotGranted(Stop):
 
 
 class Refused(Stop):
-    """GitHub answered with another status than 200."""
+    """GitHub answered with a status that isn't success."""
     def __init__(self, path, status, message):
         super().__init__(f"GitHub answered {path} with HTTP {status}{message and f': {message}'}")
         self.status, self.message = status, message
@@ -237,7 +246,7 @@ def ask(repo, paths, as_admin=False):
     def answer(path):
         body, _, status = got[path].rpartition(b"\n")
         what = path.partition(":")[0]
-        if status != b"200":
+        if status not in (b"200", b"202"):  # 202: the update of a branch is under way
             try:
                 message = str(json.loads(body)["message"])
             except (ValueError, KeyError, TypeError):
@@ -262,6 +271,24 @@ def query(text, **variables):
 def commits(branch, commit):
     """For ask(): a git bundle of a branch, as `base`, and a commit, as `head`."""
     return f"commits:{branch}:{commit}"
+
+
+def put(repo, path, **body):
+    """For the two writes below."""
+    asked = f"put:{path}:" + base64.urlsafe_b64encode(json.dumps(body).encode()).decode()
+    return ask(repo, [asked])(asked)
+
+
+def merge(repo, number, head, method):
+    """Merge a pull request if its head is still that commit. GitHub refuses it unless the base branch's rules are met,
+    and the App can't get round those."""
+    if not put(repo, f"repos/{repo}/pulls/{number}/merge", sha=head, merge_method=method).get("merged"):
+        raise Stop(f"GitHub didn't say that it merged {repo}#{number}")
+
+
+def update_branch(repo, number, head):
+    """Merge the base branch into a pull request's branch if its head is still that commit."""
+    put(repo, f"repos/{repo}/pulls/{number}/update-branch", expected_head_sha=head)
 
 
 def refs(repo, *names):

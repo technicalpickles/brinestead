@@ -53,14 +53,13 @@ func (w *Worker) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// MergeOnApproval is how far scripts/mill-land may go to merge a mill pull request the owner
-// approved. Parsed for the same reason as Worker.
+// MergeOnApproval is whether scripts/mill-land merges a mill pull request the owner approved. Parsed for the same reason as Worker.
 type MergeOnApproval string
 
 // UnmarshalText reads a merge_on_approval value and refuses any other.
 func (m *MergeOnApproval) UnmarshalText(text []byte) error {
 	switch string(text) {
-	case "within-rules", "past-admins-only":
+	case "within-rules":
 		*m = MergeOnApproval(text)
 		return nil
 	}
