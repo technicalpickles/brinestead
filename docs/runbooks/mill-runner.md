@@ -326,6 +326,12 @@ gh pr close $theirs -R "$repo" --delete-branch
 
 Once 16 passes too, delete the old lock with `gh api -X DELETE "repos/$repo/rulesets/$old"`.
 
+#### `dotfiles`
+
+`dotfiles` moved from admins only to `owner-approved` on 2026-12-31 ([251](https://github.com/technicalpickles/dotfiles/pull/251)). Tests 1 to 15 passed, 12 and 13 after a second look at the right commit (below). It has no releases, so 16 doesn't apply. `main-admins-only` is switched off and can go once a pull request of mill's has landed there from launchd.
+
+After a push, give GitHub a few seconds before `head_of`. Right after one it can still name the commit before, and that one's status is still `success`.
+
 #### Left over on `sb`
 
 `sb` moved from its own copy, `josh-ok`, to `owner-approved` on 2026-12-27 ([53](https://github.com/technicalpickles/sb/pull/53), then [57](https://github.com/technicalpickles/sb/pull/57)). Tests 1 to 15 passed. Test 16 waits for its next release. Once that goes through, delete the two rulesets that are switched off, `main-admins-only` and `main-josh-ok`.
@@ -520,7 +526,7 @@ It merges only what GitHub calls clean, and GitHub holds the App to the branch's
 
 The default branch has to require at least one check besides `owner-approved`. Without one the script refuses to merge, because green would only mean that nothing failed. It can't tell whether a required check is one that matters, so make sure the real tests are required.
 
-**`owner-approved` after an update.** It wants my approval on the exact head, and an update makes a new one. GitHub moves an approval to the new head when the change is the same, which should turn the status green again. That hasn't been seen on `sb` yet. If the status isn't green 10 minutes after the update, the next run asks me to approve again. Watch one real update on `sb` before changing the lock for this: what's unknown is whether GitHub moves the approval before the status is decided.
+**`owner-approved` after an update.** It wants my approval on the exact head, and an update makes a new one. GitHub moves my approval to the new head when the change is the same, and the status turns green again by itself. Seen on `dotfiles` on 2026-12-31: [253](https://github.com/technicalpickles/dotfiles/pull/253) was approved, then updated and merged by the App, with nothing from me in between. If the status isn't green 10 minutes after an update, the next run asks me to approve again.
 
 A pull request for a security finding lands too, but its gate stays mine to complete.
 
