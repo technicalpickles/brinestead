@@ -9,14 +9,18 @@ repository one step further, and scripts/mill-finish takes a pull request from m
 
   behind the base branch   update the branch, pinned to the head it read, and wait for checks
   a check failed           rerun it, once per head
-  current and all green    merge, pinned to that head
+  current and all green    merge, pinned to that head, if GitHub's own rules allow it
 
 One pull request at a time holds a repository's lane, so they don't keep knocking each other behind.
 
-Josh's gh login asks them to approve each use when launchd runs this. So gh only writes here: update, rerun and merge.
-All it reads, it reads with mill's App login (scripts/mill_github.py). First it asks whether Josh approved each pull
-request, then looks closer at those they did. That look reads the branch's protection, which takes a token with
-Administration: read. mill never gets that one. While the App lacks the permission nothing is merged, and Josh gets a
+**Josh's approval is their last touch.** So this reads, updates and merges with mill's App login
+(scripts/mill_github.py), and not with Josh's gh login: launchd runs this, and there each use of gh waits for Josh to
+answer a prompt. The App can't get round a rule, so the base branch itself has to refuse what Josh didn't approve. The
+owner-approved lock does (docs/runbooks/mill-runner.md). A rerun is the one step left on gh, because the App may not
+start workflows.
+
+First it asks whether Josh approved each pull request, then looks closer at those they did. That look reads the
+branch's protection, which takes a token with Administration: read. mill never gets that one. While the App lacks the permission nothing is merged, and Josh gets a
 task that says so. While the VM is down or works on another repository, everything waits for the next run.
 
 Josh's approval holds while all that came after it is clean merges of the base branch: git, given the same
@@ -96,13 +100,8 @@ LABEL = "mill-land"
 MARKER = re.compile(r"^mill-land: https://github\.com/(\S+)/pull/(\d+) approval (\d+) ([a-z0-9 -]+)$", re.M)
 OWNER_STATUS = "owner-approved"  # .github/owner-approved: green when Josh approved the exact head
 PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
-# How each merge_on_approval value merges. sb allows only squash. dotfiles allows all three, and its SECURITY.md
-# says --merge, which also keeps the commits that were approved and tested.
-METHODS = {"within-rules": "--squash", "past-admins-only": "--merge"}
 # What reading a pull request can raise.
 ERRORS = (tick.Stop, github.Stop, github.Later, AttributeError, KeyError, TypeError, ValueError)
-# The ruleset rules "past-admins-only" may merge past (update) or that a merge can't break.
-ADMIN_LOCK_RULES = {"update", "deletion", "non_fast_forward"}
 QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -143,7 +142,7 @@ class Step:
     why: str
     kind: str  # of reason. Josh hears of those in AT_ONCE now, and of the rest when it's late
     about: str = ""  # what tells two reasons of one kind apart
-    args: tuple = ()  # gh's flags for merge, the workflow runs for rerun
+    args: tuple = ()  # the method for merge, the workflow runs for rerun
     seen: "Look" = None
     pr: dict = None
     approval: dict = None
@@ -442,26 +441,28 @@ def checks(pr):
     return sorted(failed), sorted(set(rerun)), sorted(running), owner_waits, passed
 
 
-def base_rules(seen):
-    """(the checks the base branch requires, its rules that --admin mustn't skip). GitHub doesn't say which rule
-    makes it call a pull request BLOCKED."""
-    rules, protection = seen.rules, seen.protection
-    required = {*(protection.get("required_status_checks") or {}).get("contexts", []),
-                *(c["context"] for r in rules if r["type"] == "required_status_checks"
+def required_checks(seen):
+    """The checks the base branch requires."""
+    required = {*(seen.protection.get("required_status_checks") or {}).get("contexts", []),
+                *(c["context"] for r in seen.rules if r["type"] == "required_status_checks"
                   for c in r["parameters"]["required_status_checks"])}
-    known = {"url", "required_status_checks", "enforce_admins", "allow_force_pushes", "allow_deletions",
-             "block_creations", "allow_fork_syncing"}
-    more = sorted({r["type"] for r in rules} - ADMIN_LOCK_RULES)
-    # A rule that's off is there too, as {"enabled": false}.
-    more += [key for key, rule in protection.items()
-             if key not in known and rule and not (isinstance(rule, dict) and rule.get("enabled") is False)]
-    return {textwrap.shorten(name, 80) for name in required}, more
+    return {textwrap.shorten(name, 80) for name in required}
+
+
+def merge_method(seen):
+    """How the base branch's rules let a pull request in, or None. A merge commit where they leave a choice, because
+    that keeps the commits that were approved and tested."""
+    allowed = {"merge", "squash", "rebase"}
+    for rule in seen.rules:
+        if rule["type"] == "pull_request" and (only := rule["parameters"].get("allowed_merge_methods")):
+            allowed &= set(only)
+    return next((m for m in ("merge", "squash", "rebase") if m in allowed), None)
 
 
 # --- the next step --------------------------------------------------------------------------------
 
 
-def next_step(seen, pr, approval, mode, gate, now):
+def next_step(seen, pr, approval, gate, now):
     """The Step for an open pull request that Josh approved."""
     at = approval["submittedAt"]
     if any(e["createdAt"] >= at for e in pr["timelineItems"]["nodes"]):
@@ -498,18 +499,20 @@ def next_step(seen, pr, approval, mode, gate, now):
         return Step("rerun", "a check failed for the first time on this head", "rerun", args=tuple(rerun), current=True)
     if not passed - {OWNER_STATUS}:
         return Step("wait", "no check has passed", "missing", current=True)
-    step = past_the_rules(seen, pr, at, mode, owner_waits, passed, now)
+    step = within_the_rules(seen, pr, at, owner_waits, passed, now)
     step.current = True
     return step
 
 
-def past_the_rules(seen, pr, approved_at, mode, owner_waits, passed, now):
+def within_the_rules(seen, pr, approved_at, owner_waits, passed, now):
     """Merge, or what the base branch's rules still want. All else is met."""
-    state, method, base = pr["mergeStateStatus"], METHODS[mode], pr["baseRefName"]
-    required, more = base_rules(seen)
+    state, method, base = pr["mergeStateStatus"], merge_method(seen), pr["baseRefName"]
+    required = required_checks(seen)
     if not required - {OWNER_STATUS}:
         return Step("stop", f"{base} requires no checks, so nothing says that its tests ran", "unchecked")
     missing = required - passed
+    if not method:
+        return Step("stop", f"{base}'s rules allow no way to merge", "rule", "method")
     if state == "CLEAN" and not missing:
         return Step("merge", "approved, current and green", "merge", args=(method,))
     if owner_waits and not missing - {OWNER_STATUS}:
@@ -521,15 +524,10 @@ def past_the_rules(seen, pr, approved_at, mode, owner_waits, passed, now):
         return Step("wait", f"nothing has reported the required check {', '.join(sorted(missing))} yet", "missing")
     if state in ("UNKNOWN", "BEHIND"):
         return Step("wait", f"GitHub calls it {state}", "unknown")
-    if mode == "past-admins-only" and state == "BLOCKED":
-        if not more:
-            return Step("merge", "approved, current and green", "merge", args=(method, "--admin"))
-        names = ", ".join(more)
-        return Step("stop", f"its base branch also has the rules {names}, which --admin would skip", "rule", names)
-    return Step("stop", f"GitHub calls it {state}, and no rule that {mode} covers explains that", "rule", state)
+    return Step("stop", f"GitHub calls it {state}, and neither its checks nor your approval explain that", "rule", state)
 
 
-def judge(gate, seen, mode, now):
+def judge(gate, seen, now):
     """One pull request's Step, or raise Leave when there is no approval to land it on."""
     pr = seen.pr
     if pr["state"] != "OPEN":
@@ -537,7 +535,7 @@ def judge(gate, seen, mode, now):
     if not (approval := approval_of(pr)):
         raise Leave(f"{pr['url']} waits for {tick.OWNER}'s approval")
     try:
-        step = next_step(seen, pr, approval, mode, gate, now)
+        step = next_step(seen, pr, approval, gate, now)
     except ERRORS as e:
         step = Step("stop", f"something about it can't be read: {e}", "unreadable")
     step.seen, step.pr, step.approval, step.ref = seen, pr, approval, gate["reference"]
@@ -731,28 +729,28 @@ class Tasks:
 # --- one repository -------------------------------------------------------------------------------
 
 
-def act(repo, step, mode, gate, now, dry_run):
-    """Take the step. Each command names the head or the run it was decided on, so GitHub refuses it when
+def act(repo, step, gate, now, dry_run):
+    """Take the step. Each write names the head or the run it was decided on, so GitHub refuses it when
     that has moved. Returns whether it merged."""
     pr, head = step.pr, step.pr["headRefOid"]
     if step.do == "merge" and not dry_run:
         # The others were read since, and a comment or a push may have come in.
         pull = step.seen.pull
         again = look(repo, [pull], {pull.number} if step.seen.with_commits else ())[pull.number]
-        fresh = judge(gate, again, mode, now)
+        fresh = judge(gate, again, now)
         if (fresh.do, fresh.args, fresh.pr["headRefOid"]) != ("merge", step.args, head):
             raise tick.Stop(f"{pr['url']} changed as it was about to be merged, so the next run looks again")
-    commands = {
-        "merge": [["gh", "pr", "merge", str(pr["number"]), "-R", repo, *step.args, "--match-head-commit", head]],
-        "update": [["gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{pr['number']}/update-branch",
-                    "-f", f"expected_head_sha={head}"]],
-        "rerun": [["gh", "run", "rerun", str(job), "--failed", "-R", repo] for job in step.args],
+    writes = {
+        "merge": [lambda: github.merge(repo, pr["number"], head, *step.args)],
+        "update": [lambda: github.update_branch(repo, pr["number"], head)],
+        # launchd-gh: until 2027-06-30, approved by Josh 2026-12-31: the App has no Actions: write, so this asks them
+        "rerun": [lambda job=job: run("gh", "run", "rerun", str(job), "--failed", "-R", repo) for job in step.args],
     }.get(step.do, [])
-    for command in commands:
+    for write in writes:
         if dry_run:
-            say(f"dry run: would run {' '.join(command)} ({pr['url']}: {step.why})")
+            say(f"dry run: would {step.do} {pr['url']} at {head[:7]}: {step.why}")
             continue
-        run(*command)
+        write()
         say(f"{step.do}: {pr['url']} at {head[:7]}: {step.why}")
     return step.do == "merge" and not dry_run
 
@@ -788,7 +786,7 @@ def tell_stray(repo, number, gate, why, tasks, now):
             tasks.tell(repo, step, now - seconds(approval["submittedAt"]) >= LATE_SECONDS)
 
 
-def land(repo, mode, gates, tasks, now):
+def land(repo, gates, tasks, now):
     """Take a repository's lane one step further, and on to the next pull request after a merge. Returns
     whether all of it worked."""
     ok, waiting, strays = True, {}, []
@@ -842,7 +840,7 @@ def land(repo, mode, gates, tasks, now):
                 if isinstance(looks, Exception):
                     raise looks
                 tasks.saw(repo, looks[number].pr)
-                step = judge(gate, looks[number], mode, now)
+                step = judge(gate, looks[number], now)
                 ok = ok and step.kind != "unreadable"
                 steps.append(step)
             except Leave as e:
@@ -856,7 +854,7 @@ def land(repo, mode, gates, tasks, now):
         for step in sorted((s for s in steps if s.in_lane(now)),
                            key=lambda s: (not s.current, s.approval["submittedAt"])):
             try:
-                merged, lane = act(repo, step, mode, waiting[step.pr["number"]][0], now, tasks.dry_run), step
+                merged, lane = act(repo, step, waiting[step.pr["number"]][0], now, tasks.dry_run), step
                 break
             except (*ERRORS, Leave) as e:  # the next one gets its turn, or this could hold it up for good
                 ok = False
@@ -890,8 +888,8 @@ def main(argv):
     if not shutil.which("skift"):
         os.environ["PATH"] += os.pathsep + str(Path.home() / ".local/share/mise/shims")
     try:
-        modes = {name.lower(): r["merge"] for name, r in tick.load_tiers().items() if r["merge"]}
-        if not modes:
+        opted_in = {name.lower() for name, r in tick.load_tiers().items() if r["merge"]}
+        if not opted_in:
             say("no repository has merge_on_approval in tiers.toml")
             return 0
         state = Path(os.environ.get("BRINED_ALMANAC_STATE") or Path.home() / ".local/share/brined-almanac")
@@ -906,7 +904,7 @@ def main(argv):
             for gate in tick.skift_list("nodes", "node", "list", "--status", "open", "--label", tick.GATE_LABEL,
                                         "--view", "full"):
                 named = finish.GATE_PULL_REQUEST.search(gate.get("body", ""))
-                if named and (repo := named.group(1).lower()) in modes:
+                if named and (repo := named.group(1).lower()) in opted_in:
                     by_repo.setdefault(repo, []).append((int(named.group(2)), gate))
             tasks, ok, waiting = Tasks(state / "mill-land.reads.json", args.dry_run), True, {}
             # Every pull request a gate or an open task is about, one App token per repository.
@@ -944,7 +942,7 @@ def main(argv):
                         tasks.keep(repo, number, {"open": why.endswith("approval"), "approval": 0})
                 gates = [(n, gate) for n, gate in gates if not asked[n]]
                 try:
-                    ok = land(repo, modes[repo], gates, tasks, time.time()) and ok
+                    ok = land(repo, gates, tasks, time.time()) and ok
                 except ERRORS as e:
                     ok = False
                     say(f"stopped part way through {repo}: {e!r}", sys.stderr)

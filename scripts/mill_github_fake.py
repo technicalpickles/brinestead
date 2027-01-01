@@ -15,7 +15,7 @@ steers it by files in $CASE:
   ungranted     mill's App lacks a permission that a token of the read's own asks for
 
 `github-api <path>` on PATH answers curl: the status on its first line, then the body. For GraphQL the path is
-`graphql`, and the request is on stdin. $CASE/vm-log gets a line for each token minted, each GET, each token gone, and
+`graphql`, and the request is on stdin. For a PUT, $METHOD says so and the body is on stdin. $CASE/vm-log gets a line for each token minted, each GET, each token gone, and
 what each unit ran as. A token of a read's own is `admin mint <permissions>` and `admin gone` there.
 """
 
@@ -139,9 +139,10 @@ tokens = ["Authorization: Bearer FAKE-TOKEN\n"], ["Authorization: Bearer FAKE-AD
 if headers not in tokens or "-TOKEN" in " ".join(args) or args[0] != "-q":
     sys.exit("curl fake: called wrong")
 path = args[-1].removeprefix("https://api.github.com/")
-env = {**os.environ, "AS_ADMIN": "yes" if headers == tokens[1] else ""}
+method = args[args.index("-X") + 1] if "-X" in args else "GET"
+env = {**os.environ, "AS_ADMIN": "yes" if headers == tokens[1] else "", "METHOD": method}
 status, _, body = subprocess.run(["github-api", path], check=True, stdout=subprocess.PIPE, text=True, env=env,
-                                 stdin=None if path == "graphql" else subprocess.DEVNULL).stdout.partition("\n")
+                                 stdin=None if path == "graphql" or method == "PUT" else subprocess.DEVNULL).stdout.partition("\n")
 sys.stdout.write(f"{body}\n{status}")
 '''
 

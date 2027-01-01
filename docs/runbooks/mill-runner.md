@@ -161,7 +161,7 @@ What the lines ask for, when one says `missing`:
    - **Admins only.** A branch ruleset: restrict updates, bypass Repository admin.
    - **`owner-approved`.** A commit status that passes only when I turned on auto-merge on my own pull request, or approved the exact commit of someone else's. Its ruleset lets auto-merge work. [Moving to `owner-approved`](#moving-to-owner-approved) says how to get there. `sb` uses it, as the ruleset `main-owner-approved`.
 
-   `dotfiles` uses admins only, for good, because I push to its `main` directly.
+   `mill-land` needs `owner-approved`, because mill's App does the merging and can't use the bypass. Admins can still push to `main` directly under it. `dotfiles` was on admins only from 2026-12-27, which is why landing there needed me at the Mac.
 2. **If a release or a tag publishes or deploys:** a tag ruleset on `v*` that restricts creations, updates and deletions, bypass Repository admin, and the publishing environment limited to `v*` tags.
 3. **A read-only Actions token by default.** CI runs a pull request's own code. With a write token, that code can post `owner-approved` itself, and GitHub counts it, because it comes from GitHub Actions. `dotfiles` had this until 2026-12-27.
 
@@ -498,11 +498,11 @@ rm ~/Library/LaunchAgents/com.technicalpickles.brined-almanac.mill-start.plist
 
 ### Landing what I approved
 
-Off until a repository has `merge_on_approval` in `tiers.toml`. With it, approving one of mill's pull requests is my last touch. Every half hour `scripts/mill-land` takes each repository one step further: it updates a branch that is behind, waits for checks, reruns a failed one once, and merges as me at the exact head it checked. One pull request at a time per repository, so one that is behind and green takes two runs.
+Off until a repository has `merge_on_approval` in `tiers.toml`. With it, approving one of mill's pull requests is my last touch. Every half hour `scripts/mill-land` takes each repository one step further: it updates a branch that is behind, waits for checks, reruns a failed one once, and merges at the exact head it checked. One pull request at a time per repository, so one that is behind and green takes two runs.
 
-**It uses my `gh` login only to write.** From launchd, each use of that login asks me first. So the script reads everything with [mill's App login](#reading-github-for-the-mac), and an approved pull request costs one prompt for each update, rerun and merge. One that's current and green costs one. While the App lacks Administration: read, it merges nothing, asks me nothing, and files one task per approved pull request that says what to click. While the VM is down or works on another repository, everything waits for the next run. I get the unreadable task after 2 hours of failing to ask, or after a day of a VM that's down or busy.
+**Nobody has to be at the Mac.** From launchd, each use of my `gh` login waits for me to answer a prompt. So the script reads, updates and merges with [mill's App login](#reading-github-for-the-mac), and `scripts/check-launchd-gh` fails when something launchd runs uses `gh`. One step still asks me: rerunning a failed check, because the App can't start workflows. If I'm not there, the rerun fails and the next run tries again. While the App lacks Administration: read, it merges nothing, asks me nothing, and files one task per approved pull request that says what to click. While the VM is down or works on another repository, everything waits for the next run. I get the unreadable task after 2 hours of failing to ask, or after a day of a VM that's down or busy.
 
-**My approval holds** while everything pushed after it is a clean merge of `main`, checked with git. Any other push, a rebase, a new base or a reopen cancels it. So does a comment of mine after it: approve again once that's settled. A comment in the last seconds before the merge, or while the merge's prompt waits for me, comes too late, because GitHub only checks that the head hasn't moved.
+**My approval holds** while everything pushed after it is a clean merge of `main`, checked with git. Any other push, a rebase, a new base or a reopen cancels it. So does a comment of mine after it: approve again once that's settled. A comment in the last seconds before the merge comes too late, because GitHub only checks that the head hasn't moved.
 
 **When it can't land one,** I get a task in the work's skift project that says why. "Next review batch" lists it. It comes at once when the checks failed twice, there's a conflict, my approval was cancelled, a lock wants a new approval, the branch requires no checks, or the script doesn't know a rule. It comes 2 hours after my approval for anything else, including a pull request the script can't read or that its gate doesn't lead to. When GitHub won't even say whether I approved it, the 2 hours start when that began.
 
@@ -512,14 +512,11 @@ I hear nothing about a pull request whose work I dropped or completed myself, be
 
 **If I complete `merge-decision` by hand,** the script never looks at that pull request again, approved or not. It closes the task it had, and merging or closing the pull request is up to me.
 
-**To turn it on,** add the value for the repository's lock and pull that on the Mac's main checkout. `scripts/mill-land --dry-run` then says what it would do. Taking the line out turns it off.
+**To turn it on,** give the repository the [`owner-approved` lock](#moving-to-owner-approved), add `merge_on_approval = "within-rules"`, and pull that on the Mac's main checkout. `scripts/mill-land --dry-run` then says what it would do. Taking the line out turns it off.
 
-| Lock | Value | What it may merge | How |
-|---|---|---|---|
-| `sb`'s `owner-approved` | `"within-rules"` | Only what GitHub calls clean. It never uses my bypass. | `--squash`, the only way `sb` allows |
-| `dotfiles`' admins-only | `"past-admins-only"` | Also a pull request GitHub calls blocked, with `--admin`, after checking that the branch's other rules are only ones a merge can't break, and that its required checks passed. | `--merge`, as its `SECURITY.md` says |
+It merges only what GitHub calls clean, and GitHub holds the App to the branch's rules. So the lock decides, not the script. It uses a merge commit where the rules allow one, and otherwise the way they do allow, like `sb`'s squash.
 
-With either value, the default branch has to require at least one check besides `owner-approved`. Without one the script refuses to merge, because green would only mean that nothing failed. It can't tell whether a required check is one that matters, so make sure the real tests are required.
+The default branch has to require at least one check besides `owner-approved`. Without one the script refuses to merge, because green would only mean that nothing failed. It can't tell whether a required check is one that matters, so make sure the real tests are required.
 
 **`owner-approved` after an update.** It wants my approval on the exact head, and an update makes a new one. GitHub moves an approval to the new head when the change is the same, which should turn the status green again. That hasn't been seen on `sb` yet. If the status isn't green 10 minutes after the update, the next run asks me to approve again. Watch one real update on `sb` before changing the lock for this: what's unknown is whether GitHub moves the approval before the status is decided.
 

@@ -72,17 +72,17 @@ untrusted_input = ["mill"]
 }
 
 #[test]
-fn merge_on_approval_takes_its_two_values_and_no_other() {
+fn merge_on_approval_takes_its_one_value_and_no_other() {
     let public = |value: &str| {
         format!(
             "[[repo]]\nname = \"technicalpickles/a\"\ntiers = [\"active\"]\nmerge_on_approval = {value}\n"
         )
     };
-    for value in ["\"within-rules\"", "\"past-admins-only\""] {
-        Tiers::parse(&public(value), None).unwrap();
+    Tiers::parse(&public("\"within-rules\""), None).unwrap();
+    for value in ["always", "past-admins-only"] {
+        let err = Tiers::parse(&public(&format!("\"{value}\"")), None).unwrap_err();
+        assert!(err.contains(value), "{err}");
     }
-    let err = Tiers::parse(&public("\"always\""), None).unwrap_err();
-    assert!(err.contains("always"), "{err}");
 }
 
 #[test]
