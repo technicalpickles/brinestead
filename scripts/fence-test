@@ -2,6 +2,8 @@
 # Tests a forced-command fence from the Mac with the real key from 1Password: no command, a
 # command the fence must ignore, and a port forward the fence must refuse.
 set -euo pipefail
+# shellcheck source=scripts/stacks.sh
+source "$(dirname "${BASH_SOURCE[0]}")/stacks.sh"
 
 usage() {
   cat <<'USAGE'
@@ -93,19 +95,12 @@ else
 fi
 
 echo "== port forward (the server must refuse the channel)"
-port=''
-for _ in $(seq 1 20); do
-  # Below 32768, where Linux starts handing out ports for outgoing connections. nc calls one of
-  # those free, but ssh can't listen on it.
-  candidate=$((20000 + RANDOM % 12768))
-  if ! nc -z 127.0.0.1 "$candidate" 2>/dev/null; then
-    port=$candidate
-    break
-  fi
-done
-if [[ -z $port ]]; then
+# From 21000, well below the ports Linux hands out for outgoing connections (32768 up). nc calls one
+# of those free, but ssh can't listen on it.
+if ! reserve_port 21000 8; then
   fail "forward: found no free local port"
 else
+  port=$reserved_port
   ssh -N -o ExitOnForwardFailure=yes -L "$port:localhost:22" "${ssh_opts[@]}" "$target" </dev/null 2>"$errf" &
   fwd_pid=$!
   listening=0
