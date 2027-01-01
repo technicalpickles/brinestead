@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Shows what this checkout's mill configuration would do, and starts nothing.
+#
+#   preview workflows                       load each mill workflow with the pinned mill's own parser
+#   preview tick [--repo NAME] [--now TIME] which node mill-tick would take from the real backlog, and why not the others
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
+cd "$root"
+
+die() {
+  echo "preview: $*" >&2
+  exit 1
+}
+usage() { sed -n 's/^#   \(preview .*\)/\1/p' "${BASH_SOURCE[0]}"; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# `mill workflow push` loads and validates a directory before it dials the store. The socket is a path in
+# the temp directory where nothing listens, so a valid workflow stops at the dial and none is ever stored.
+workflows() {
+  local pin module lender file name out failed=0
+  pin=$(sed -n 's|^"github:steading-ai/mill" = "\(.*\)"$|\1|p' mill/vm/mise.toml)
+  [[ -n $pin ]] || die "mill/vm/mise.toml pins no mill"
+  module=$(go mod download -json "github.com/steading-ai/mill@v$pin" | jq -r .Dir)
+  mkdir "$tmp/workflows"
+  # The skills that scripts/mill-vm-bootstrap links in from the release. A copy of this checkout's own
+  # workflows goes on top.
+  for lender in quick-fix feature; do
+    mkdir "$tmp/workflows/$lender"
+    ln -s "$module/workflows/$lender/skills" "$tmp/workflows/$lender/skills"
+  done
+  for file in mill/workflows/*/workflow.yaml; do
+    name=$(basename "$(dirname "$file")")
+    cp -R "mill/workflows/$name" "$tmp/workflows/$name"
+    out=$(go run "github.com/steading-ai/mill/cmd/mill@v$pin" workflow push "$tmp/workflows/$name" \
+      --socket "$tmp/no-store.sock" 2>&1) || true
+    if [[ $out == *"dial unix $tmp/no-store.sock"* ]]; then
+      echo "$name: mill $pin loads it"
+    else
+      echo "$name: mill $pin refuses it: $(grep '^mill: ' <<<"$out" || tail -n 3 <<<"$out")"
+      failed=1
+    fi
+  done
+  return "$failed"
+}
+
+# Only these two flags get through, so --run can't, and neither can a shortened --ru.
+tick() {
+  local now='' args=()
+  while [[ $# -gt 0 ]]; do
+    [[ $# -ge 2 ]] || die "$1 is not a flag with a value"
+    case $1 in
+      --repo) args+=(--repo "$2") ;;
+      --now) now=$2 ;;
+      *) die "tick takes only --repo and --now, not $1" ;;
+    esac
+    shift 2
+  done
+  # Your own session's transcript makes the budget rule skip every tick, so ask about this time tomorrow.
+  [[ -n $now ]] || now=$(python3 -c 'import datetime as d; print((d.datetime.now().astimezone() + d.timedelta(days=1)).isoformat(timespec="seconds"))')
+  SKIFT_ADDRESS=$(jq -er .address "$HOME/.config/skift/config.json") || die "no skift address in ~/.config/skift/config.json"
+  ALMANAC_MILL_LOG_DIR=$tmp/log
+  export SKIFT_ADDRESS ALMANAC_MILL_LOG_DIR
+  echo "preview: as of $now, and without mill's run history, which is in the VM"
+  # The address is a private host name, and this output ends up in public pull requests.
+  scripts/mill-tick --now "$now" ${args[@]+"${args[@]}"} 2>&1 | sed "s|$SKIFT_ADDRESS|<skift>|g"
+}
+
+case ${1:-} in
+  workflows) [[ $# -eq 1 ]] || die "workflows takes no arguments"; workflows ;;
+  tick) shift; tick "$@" ;;
+  '' | -h | --help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac
